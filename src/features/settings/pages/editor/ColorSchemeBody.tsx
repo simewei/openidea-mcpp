@@ -162,6 +162,7 @@ function previewVars(
   vars["--bg-editor"] = tokens.get("--bg-editor") ?? tokens.get("--bg-island") ?? "";
   for (const [key, value] of overrideDeclarations(o)) vars[key] = value;
   if (language) {
+    if (language === "C/C++") vars["--syn-namespace"] = "var(--syn-cpp-namespace)";
     if (language === "PHP") {
       vars["--syn-variable"] = "var(--syn-php-variable)";
       vars["--syn-function-call"] = "var(--syn-php-function-call)";
@@ -1421,8 +1422,15 @@ const SAMPLES: Record<string, CodeSample> = {
   "C/C++": {
     code: [
       [
-        ["#include ", "cpp.keyword"],
-        ["<iostream>", "cpp.string"],
+        ["export ", "cpp.keyword"],
+        ["module ", "cpp.keyword"],
+        ["demo", "cpp.packageReference"],
+        [";", "cpp.operator"],
+      ],
+      [
+        ["import ", "cpp.keyword"],
+        ["std", "cpp.packageReference"],
+        [";", "cpp.operator"],
       ],
       [["// Greets the user", "cpp.lineComment"]],
       [

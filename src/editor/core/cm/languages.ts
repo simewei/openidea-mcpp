@@ -28,7 +28,7 @@ import { _languageMode, editorsFor } from "@/editor/api";
 import { wildcardMatch } from "@/platform/fileTypes";
 import { CSS_TAGS } from "./cssTags";
 import { JS_TAGS } from "./jsTags";
-import { rustMacro, rustSelf } from "./highlight";
+import { cppModuleKeyword, rustMacro, rustSelf } from "./highlight";
 import { docCommentTags } from "./docCommentTags";
 import { COMMENT_HOSTS, withCommentInjections } from "./commentHosts";
 import type { FencedCodeMode } from "./markdown";
@@ -587,7 +587,13 @@ const EXTRA_TAGS: Record<string, Parameters<typeof styleTags>[0]> = {
   TSX: JS_TAGS,
   Java: JAVA_TAGS,
   // CLion colours `this` as a keyword, RustRover `self`.
-  "C++": { this: t.keyword },
+  "C++": {
+    this: t.keyword,
+    "ExportDeclaration/export ModuleDeclaration/module ImportDeclaration/import": cppModuleKeyword,
+    "NamespaceDefinition/Identifier NamespaceDefinition/ScopedIdentifier/Identifier": t.namespace,
+    "ModuleName/PartitionName": t.namespace,
+    "ImportDeclaration/HeaderName": t.special(t.string),
+  },
   Rust: {
     self: rustSelf,
     "MacroInvocation/Identifier MacroInvocation/ScopedIdentifier/Identifier": rustMacro,

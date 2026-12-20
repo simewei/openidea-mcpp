@@ -17,6 +17,9 @@ test("Inspections keeps the selected rule and its controls usable as the pane ch
   const tree = dialog.getByRole("tree", { name: "Inspections" });
   const typo = tree.getByRole("treeitem", { name: /Typo/ });
   await typo.click();
+  const enableTypo = typo.getByRole("checkbox", { name: "Enable Typo" });
+  await expect(enableTypo).not.toBeChecked();
+  await enableTypo.check();
   const body = dialog.locator("[class*='pageBody']");
   await expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 

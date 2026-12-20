@@ -8,7 +8,7 @@ import { highlightTree, tagHighlighter, tags as t } from "@lezer/highlight";
 import { TreeFragment } from "@lezer/common";
 import { registerLanguageMode } from "@/editor/api";
 import { httpLanguage, httpLanguageDescription } from "@/features/http-client/language";
-import { logWarning, rustMacro, rustSelf } from "./highlight";
+import { cppModuleKeyword, logWarning, openideaHighlightStyle, rustMacro, rustSelf } from "./highlight";
 import { commentTokens, fencedCodeMode, findLanguageDescription, loadSupport } from "./languages";
 
 describe("language modes", () => {
@@ -658,6 +658,41 @@ describe("language modes", () => {
         expect(derefs, mode).toEqual(["?.", ".", "?."]);
       }),
     );
+  });
+
+  it("colours C++ modules, partitions and namespace qualifiers before the server starts", async () => {
+    const support = await loadSupport(findLanguageDescription("C++", "/p/math.cppm")!);
+    const doc = [
+      "export module app.math:core;",
+      "import std;",
+      "export import :part;",
+      "import <vector>;",
+      "namespace app::math {}",
+      "std::vector<int> values;",
+      "std::println(app::math::add(1, 2));",
+      "// import fake;",
+      'auto text = "export module fake;";',
+    ].join("\n");
+    const spans: [string, string][] = [];
+    const tree = support!.language.parser.parse(doc);
+    highlightTree(tree, openideaHighlightStyle, (from, to, cls) => spans.push([doc.slice(from, to), cls]));
+    const words = (tag: typeof t.keyword) =>
+      spans.filter(([, cls]) => cls === openideaHighlightStyle.style([tag])).map(([text]) => text);
+    expect(words(cppModuleKeyword)).toEqual(["export", "module", "import", "export", "import", "import"]);
+    expect(words(t.namespace)).toEqual([
+      "app",
+      "math",
+      "core",
+      "std",
+      "part",
+      "app",
+      "math",
+      "std",
+      "std",
+      "app",
+      "math",
+    ]);
+    expect(words(t.string)).toEqual(["<vector>", '"export module fake;"']);
   });
 
   it('keeps C++ namespace and extern "C" contents at the level of their braces', async () => {

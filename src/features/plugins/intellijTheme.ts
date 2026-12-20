@@ -169,6 +169,8 @@ export const ICLS_ATTRIBUTES: Record<string, Array<[Part, string]>> = {
   DEFAULT_FUNCTION_DECLARATION: [["FOREGROUND", "--syn-function"]],
   DEFAULT_FUNCTION_CALL: [["FOREGROUND", "--syn-function-call"]],
   DEFAULT_CLASS_NAME: [["FOREGROUND", "--syn-type"]],
+  OPENIDEA_packageReference: [["FOREGROUND", "--syn-namespace"]],
+  "OPENIDEA_cpp.packageReference": [["FOREGROUND", "--syn-cpp-namespace"]],
   DEFAULT_CONSTANT: [["FOREGROUND", "--syn-constant"]],
   DEFAULT_INSTANCE_FIELD: [["FOREGROUND", "--syn-property"]],
   DEFAULT_IDENTIFIER: [["FOREGROUND", "--syn-variable"]],

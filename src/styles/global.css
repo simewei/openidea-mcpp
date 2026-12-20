@@ -290,6 +290,9 @@ a:hover {
 .tok-namespace {
   color: var(--syn-type);
 }
+.tok-cpp-namespace {
+  color: var(--syn-namespace);
+}
 .tok-comment {
   color: var(--syn-comment);
   font-style: var(--syn-comment-style);

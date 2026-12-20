@@ -102,10 +102,12 @@ describe("inspection profiles", () => {
 
   it("gives the Typo inspection its default level and marks typo-level diagnostics", () => {
     const typo = { ...diag(null, "info"), source: "Spelling" };
-    const [shown] = applyProfile({}, "spelling", [typo]);
+    expect(applyProfile({}, "spelling", [typo])).toEqual([]);
+    expect(applyProfile({ "builtin:spelling": { severity: "error" } }, "spelling", [typo])).toEqual([]);
+    const [shown] = applyProfile({ "builtin:spelling": { enabled: true } }, "spelling", [typo]);
     expect(shown!.severity).toBe("info");
     expect(isTypoStyled(shown!)).toBe(true);
-    const [asError] = applyProfile({ "builtin:spelling": { severity: "error" } }, "spelling", [typo]);
+    const [asError] = applyProfile({ "builtin:spelling": { enabled: true, severity: "error" } }, "spelling", [typo]);
     expect(asError!.severity).toBe("error");
     expect(isTypoStyled(asError!)).toBe(false);
     expect(applyProfile({ "builtin:spelling": { enabled: false } }, "spelling", [typo])).toEqual([]);

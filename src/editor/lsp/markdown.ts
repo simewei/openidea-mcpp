@@ -107,6 +107,7 @@ function findLanguage(name: string): LanguageDescription | null {
 
 export function languageForPath(path: string): string | null {
   const name = path.slice(path.lastIndexOf("/") + 1);
+  if (name === "build.mcpp" || /\.(?:cppm|ixx|mpp)$/i.test(name)) return "C++";
   return LanguageDescription.matchFilename(languages, name)?.name ?? null;
 }
 
@@ -148,6 +149,7 @@ export async function codeHighlighter(
         (a, b, cls) => {
           const s = Math.max(a, from);
           const e = Math.min(b, to);
+          if (desc.name === "C++" && cls === "tok-namespace") cls = "tok-cpp-namespace";
           if (e > s) out.push({ from: s, to: e, cls });
         },
         from,

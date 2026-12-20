@@ -29,6 +29,18 @@ describe("lineTokens", () => {
     editors.clear();
   });
 
+  it.each(["main.cpp", "math.cppm", "math.ixx", "math.mpp", "build.mcpp"])(
+    "uses C++ namespace colours in search results for %s",
+    async (name) => {
+      const text = "import std; std::println();";
+      const tokens = await lineTokens({ path: "/p/" + name, line: 0, col: 0 }, text);
+      expect(classesOf(text, tokens).filter((s) => s.startsWith("std:"))).toEqual([
+        "std:tok-cpp-namespace",
+        "std:tok-cpp-namespace",
+      ]);
+    },
+  );
+
   it("colours a line inside a block comment with the whole file as context", async () => {
     disk.set("/p/a.ts", SOURCE);
     const text = "* A read-only virtual document (library";

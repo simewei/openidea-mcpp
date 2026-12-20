@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import type { Settings, Typo } from "@/bindings";
 import { deferred } from "@/test/deferred";
 
+const inspections = { default: { "builtin:spelling": { enabled: true } } };
 let typos: Typo[] = [];
 const commentTypo: Typo = {
   range: { start: { line: 0, col: 3 }, end: { line: 0, col: 9 } },
@@ -14,7 +15,10 @@ const spellCheck = vi.fn(async () => ({ status: "ok" as const, data: typos }));
 const cancelRequest = vi.fn(async () => {});
 const settingsSet = vi.fn(async (_scope: string, _key: string, value: string) => ({
   status: "ok" as const,
-  data: { spelling: { ideWords: [], projectWords: JSON.parse(value), customDictionaries: [] } } as unknown as Settings,
+  data: {
+    inspections,
+    spelling: { ideWords: [], projectWords: JSON.parse(value), customDictionaries: [] },
+  } as unknown as Settings,
 }));
 const spellSaveToDictionary = vi.fn(async () => ({ status: "ok" as const, data: "team.dic" }));
 vi.mock("@/platform/ipc", async (orig) => {
@@ -76,7 +80,7 @@ describe("Typo inspection", () => {
 
   it("reports typos at the Typo level and offers fixes at the caret", async () => {
     vi.useFakeTimers();
-    useProject.setState({ project: { root: "/p" } as never, settings: {} as never });
+    useProject.setState({ project: { root: "/p" } as never, settings: { inspections } as never });
     const view = editor("// mesage here");
     await settle();
     expect(spellCheck).toHaveBeenCalledWith(7, ALL, expect.any(Number));
@@ -113,7 +117,7 @@ describe("Typo inspection", () => {
     vi.useFakeTimers();
     useProject.setState({
       project: { root: "/p" } as never,
-      settings: { spelling: { customDictionaries: ["~/words/team.dic", " docs/local.txt "] } } as never,
+      settings: { inspections, spelling: { customDictionaries: ["~/words/team.dic", " docs/local.txt "] } } as never,
     });
     const view = editor("// mesage");
     await settle();
@@ -144,6 +148,7 @@ describe("Typo inspection", () => {
     useProject.setState({
       project: { root: "/p" } as never,
       settings: {
+        inspections,
         spelling: { customDictionaries: ["docs/local.txt"], defaultDictionary: "docs/local.txt" },
       } as never,
     });
@@ -156,13 +161,17 @@ describe("Typo inspection", () => {
 
     // The application dictionary as the default, and a removed custom
     // dictionary falls back to the project one.
-    const application = { spelling: { customDictionaries: ["docs/local.txt"], defaultDictionary: "application" } };
+    const application = {
+      inspections,
+      spelling: { customDictionaries: ["docs/local.txt"], defaultDictionary: "application" },
+    };
     useProject.setState({ settings: application as never });
     await spellingIntentions(view)[1]!.run();
     expect(settingsSet).toHaveBeenCalledWith("global", "spelling.ideWords", JSON.stringify(["mesage"]));
     vi.clearAllMocks();
     useProject.setState({
       settings: {
+        inspections,
         spelling: { customDictionaries: ["docs/local.txt"], defaultDictionary: "~/words/gone.dic" },
       } as never,
     });
@@ -172,7 +181,7 @@ describe("Typo inspection", () => {
 
   it("skips installed types and external stubs but checks project declarations", async () => {
     vi.useFakeTimers();
-    useProject.setState({ project: { root: "/p" } as never });
+    useProject.setState({ project: { root: "/p" } as never, settings: { inspections } as never });
     const dep = "/p/node_modules/.pnpm/@types+react@19.3.0/node_modules/@types/react/index.d.ts";
     const view = editor("// mesage", dep);
     editor("// mesage", "/sdk/lib.dom.d.ts");
@@ -190,7 +199,7 @@ describe("Typo inspection", () => {
 
   it("updates open files when excluded folders and nested sources are detected", async () => {
     vi.useFakeTimers();
-    useProject.setState({ project: { root: "/p" } as never });
+    useProject.setState({ project: { root: "/p" } as never, settings: { inspections } as never });
     const path = "/p/vendor/own/a.rs";
     const view = editor("// mesage", path);
     await settle();
@@ -211,7 +220,7 @@ describe("Typo inspection", () => {
 
   it("drops an in-flight check if the file becomes a library source", async () => {
     vi.useFakeTimers();
-    useProject.setState({ project: { root: "/p" } as never });
+    useProject.setState({ project: { root: "/p" } as never, settings: { inspections } as never });
     const pending = deferred<{ status: "ok"; data: Typo[] }>();
     spellCheck.mockReturnValueOnce(pending.promise);
     const view = editor("// mesage", "/p/sdk/a.rs");
@@ -232,22 +241,31 @@ describe("Typo inspection", () => {
     expect(diagnosticsFor("/p/sdk/a.rs")).toMatchObject([{ typo: true }]);
   });
 
-  it("does not run while the inspection is disabled", async () => {
+  it("starts off, checks an open file when enabled and clears typos when disabled", async () => {
     vi.useFakeTimers();
+    const view = editor("// mesage");
+    view.dispatch({ selection: { anchor: 5 } });
+    await settle();
+    expect(spellCheck).not.toHaveBeenCalled();
+
+    useProject.setState({ settings: { inspections } as never });
+    await settle();
+    expect(spellCheck).toHaveBeenCalledTimes(1);
+    expect(diagnosticsFor("/p/a.rs")).toMatchObject([{ typo: true }]);
+
     useProject.setState({
       settings: { inspections: { default: { "builtin:spelling": { enabled: false } } } } as never,
     });
-    const view = editor("// mesage");
     await settle();
-    expect(spellCheck).not.toHaveBeenCalled();
-    view.dispatch({ selection: { anchor: 5 } });
+    expect(spellCheck).toHaveBeenCalledTimes(1);
+    expect(diagnosticsFor("/p/a.rs")).toEqual([]);
     expect(spellingIntentions(view)).toEqual([]);
   });
 
   it("renames declared names instead of replacing one occurrence", async () => {
     vi.useFakeTimers();
     typos = [{ ...commentTypo, range: { start: { line: 0, col: 0 }, end: { line: 0, col: 6 } }, context: "code" }];
-    useProject.setState({ project: { root: "/p" } as never, settings: {} as never });
+    useProject.setState({ project: { root: "/p" } as never, settings: { inspections } as never });
     const view = editor("mesage = 1\nprint(mesage)");
     await settle();
     view.dispatch({ selection: { anchor: 2 } });
@@ -256,7 +274,7 @@ describe("Typo inspection", () => {
 
   it("in a read-only document saves to dictionaries but changes nothing in place", async () => {
     vi.useFakeTimers();
-    useProject.setState({ project: { root: "/p" } as never, settings: {} as never });
+    useProject.setState({ project: { root: "/p" } as never, settings: { inspections } as never });
     const view = new EditorView({
       state: EditorState.create({
         doc: "// mesage here",
@@ -278,7 +296,7 @@ describe("Typo inspection", () => {
   it("checks only what the Typo options include, and re-checks when they change", async () => {
     vi.useFakeTimers();
     const options = (o: Record<string, boolean>) =>
-      ({ inspections: { default: { "builtin:spelling": { options: o } } } }) as never;
+      ({ inspections: { default: { "builtin:spelling": { enabled: true, options: o } } } }) as never;
     useProject.setState({
       project: { root: "/p" } as never,
       settings: options({ processCode: false, processLiterals: false }),

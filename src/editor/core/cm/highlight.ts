@@ -19,6 +19,7 @@ export const docCommentMarkup = Tag.define(t.docComment);
 /** Rust's macro invocations and `self`: RustRover gives each its own colour (Functions › Macro, Self parameter). */
 export const rustMacro = Tag.define(t.macroName);
 export const rustSelf = Tag.define(t.keyword);
+export const cppModuleKeyword = Tag.define(t.moduleKeyword);
 
 function token(
   tag: Tag | Tag[],
@@ -50,6 +51,7 @@ export const openideaHighlightStyle = HighlightStyle.define([
     [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword, t.definitionKeyword, t.modifier, t.unit],
     "keyword",
   ),
+  token(cppModuleKeyword, "keyword", { bold: "var(--fw-code-bold, 700)" }),
   // JetBrains colours them as keywords; Literal keyword sets them apart.
   token([t.null, t.bool], "literal", { color: "keyword" }),
   token(t.self, "self"),

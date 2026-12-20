@@ -138,6 +138,13 @@ token. By convention it holds the *syntax*, *editor* and *ANSI palette* groups
 of the reference, the parts IntelliJ keeps in an `.icls` file. The split only
 organises the files: a theme can also put everything in its theme file.
 
+C++ module names and namespace qualifiers use `--syn-cpp-namespace`. If a theme
+omits it, the editor takes the theme's explicit `--syn-namespace`, then
+`--syn-type` if distinct from the foreground, then the built-in scheme's C++
+colour. An explicit namespace colour is respected even when it matches the text.
+Settings › Editor › Color Scheme › C/C++ › Identifiers › Namespace and module name
+overrides that colour for both syntax and language-server highlighting.
+
 ### How a theme is applied
 
 The selected theme is injected as one stylesheet on `:root` that outranks the
@@ -350,6 +357,7 @@ from `type`, then map:
 | `--syn-comment`, `--syn-doc-comment` | `comment`, `comment.block.documentation` |
 | `--syn-function`, `--syn-function-call` | `entity.name.function`, `meta.function-call` |
 | `--syn-type` | `entity.name.type`, `entity.name.class`, `support.class` |
+| `--syn-namespace`, `--syn-cpp-namespace` | `entity.name.namespace`, `entity.name.scope-resolution.cpp` |
 | `--syn-variable`, `--syn-param` | `variable`, `variable.parameter` |
 | `--syn-property` | `variable.other.property`, `variable.other.member` |
 | `--syn-builtin`, `--syn-predefined` | `support.function`, `support.variable` |
@@ -386,7 +394,7 @@ a token.
 
 <!-- BEGIN GENERATED TOKEN REFERENCE: pnpm gen:theme-docs -->
 
-303 themeable tokens: 149 in the UI theme file, 154 in the editor colour scheme file.
+304 themeable tokens: 149 in the UI theme file, 155 in the editor colour scheme file.
 
 ### Surfaces (UI theme)
 
@@ -525,6 +533,7 @@ a token.
 | `--syn-variable` | `#bcbec4` | `#080808` |
 | `--syn-global` | `var(--syn-variable)` | `var(--syn-variable)` |
 | `--syn-namespace` | `var(--fg-editor)` | `var(--fg-editor)` |
+| `--syn-cpp-namespace` | `var(--syn-builtin)` | `var(--syn-builtin)` |
 | `--syn-go-package` | `#a9bb75` | `#526a25` |
 | `--syn-go-type` | `#6bb7c8` | `#007083` |
 | `--syn-go-call` | `#bda77a` | `#7d5d26` |

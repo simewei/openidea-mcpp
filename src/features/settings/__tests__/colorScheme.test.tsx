@@ -230,8 +230,11 @@ describe("C/C++ scheme attributes", () => {
     expect(languagePageId("C/C++")).toBe("editor.colorScheme.c-cpp");
     schemePage("editor.colorScheme.c-cpp");
     const preview = screen.getByLabelText("Color scheme preview");
+    expect(preview.style.getPropertyValue("--syn-namespace")).toBe("var(--syn-cpp-namespace)");
+    act(() => fireEvent.click(within(preview).getByText("demo")));
+    expect(screen.getByRole("treeitem", { name: "Namespace and module name", selected: true })).toBeInTheDocument();
     act(() => fireEvent.click(within(preview).getByText("app")));
-    expect(screen.getByRole("treeitem", { name: "Package reference", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "Namespace and module name", selected: true })).toBeInTheDocument();
     act(() => fireEvent.click(within(preview).getByText("cout")));
     expect(screen.getByRole("treeitem", { name: "Predefined symbol", selected: true })).toBeInTheDocument();
     act(() => fireEvent.click(within(preview).getByText("size_t")));

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { highlightTree, tagHighlighter, tags as t } from "@lezer/highlight";
-import type { DocBackend, LanguageInfo } from "../backend";
+import { createMemoryBackend, type DocBackend, type LanguageInfo } from "../backend";
 import { _resetLanguages, languageDescriptionFor, loadLanguageInfos, loadSupport } from "./languages";
 
 const language = (id: string, uiMode: string | null, extensions: string[]) =>
@@ -40,6 +40,16 @@ function backend(): DocBackend & { asked: Array<[string, string | undefined]> } 
 afterEach(() => _resetLanguages());
 
 describe("languageDescriptionFor (#3799)", () => {
+  it.each(["/p/main.cpp", "/p/math.cppm", "/p/math.ixx", "/p/math.mpp"])(
+    "uses the C++ mode for %s in the browser editor",
+    async (path) => {
+      const b = createMemoryBackend();
+      await loadLanguageInfos(b);
+      expect((await b.open(path)).language).toBe("cpp");
+      expect((await languageDescriptionFor(path, undefined, b))?.name).toBe("C++");
+    },
+  );
+
   it.each([
     ["/r/bin/deploy", "#!/usr/bin/env bash", "Shell"],
     ["/r/bin/tool", "#!/usr/bin/env python3", "Python"],

@@ -457,6 +457,7 @@ export const BUILTIN_INSPECTIONS: readonly BuiltinInspection[] = [
     producer: SPELLING_PRODUCER,
     name: "Typo",
     group: "Proofreading",
+    defaultEnabled: false,
     description:
       "Reports misspelt words in comments, string literals and the names declarations introduce (camelCase and snake_case parts checked separately), and in plain text and Markdown. Agent nouns of known words (checkpointer) and, in names, two known words run together (filepath) are accepted. Words can be saved to the project or application dictionary (Editor › Natural Languages › Spelling). Correcting a name renames the symbol and its references.",
     defaultLevel: "typo",

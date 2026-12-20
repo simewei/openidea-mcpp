@@ -191,6 +191,7 @@ html[data-os="windows"] {
   --syn-variable: #bcbec4;
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
+  --syn-cpp-namespace: var(--syn-builtin);
   --syn-go-package: #a9bb75;
   --syn-go-type: #6bb7c8;
   --syn-go-call: #bda77a;
@@ -755,6 +756,7 @@ html[data-os="windows"] {
   --syn-variable: #080808;
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
+  --syn-cpp-namespace: var(--syn-builtin);
   --syn-go-package: #526a25;
   --syn-go-type: #007083;
   --syn-go-call: #7d5d26;
@@ -1089,6 +1091,7 @@ html[data-os="windows"] {
   --syn-variable: #e3e4e8;
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
+  --syn-cpp-namespace: var(--syn-builtin);
   --syn-go-package: #c7db96;
   --syn-go-type: #6ddef3;
   --syn-go-call: #ebbe83;
@@ -1503,6 +1506,7 @@ html[data-os="windows"] {
   --syn-variable: var(--palette-variable);
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
+  --syn-cpp-namespace: var(--syn-type);
   --syn-go-package: #859900;
   --syn-go-type: #2aa198;
   --syn-go-call: #b58900;
@@ -1856,6 +1860,12 @@ html[data-os="windows"] {
   --editor-warning-background: #fff0a6;
   --bg-identifier-under-caret: #d9e6ff;
   --bg-identifier-under-caret-write: #e0e0cc;
+}
+/* Both syntax and semantic highlighting read the namespace colour. */
+.cm-editor[data-language="C++"],
+.cm-editor [data-language="C++"],
+.tok-cpp-namespace {
+  --syn-namespace: var(--syn-cpp-namespace);
 }
 /* PHP editors and PHP code blocks: variables and function calls use the PHP colours (PHP_VAR / PHP_FUNCTION_CALL). */
 .cm-editor[data-language="PHP"],

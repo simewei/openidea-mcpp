@@ -191,6 +191,8 @@ describe("local inspections (issue #42)", () => {
     const { setFileDiagnostics } = await import("@/editor/lsp/diagnostics");
     const { diagnosticInspection } = await import("@/platform/inspections");
     clearProblems();
+    const { settings } = useProject.getState();
+    useProject.setState({ settings: { inspections: { default: { "builtin:spelling": { enabled: true } } } } as never });
     const off = installProblemsEvents();
     try {
       setFileDiagnostics("/p/a.py", "spelling", [
@@ -205,6 +207,7 @@ describe("local inspections (issue #42)", () => {
       expect(useProblems.getState().map.size).toBe(0);
     } finally {
       off();
+      useProject.setState({ settings });
     }
   });
 });

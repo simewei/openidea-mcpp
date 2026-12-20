@@ -302,6 +302,24 @@ Object.assign(ATTRIBUTE_NAMES, {
 // Preserve editor attributes without a standard exchange name on our own round trip.
 for (const attr of ATTRIBUTES)
   if (!Object.values(ATTRIBUTE_NAMES).includes(attr.id)) ATTRIBUTE_NAMES[`OPENIDEA_${attr.id}`] = attr.id;
+// CLion .icls attributes. A scheme's explicit OpenIDEA language keys take precedence.
+Object.assign(ATTRIBUTE_NAMES, {
+  "OC.CPP_KEYWORD": "cpp.keyword",
+  "OC.KEYWORD": "cpp.keyword",
+  "OC.CLASS_REFERENCE": "cpp.className",
+  "OC.STRUCT_LIKE": "cpp.className",
+  "OC.FUNCTION": "cpp.functionCall",
+  "OC.FUNCTION_DECLARATION": "cpp.functionDeclaration",
+  "OC.PARAMETER": "cpp.parameter",
+  "OC.LOCAL_VARIABLE": "cpp.identifier",
+  "OC.GLOBAL_VARIABLE": "cpp.globalVariable",
+  "OC.STRUCT_FIELD": "cpp.field",
+  "OC.MACRONAME": "cpp.metadata",
+  "OC.ENUM_CONST": "cpp.constant",
+  "OC.NUMBER": "cpp.number",
+  "OC.STRING": "cpp.string",
+  "OC.LINE_COMMENT": "cpp.lineComment",
+});
 // Earlier versions exported these under OPENIDEA_ names, before their PyCharm keys were mapped.
 for (const id of [
   "pyFunctionCall",
@@ -624,10 +642,18 @@ export function exportIcls(
   const text = values(ATTRIBUTES.find((a) => a.id === "text")!);
   for (const attr of ATTRIBUTES) {
     // Language and inheriting attributes left unset follow another key, as they do in IntelliJ.
-    if ((attr.language || attr.inherit) && !custom?.attributes[attr.id] && !overrides[attr.id]) continue;
+    const cppNamespace = attr.id === "cpp.packageReference";
+    const distinctNamespace =
+      cppNamespace &&
+      !overrides.packageReference?.foreground &&
+      tokens.get("--syn-cpp-namespace") !== tokens.get("--syn-namespace");
+    if (!distinctNamespace && (attr.language || attr.inherit) && !custom?.attributes[attr.id] && !overrides[attr.id])
+      continue;
     const key = Object.keys(ATTRIBUTE_NAMES).find((key) => ATTRIBUTE_NAMES[key] === attr.id);
     if (!key) continue;
     const v = values(attr);
+    if (cppNamespace && !overrides[attr.id]?.foreground && !custom?.attributes[attr.id]?.foreground)
+      v.foreground = overrides.packageReference?.foreground ?? tokens.get("--syn-cpp-namespace");
     // A cleared effect colour hides the effect. One left unset takes the text's here, and IntelliJ would draw none.
     const effect = v.effect && v.effectColor !== CLEAR_COLOR ? EFFECT_CODES[v.effect] : undefined;
     if (effect && !isHexColor(v.effectColor)) v.effectColor = v.foreground ?? text.foreground;

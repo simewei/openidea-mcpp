@@ -12,6 +12,7 @@ import type { CustomColorSchemes, TextAttributesOverride } from "./editorSetting
 import {
   BUILTIN_THEMES,
   contributedScheme,
+  editorPalette,
   isBuiltinTheme,
   schemeGroups,
   themeKind,
@@ -501,6 +502,7 @@ export const ATTRIBUTES: readonly AttributeDef[] = [
       return {
         ...a,
         ...(token && { token, fg: `--syn-${token}` }),
+        ...(id === "cpp" && a.id === "packageReference" && { name: "Identifiers › Namespace and module name" }),
         id: `${id}.${a.id}`,
         path: [language, ...a.path.slice(1)],
         language,
@@ -1274,6 +1276,7 @@ export function overrideDeclarations(
       const cleared = attr.fgOverlay ? "inherit" : attr.id === "text" ? CLEAR_COLOR : "var(--fg-editor)";
       const fg = o.foreground === CLEAR_COLOR ? cleared : o.foreground!;
       out.push([attr.fg, fg]);
+      if (attr.id === "packageReference") out.push(["--syn-cpp-namespace", fg]);
       // Terminal prefers `--terminal-ansi-*`; keep it in sync with console `--ansi-*`.
       if (attr.fg.startsWith("--ansi-")) out.push([`--terminal-ansi-${attr.fg.slice("--ansi-".length)}`, fg]);
     }
@@ -1404,12 +1407,20 @@ export function resolvedSchemeTokens(
   const base = builtin ? id : (palette?.kind ?? custom?.parent ?? "light");
   // A plugin theme the scheme follows paints over the built-in one, as its stylesheet does in the editor;
   // a theme plugin's own scheme does the same with its theme's editor tokens.
+  const imported = custom?.attributes;
+  const colors = imported ? Object.fromEntries(overrideDeclarations(imported)) : (palette?.tokens ?? themeTokens ?? {});
   const fixed: Vars = new Map([
-    ...Object.entries(palette?.tokens ?? themeTokens ?? {}),
-    ...overrideDeclarations(custom?.attributes),
+    ...Object.entries(editorPalette(colors, imported?.["cpp.className"]?.foreground)),
     ...overrideDeclarations(overrides),
   ]);
-  return new Map(schemeTokens(base, source, redGreen && builtin, fixed));
+  const tokens = new Map(schemeTokens(base, source, redGreen && builtin, fixed));
+  // Theme templates can reference another token. The settings colour picker needs its resolved value.
+  const namespace = tokens.get("--syn-cpp-namespace");
+  if (namespace?.startsWith("var(")) {
+    const alias = /^var\((--[\w-]+)\)$/.exec(namespace)?.[1];
+    if (alias && tokens.has(alias)) tokens.set("--syn-cpp-namespace", tokens.get(alias)!);
+  }
+  return tokens;
 }
 
 const hexIn = (value: string | undefined): string | undefined =>
@@ -1480,7 +1491,11 @@ export function resolvedAttribute(
       : undefined;
   const vars = resolvedSchemeTokens(id, customs, redGreen, inherited, themeTokens);
   if (attr.language) {
-    // Match the PHP editor's language-scoped aliases before applying its own overrides.
+    // Match the editor's language-scoped aliases before applying its own overrides.
+    if (attr.id === "cpp.packageReference") {
+      const color = vars.get("--syn-cpp-namespace");
+      if (color) vars.set("--syn-namespace", color);
+    }
     if (attr.language === "PHP") {
       for (const role of ["variable", "function-call"]) {
         const color = vars.get(`--syn-php-${role}`);
@@ -1623,6 +1638,7 @@ export function schemeCss(
       `.cm-editor[data-language="${name}"]`,
       `.cm-editor [data-language="${name}"]`,
     ]);
+    if (language === "C/C++") selectors.push(".tok-cpp-namespace");
     css += languageRule(selectors, scoped);
     // The SQL fragment in a C# string matches the SQL rule too: its own, more specific rule carries Rider's
     // defaults under everything that rule sets, so the imported scheme's and the user's values still win.

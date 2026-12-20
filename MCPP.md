@@ -1,5 +1,7 @@
 # OpenIDEA MCPP Edition 本地开发
 
+查阅[改造记录](MCPP_CHANGELOG.md)，了解每次逻辑调整的原因、实现位置、验证结果和适用范围。
+
 桌面版默认使用 MCPP，保留 CMake、Make、外部命令和已有运行配置。新建窗口提供 MCPP、CMake 和空目录。MCPP 的“应用”和“模块库”都由官方 `mcpp new` 生成。
 
 ## 启动

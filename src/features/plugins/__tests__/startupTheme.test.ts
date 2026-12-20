@@ -71,6 +71,21 @@ afterEach(() => {
 });
 
 describe("plugin theme at start-up", () => {
+  it("updates the C++ namespace fallback when switching between dark themes", () => {
+    const colors = (tokens: Record<string, string>) => {
+      applyPluginTheme({ ...ONE_DARK, theme: { ...ONE_DARK.theme, tokens } });
+      return document.getElementById(PLUGIN_THEME_STYLE_ID)?.textContent;
+    };
+    expect(colors({ "--syn-type": "#eed49f" })).toContain("--syn-cpp-namespace: #eed49f;");
+    expect(colors({ "--syn-type": "#eed49f", "--syn-namespace": "#73daca" })).toContain(
+      "--syn-cpp-namespace: #73daca;",
+    );
+    expect(colors({ "--syn-namespace": "#73daca", "--syn-cpp-namespace": "#445566" })).toContain(
+      "--syn-cpp-namespace: #445566;",
+    );
+    expect(colors({ "--syn-constant": "#ffccee" })).not.toContain("--syn-cpp-namespace:");
+  });
+
   it("restores the last plugin theme and splash colours before the app loads", () => {
     const style = computedColors({ "--bg-frame": "#21252b", "--fg-muted": "#828997", "--accent": "#5c8aff" });
     const stop = trackPluginTheme();

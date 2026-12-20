@@ -33,6 +33,10 @@ and metrics; `DESIGN.md` and `PRODUCT.md` describe the design system and who the
 
 ## Rules
 
+- 每次修改 OpenIDEA MCPP Edition 的行为、默认值、工程识别、工具调用、配色或构建范围时，同步在
+  [MCPP_CHANGELOG.md](MCPP_CHANGELOG.md) 追加记录。按逻辑变化分条，写明日期、原因、改动后的行为、
+  关键源码位置、验证结果和已知限制。同一问题后续调整时另记一条，保留前次记录。
+  记录随对应改动一起提交，尚未提交时用条目编号关联，提交后可用文件历史追溯。
 - IPC coordinates: 0-based lines, **UTF-16** columns/offsets everywhere (`ide-core::text`).
 - Every command returns `IdeResult<T>`; convert internal errors at the crate edge.
 - Declare a command once, on its implementation: `#[command(trust = …)]` in `ide-host::ops`

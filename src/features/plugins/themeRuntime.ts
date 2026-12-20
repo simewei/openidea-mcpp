@@ -7,6 +7,7 @@ import { useI18n } from "@/platform/i18n";
 import { useProducerNames } from "@/platform/inspections";
 import { useProject } from "@/platform/project";
 import {
+  editorPalette,
   isThemeAvailable,
   parsePluginThemeRef,
   providePluginThemePreview,
@@ -67,7 +68,7 @@ export const PLUGIN_THEME_STYLE_ID = "openidea-plugin-theme";
 export function pluginThemeCss(theme: ActiveTheme["theme"]): string {
   const kind = theme.kind === "light" ? "light" : "dark";
   const decls = [`  color-scheme: ${kind};`];
-  for (const [name, value] of Object.entries(theme.tokens)) {
+  for (const [name, value] of Object.entries(editorPalette(theme.tokens))) {
     // Backend validates; keep the guard so a malformed payload can't inject declarations.
     if (!/^--[a-z0-9-]+$/.test(name) || value == null || /[;{}<>\\]/.test(value)) continue;
     decls.push(`  ${name}: ${value};`);

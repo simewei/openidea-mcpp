@@ -242,6 +242,59 @@ describe("color schemes", () => {
     expect(css).toContain("--syn-keyword: #224466 !important");
   });
 
+  it("gives each built-in scheme a C++ namespace colour independent of constants", () => {
+    for (const theme of ["light", "dark", "dark-hc", "solarized-light", "solarized-dark"] as const) {
+      const namespace = resolvedAttribute(theme, "cpp.packageReference").foreground;
+      expect(namespace).toBe(schemeTokens(theme).get("--syn-cpp-namespace"));
+      expect(namespace).not.toBe(schemeTokens(theme).get("--fg-editor"));
+      expect(
+        resolvedAttribute(theme, "cpp.packageReference", {}, false, undefined, {
+          constant: { foreground: "#123456" },
+        }).foreground,
+      ).toBe(namespace);
+    }
+  });
+
+  it("prefers explicit C++ and shared namespace colours to a theme's type fallback", () => {
+    const type = { "--syn-type": "#eed49f", "--syn-constant": "#f5a97f", "--fg-editor": "#cad3f5" };
+    const shared = { ...type, "--syn-namespace": "#336699" };
+    const cpp = { ...shared, "--syn-cpp-namespace": "#448899" };
+    const namespace = (theme: Record<string, string>) =>
+      resolvedAttribute("dark", "cpp.packageReference", {}, false, theme).foreground;
+    expect(namespace(type)).toBe("#eed49f");
+    expect(namespace(shared)).toBe("#336699");
+    expect(namespace(cpp)).toBe("#448899");
+    expect(namespace({ ...shared, "--syn-cpp-namespace": "var(--syn-type)" })).toBe("#eed49f");
+    expect(namespace({ ...type, "--syn-namespace": type["--fg-editor"] })).toBe("#cad3f5");
+    expect(
+      resolvedAttribute("dark", "cpp.packageReference", {}, false, cpp, {
+        packageReference: { foreground: "#139839" },
+      }).foreground,
+    ).toBe("#139839");
+    expect(resolvedAttribute("dark", "packageReference", {}, false, cpp).foreground).toBe("#336699");
+  });
+
+  it("uses the selected editor scheme and keeps C++ overrides local", () => {
+    const id = pluginSchemeRef("example", "ocean");
+    const off = addContributedScheme({ id, label: "Ocean", kind: "dark", tokens: { "--syn-namespace": "#334477" } });
+    try {
+      expect(schemeCss(id, undefined, null)).toContain("--syn-cpp-namespace: #334477 !important");
+      const css = schemeCss(
+        id,
+        {
+          [id]: { packageReference: { foreground: "#112233" }, "cpp.packageReference": { foreground: "#447788" } },
+        },
+        null,
+      );
+      expect(css).toContain("--syn-cpp-namespace: #112233 !important");
+      expect(css.slice(css.indexOf('.cm-editor[data-language="C++"]'))).toContain(
+        "--syn-namespace: #447788 !important",
+      );
+    } finally {
+      off();
+    }
+  });
+
   it("offers a C/C++ scheme page and scopes its overrides to C and C++ editors only", () => {
     expect(ATTRIBUTES.find((a) => a.id === "cpp.packageReference")?.path).toEqual(["C/C++"]);
     expect(ATTRIBUTES.find((a) => a.id === "cpp.predefined")?.language).toBe("C/C++");

@@ -159,6 +159,8 @@ interface MemDoc {
   uri?: string;
 }
 
+const CPP_EXTENSIONS = "cpp cc cxx c++ hpp hh hxx h++ ipp tpp inl ixx cppm mpp".split(" ");
+
 const EXT_LANG: Record<string, string> = {
   http: "http",
   rest: "http",
@@ -195,7 +197,7 @@ const EXT_LANG: Record<string, string> = {
   yaml: "yaml",
   toml: "toml",
   c: "c",
-  cpp: "cpp",
+  ...Object.fromEntries(CPP_EXTENSIONS.map((ext) => [ext, "cpp"])),
   h: "c",
   sh: "shellscript",
   bat: "bat",
@@ -207,6 +209,15 @@ const EXT_LANG: Record<string, string> = {
 };
 
 const MEM_LANGUAGES: LanguageInfo[] = [
+  {
+    id: "cpp",
+    name: "C++",
+    extensions: CPP_EXTENSIONS,
+    uiMode: "C++",
+    lineComment: "//",
+    blockComment: ["/*", "*/"],
+    indent: { tabSize: 4, insertSpaces: true },
+  },
   {
     id: "typescript",
     name: "TypeScript",

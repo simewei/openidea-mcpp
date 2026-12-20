@@ -1,5 +1,7 @@
 {
   "C++ Module Graph": "C++ 模块关系",
+  "Identifiers › Namespace and module name": "标识符 › 命名空间和模块名",
+  "Namespace and module name": "命名空间和模块名",
   "Cannot load the C++ module graph": "无法读取 C++ 模块关系",
   "Imported by": "引用位置",
   "Module implementation": "模块实现",

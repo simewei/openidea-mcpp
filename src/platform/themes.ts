@@ -143,6 +143,14 @@ export interface ContributedScheme {
   tokens: Record<string, string>;
 }
 
+/** Resolve optional language colours before the built-in palette fills in missing theme keys. */
+export function editorPalette(tokens: Record<string, string>, cppType?: string): Record<string, string> {
+  if (tokens["--syn-cpp-namespace"] != null) return tokens;
+  const type = cppType ?? tokens["--syn-type"];
+  const namespace = tokens["--syn-namespace"] ?? (type !== tokens["--fg-editor"] ? type : undefined);
+  return namespace ? { ...tokens, "--syn-cpp-namespace": namespace } : tokens;
+}
+
 export const pluginSchemeRef = (pluginId: string, themeId: string): PluginSchemeRef =>
   `plugin-scheme:${pluginId}/${themeId}`;
 

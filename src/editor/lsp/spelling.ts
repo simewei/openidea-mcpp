@@ -14,6 +14,7 @@ import { executeAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
 import { useProjectRoots } from "@/platform/projectRoots";
 import {
+  enabledByDefault,
   inspectionOption,
   inspectionProfile,
   SPELLING_INSPECTION,
@@ -57,7 +58,8 @@ const typosField = StateField.define<readonly PlacedTypo[]>({
   },
 });
 
-const spellingEnabled = () => inspectionProfile()[SPELLING_INSPECTION]?.enabled !== false;
+const spellingEnabled = () =>
+  inspectionProfile()[SPELLING_INSPECTION]?.enabled ?? enabledByDefault(SPELLING_INSPECTION);
 
 /** What the Typo inspection's options (profile in effect) have checked. */
 export function spellScope(): SpellScope {
