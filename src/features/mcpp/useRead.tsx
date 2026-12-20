@@ -1,0 +1,54 @@
+import s from "./Panel.module.css";
+import { useEffect, useEffectEvent, useState } from "react";
+import { tx } from "@/platform/i18n";
+import { commands, isCancelled, nextRequestId, type RequestId } from "@/platform/ipc";
+import { useMcpp } from ".";
+
+export function useRead<T>(key: string, read: (id: RequestId, signal: AbortSignal) => Promise<T>, delay = 0) {
+  const run = useEffectEvent(read);
+  const revision = useMcpp((state) => state.revision);
+  const [result, set] = useState<{ key: string; data?: T; error?: string }>();
+  useEffect(() => {
+    const id = nextRequestId();
+    const controller = new AbortController();
+    let running = false;
+    const timer = setTimeout(() => {
+      running = true;
+      run(id, controller.signal)
+        .then(
+          (data) => {
+            if (running) set({ key, data });
+          },
+          (e) => {
+            if (running)
+              set({ key, error: isCancelled(e) ? tx("Cancelled") : e instanceof Error ? e.message : String(e) });
+          },
+        )
+        .finally(() => {
+          running = false;
+        });
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      if (running) {
+        running = false;
+        controller.abort();
+        void commands.cancelRequest(id).catch(() => {});
+      }
+    };
+  }, [key, revision, delay]);
+  const state = result?.key === key ? result : undefined;
+  return {
+    previous: result?.data,
+    data: state?.data,
+    notice: !state ? (
+      <div className={s.note} role="status">
+        {tx("Loading…")}
+      </div>
+    ) : state.error ? (
+      <div className={s.error} role="alert">
+        {state.error}
+      </div>
+    ) : null,
+  };
+}

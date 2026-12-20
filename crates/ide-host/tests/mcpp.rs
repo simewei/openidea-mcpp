@@ -107,9 +107,26 @@ async fn local_mcpp_tools_build_run_and_add_a_library() {
     .await
     .unwrap();
     assert!(stdout.contains("bonus points=42"), "{stdout}");
-    let libraries =
-        mcpp::mcpp_library_search(&host, "main", root.clone(), "cmdline".into(), RequestId::next()).await.unwrap();
-    let catalog = serde_json::to_value(libraries).unwrap();
+    for (view, field) in [
+        (mcpp::McppView::Modules, "nodes"),
+        (mcpp::McppView::Packages, "nodes"),
+        (mcpp::McppView::Cache, "byKind"),
+        (mcpp::McppView::Summary, "targets"),
+    ] {
+        let json = mcpp::mcpp_view(&host, "main", root.clone(), view, RequestId::next()).await.unwrap();
+        assert!(serde_json::from_str::<serde_json::Value>(&json).unwrap()[field].is_array());
+    }
+    let libraries = mcpp::mcpp_library_search(
+        &host,
+        "main",
+        root.clone(),
+        "cmdline".into(),
+        Some("mcpplibs".into()),
+        RequestId::next(),
+    )
+    .await
+    .unwrap();
+    let catalog = serde_json::to_value(libraries.packages).unwrap();
     let library = catalog.as_array().unwrap().iter().find(|lib| lib["identity"] == "mcpplibs.cmdline").unwrap();
     let version = library["versions"][0].as_str().unwrap();
     mcpp::mcpp_library_add(
@@ -130,49 +147,106 @@ async fn local_mcpp_tools_build_run_and_add_a_library() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires MCPP, a native LLVM toolchain and permission to debug a child process"]
 async fn mcpp_debug_stops_after_assignment_in_the_built_program() {
-    use ide_dap::{Breakpoint, LaunchConfig};
+    use ide_core::{IdeEvent, event::DebugEvent};
+    use ide_dap::{Breakpoint, LaunchConfig, StepKind};
     use ops::debug;
     let temp = tempfile::tempdir().unwrap();
-    let root = dunce::canonicalize(temp.path()).unwrap().join("debug example");
+    let root = dunce::canonicalize(temp.path()).unwrap().join("模块 debug");
     let source = root.join("src/main.cpp");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("mcpp.toml"), "[package]\nname = 'score_app'\nversion = '0.1.0'\n").unwrap();
-    fs::write(root.join("src/score.cppm"), "export module score;\nexport int bonus(int n) { return n * 2; }\n")
-        .unwrap();
     fs::write(
         &source,
-        "import score;\n\nint main() {\n    int points = bonus(21);\n    return points == 42 ? 0 : 1;\n}\n",
+        "import score;\n\nint main() {\n    int points = bonus(21);\n    points += 1;\n    return points == 43 ? 0 : 1;\n}\n",
     )
     .unwrap();
-    let host = open(temp.path(), &root);
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let mut config = common::host_config(temp.path());
+    config.sink_for = Box::new(move |_| {
+        let tx = tx.clone();
+        Arc::new(move |e| {
+            if let IdeEvent::Debug { session, event } = e {
+                let _ = tx.send((session, event));
+            }
+        })
+    });
+    let host = Arc::new(Host::new(config));
+    host.trust.decide(&root, true, false).unwrap();
+    host.open_project("main", &root).unwrap();
     let breakpoint = Breakpoint { line: 4, condition: None, hit_condition: None, log_message: None, enabled: true };
-    debug::debug_set_breakpoints(&host, "main", source, vec![breakpoint]).await.unwrap();
+    debug::debug_set_breakpoints(&host, "main", source.clone(), vec![breakpoint]).await.unwrap();
     let launch = LaunchConfig {
         name: "score_app".into(),
         adapter: "lldb-dap".into(),
         request: "launch".into(),
         program: None,
         args: vec![],
-        cwd: Some(root.into()),
+        cwd: Some(root.clone().into()),
         env: Default::default(),
         extra_json: Some(serde_json::json!({"mcpp":{"args":["run"]},"env":[]}).to_string()),
     };
-    let session = debug::debug_start(&host, "main", launch).await.unwrap();
-    let thread = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        loop {
-            if let Some(id) = debug::debug_stopped_thread(&host, session) {
-                break id;
+    for factor in [2, 3] {
+        fs::write(
+            root.join("src/score.cppm"),
+            format!("export module score;\nexport int bonus(int n) {{ return n * {factor}; }}\n"),
+        )
+        .unwrap();
+        let session = debug::debug_start(&host, "main", launch.clone()).await.unwrap();
+        for line in [4, 5] {
+            let thread = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                while let Some((id, event)) = events.recv().await {
+                    if id != session {
+                        continue;
+                    }
+                    match event {
+                        DebugEvent::Stopped { thread_id, .. } => return thread_id,
+                        DebugEvent::Exited { code, .. } => {
+                            panic!("program exited with {code} before line {}", line + 1)
+                        }
+                        DebugEvent::Terminated => panic!("session ended before line {}", line + 1),
+                        _ => {}
+                    }
+                }
+                panic!("debug event stream closed")
+            })
+            .await
+            .expect("no stop event");
+            assert_eq!(debug::debug_stopped_thread(&host, session), Some(thread));
+            let frame = debug::debug_stack_trace(&host, session, thread).await.unwrap().remove(0);
+            assert_eq!(frame.path.as_deref(), Some(source.as_path()));
+            assert_eq!(frame.line, line);
+            let expected = (factor * 21 + line - 4).to_string();
+            let scopes = debug::debug_scopes(&host, session, frame.id).await.unwrap();
+            let locals = scopes.iter().find(|s| s.name == "Locals").unwrap();
+            let variables = debug::debug_variables(&host, session, locals.variables_reference).await.unwrap();
+            let points = variables.iter().find(|v| v.name == "points").unwrap();
+            assert_eq!(points.value, expected);
+            let watch = debug::debug_evaluate_in(&host, session, Some(frame.id), "points".into(), Some("watch".into()))
+                .await
+                .unwrap();
+            assert_eq!(watch.value, expected);
+            if line == 4 {
+                debug::debug_step(&host, session, thread, StepKind::Over).await.unwrap();
+            } else if factor == 2 {
+                debug::debug_resume(&host, session, thread).await.unwrap();
+                let exit = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while let Some((id, event)) = events.recv().await {
+                        if id == session
+                            && let DebugEvent::Exited { code, .. } = event
+                        {
+                            return code;
+                        }
+                    }
+                    panic!("debug event stream closed")
+                })
+                .await
+                .expect("program did not exit");
+                assert_eq!(exit, 0);
+            } else {
+                debug::debug_stop(&host, session).await.unwrap();
             }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-    })
-    .await
-    .expect("breakpoint not reached");
-    let frames = debug::debug_stack_trace(&host, session, thread).await.unwrap();
-    assert_eq!(frames[0].line, 4);
-    let value = debug::debug_evaluate(&host, session, Some(frames[0].id), "points".into()).await.unwrap();
-    assert_eq!(value.value, "42");
-    debug::debug_stop(&host, session).await.unwrap();
+    }
     host.shutdown().await;
 }
 
@@ -239,5 +313,90 @@ main = "src/bin/client.cpp"
     let broken = items.iter().find(|c| c.args == ["run", "gateway"]).unwrap().clone();
     let started = run::run_start(&host, "main", broken, ops::Channel::new(|_| {}), Some(RequestId::next())).await;
     assert!(started.is_err(), "failed build ran a stale binary");
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dependency_list_distinguishes_versions_sources_and_trust() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("demo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("mcpp.toml"),
+        r#"[package]
+name = "demo"
+version = "0.1.0"
+[dependencies]
+mcpplibs.cmdline = "0.6.0"
+helper = { path = "../helper" }
+optional = { version = "1", features = ["net"] }
+util = { workspace = true }
+external = { registry = "local" }
+[dev-dependencies]
+mcpplibs.mtest = "0.11.3"
+mcpplibs.cmdline = "0.4.0"
+[build-dependencies]
+mcpp.plugins = "0.27.0"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("mcpp.lock"),
+        r#"[package."mcpplibs.cmdline"]
+version = "0.5.0"
+"#,
+    )
+    .unwrap();
+    let host = open(temp.path(), &root);
+    let rows = mcpp::mcpp_dependencies(&host, "main", root.clone()).await.unwrap();
+    assert_eq!(rows.len(), 8);
+    assert!(rows.iter().any(|row| row.identity == "external" && !row.editable));
+    assert!(rows.iter().filter(|row| row.section == "dev-dependencies").all(|row| row.resolved.is_none()));
+    let simple = rows.iter().filter(|row| row.editable).collect::<Vec<_>>();
+    assert_eq!(simple.len(), 1);
+    assert_eq!(simple[0].identity, "mcpplibs.cmdline");
+    assert_eq!(simple[0].version.as_deref(), Some("0.6.0"));
+    assert_eq!(simple[0].resolved.as_deref(), Some("0.5.0"));
+    host.set_project_trust(&root, false, false).await.unwrap();
+    assert!(mcpp::mcpp_dependencies(&host, "main", root.clone()).await.is_err());
+    assert!(
+        mcpp::mcpp_manage_dependency(
+            &host,
+            "main",
+            root.clone(),
+            mcpp::McppDependencyAction::Fetch { from: None },
+            RequestId::next()
+        )
+        .await
+        .is_err()
+    );
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires mcpp-ide 1.6 and MCPP on PATH"]
+async fn dependency_edits_use_mcpp_and_recheck_the_selected_version() {
+    use mcpp::McppDependencyAction::*;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("依赖 demo");
+    fs::create_dir_all(root.join("src")).unwrap();
+    let manifest = root.join("mcpp.toml");
+    fs::write(&manifest, "[package]\nname = 'demo'\nversion = '0.1.0'\n[dependencies]\nmcpplibs.cmdline = \"0.5.0\"\n")
+        .unwrap();
+    fs::write(root.join("src/main.cpp"), "int main() {}").unwrap();
+    let host = open(temp.path(), &root);
+    let name = "mcpplibs.cmdline";
+    let mutate = |action| mcpp::mcpp_manage_dependency(&host, "main", root.clone(), action, RequestId::next());
+    assert!(
+        mcpp::mcpp_library_add(&host, "main", root.clone(), name.into(), "0.6.0".into(), RequestId::next())
+            .await
+            .is_err()
+    );
+    mutate(Change { dependency: name.into(), previous: "0.5.0".into(), version: "0.6.0".into() }).await.unwrap();
+    assert!(mutate(Remove { dependency: name.into(), previous: "0.5.0".into() }).await.is_err());
+    let entries = mcpp::mcpp_dependencies(&host, "main", root.clone()).await.unwrap();
+    assert_eq!(entries[0].version.as_deref(), Some("0.6.0"));
+    mutate(Remove { dependency: name.into(), previous: "0.6.0".into() }).await.unwrap();
+    assert!(mcpp::mcpp_dependencies(&host, "main", root.clone()).await.unwrap().is_empty());
     host.shutdown().await;
 }

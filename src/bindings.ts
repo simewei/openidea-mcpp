@@ -1852,10 +1852,13 @@ export const commands = {
 	mcpUiReady: (ready: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_ui_ready", { ready })),
 	/**  Unloads one background project; a root that is not loaded is already unloaded. */
 	mcpUnloadBackgroundProject: (root: IpcPath) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_unload_background_project", { root })),
+	mcppDependencies: (root: string) => typedError<McppDependency[], IdeError>(__TAURI_INVOKE("mcpp_dependencies", { root })),
 	mcppLibraryAdd: (root: string, dependency: string, version: string, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_library_add", { root, dependency, version, request })),
-	mcppLibrarySearch: (root: string, keyword: string, request: RequestId) => typedError<McppLibrary[], IdeError>(__TAURI_INVOKE("mcpp_library_search", { root, keyword, request })),
+	mcppLibrarySearch: (root: string, keyword: string, index: string | null, request: RequestId) => typedError<McppCatalog, IdeError>(__TAURI_INVOKE("mcpp_library_search", { root, keyword, index, request })),
+	mcppManageDependency: (root: string, action: McppDependencyAction, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_manage_dependency", { root, action, request })),
 	mcppModuleGraph: (request: RequestId, doc: DocId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_module_graph", { request, doc })),
 	mcppSelectBuildSystem: (root: string, system: string) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_select_build_system", { root, system })),
+	mcppView: (root: string, view: McppView, request: RequestId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_view", { root, view, request })),
 	/**
 	 *  Sets the menu's labels / accelerators and updates the menu when the visible
 	 *  items changed. Accelerators of actions that are not on the menu must not call
@@ -16325,11 +16328,33 @@ preview?: boolean | null } | { type: "agentRun"; name: string; command: string; 
 /**  Flushes the editor's pending breakpoint syncs before an agent reads the backend list. */
 { type: "flushBreakpoints" };
 
+export type McppCatalog = {
+	packages: McppLibrary[],
+	indexes: string[],
+	total: number,
+};
+
+export type McppDependency = {
+	section: string,
+	identity: string,
+	version: string | null,
+	resolved: string | null,
+	editable: boolean,
+};
+
+export type McppDependencyAction = { kind: "change"; dependency: string; previous: string; version: string } | { kind: "remove"; dependency: string; previous: string } | { kind: "update"; dependency: string; previous: string } | { kind: "fetch"; from: string | null };
+
 export type McppLibrary = {
 	identity: string,
 	description: string,
 	versions: string[],
+	index: string,
+	licenses: string[],
+	repo: string | null,
+	latest: string | null,
 };
+
+export type McppView = "modules" | "packages" | "cache" | "summary";
 
 export type MdxExecutionPolicy = "ask" | "trusted" | "off";
 

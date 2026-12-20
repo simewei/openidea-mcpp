@@ -177,7 +177,7 @@ struct Stops {
     /// Counts stops, and moves back to an earlier stopped thread: an object read under one
     /// ticket is stale under another.
     ticket: u64,
-    /// Threads stopped alone by their event, oldest first, with the ticket of that stop.
+    /// Threads named by stop events, oldest first, with the ticket of that stop.
     threads: Vec<(i64, u64)>,
     /// The ticket of a stop of every thread (`allThreadsStopped`, or no thread id): any resume
     /// ends it.
@@ -234,8 +234,7 @@ impl Suspension {
         stops.all.is_some() || !stops.threads.is_empty()
     }
 
-    /// The most recently stopped individual thread, when the stop named one. A stop of every
-    /// thread (`allThreadsStopped`) names none, so callers fall back to the adapter's first thread.
+    /// The thread that triggered the latest stop, if the adapter identified it.
     pub fn stopped_thread(&self) -> Option<i64> {
         let stops = self.0.lock();
         let latest = stops.latest()?;
@@ -247,12 +246,15 @@ impl Suspension {
         let mut stops = self.0.lock();
         stops.ticket += 1;
         let ticket = stops.ticket;
-        match thread.filter(|_| !all) {
-            Some(thread) => {
-                stops.threads.retain(|&(id, _)| id != thread);
-                stops.threads.push((thread, ticket));
-            }
-            None => stops.all = Some(ticket),
+        // DAP's allThreadsStopped describes the scope. LLDB also sends the
+        // threadId that hit the breakpoint, needed for its stack and variables.
+        if all || thread.is_none() {
+            stops.all = Some(ticket);
+            stops.threads.clear();
+        }
+        if let Some(thread) = thread {
+            stops.threads.retain(|&(id, _)| id != thread);
+            stops.threads.push((thread, ticket));
         }
     }
 
@@ -1761,6 +1763,30 @@ mod tests {
         s.resumed(ticket, 7, false);
         s.continued(Some(8), false);
         assert!(s.get());
+    }
+
+    #[test]
+    fn all_thread_stop_keeps_the_triggering_thread_until_resume() {
+        let s = two_threads_stopped();
+        s.stopped(Some(42), true);
+        assert_eq!(s.stopped_thread(), Some(42));
+        assert_eq!(s.thread_ticket(7), Some(s.ticket()));
+        assert_eq!(s.thread_ticket(99), Some(s.ticket()));
+        let prior = s.ticket();
+        s.stopped(Some(17), true);
+        s.resumed(prior, 42, true);
+        assert_eq!(s.stopped_thread(), Some(17));
+        s.continued(Some(17), true);
+        assert_eq!(s.stopped_thread(), None);
+        assert!(!s.get());
+    }
+
+    #[test]
+    fn unnamed_all_thread_stop_does_not_reuse_a_previous_thread() {
+        let s = two_threads_stopped();
+        s.stopped(None, true);
+        assert!(s.get());
+        assert_eq!(s.stopped_thread(), None);
     }
 
     #[test]

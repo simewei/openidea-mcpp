@@ -9,16 +9,25 @@ import {
   provideRunConfigurationChecks,
   provideNotificationService,
 } from "@/workbench/contributions";
-import type { PickItemsOptions } from "@/workbench/inputDialogs";
-import { activate } from ".";
+import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
+import { createElement } from "react";
+import { Panel } from "./Panel";
+import { Diagram, layoutInput } from "./Diagram";
+import ELK from "elkjs/lib/elk.bundled.js";
+import { activate, useMcpp, change } from ".";
 
 const mocks = vi.hoisted(() => ({
   graph: vi.fn(),
   openFile: vi.fn(),
+  openInput: vi.fn(),
   search: vi.fn(),
   add: vi.fn(),
+  list: vi.fn(),
+  manage: vi.fn(),
+  folder: vi.fn(),
   cancel: vi.fn(),
-  pick: vi.fn(),
+  show: vi.fn(),
+  view: vi.fn(),
   confirm: vi.fn(),
   notify: vi.fn(),
   dirty: vi.fn(),
@@ -30,18 +39,23 @@ vi.mock("@/platform/ipc", async (original) => {
     ...ipc,
     commands: {
       ...ipc.commands,
+      mcppView: mocks.view,
       mcppModuleGraph: mocks.graph,
       mcppLibrarySearch: mocks.search,
       mcppLibraryAdd: mocks.add,
+      mcppDependencies: mocks.list,
+      mcppManageDependency: mocks.manage,
       cancelRequest: mocks.cancel,
     },
   };
 });
 vi.mock("@/workbench/contributions", async (original) => ({
   ...(await original<typeof import("@/workbench/contributions")>()),
-  editorService: () => ({ openFile: mocks.openFile }),
+  toolWindowService: () => ({ show: mocks.show }),
+  editorService: () => ({ openFile: mocks.openFile, openInput: mocks.openInput }),
 }));
-vi.mock("@/workbench/inputDialogs", () => ({ pickItems: mocks.pick }));
+
+vi.mock("@/platform/choosePath", () => ({ choosePath: mocks.folder }));
 vi.mock("@/workbench/messages", () => ({ confirm: mocks.confirm }));
 vi.mock("@/editor/api", async (original) => ({
   ...(await original<typeof import("@/editor/api")>()),
@@ -52,6 +66,7 @@ vi.mock("@/editor/api", async (original) => ({
 
 const originalNotifications = notifications();
 const id = "mcpp.addLibrary";
+const manage = "mcpp.manageDependencies";
 const config = (root: string): RunConfig => ({
   id: root,
   name: root,
@@ -84,18 +99,40 @@ beforeEach(() => {
   project(true);
   mocks.search.mockResolvedValue({
     status: "ok",
-    data: [{ identity: "mcpplibs.mtest", description: "Library", versions: ["2", "1"] }],
+    data: {
+      indexes: ["mcpplibs"],
+      total: 1,
+      packages: [
+        {
+          identity: "mcpplibs.mtest",
+          description: "Library",
+          versions: ["2", "1"],
+          latest: "2",
+          licenses: ["MIT"],
+          index: "mcpplibs",
+        },
+      ],
+    },
   });
   mocks.add.mockResolvedValue({ status: "ok", data: null });
+  mocks.list.mockResolvedValue({
+    status: "ok",
+    data: [
+      { section: "dependencies", identity: "mcpplibs.mtest", version: "1", resolved: "1.0.1", editable: true },
+      { section: "dev-dependencies", identity: "helper", version: null, resolved: null, editable: false },
+    ],
+  });
+  mocks.manage.mockResolvedValue({ status: "ok", data: null });
   mocks.cancel.mockResolvedValue(undefined);
   mocks.confirm.mockResolvedValue(true);
-  mocks.pick.mockImplementation(async (options: PickItemsOptions) => {
-    const items = options.fetch ? await options.fetch(" mtest ", new AbortController().signal) : options.items;
-    return [items.at(-1)?.key];
+  mocks.view.mockResolvedValue({
+    status: "ok",
+    data: JSON.stringify({ targets: [{ name: "score_app" }], totalText: "2 MiB", totalEntries: 2 }),
   });
   dispose = activate();
 });
 afterEach(() => {
+  cleanup();
   setContext("editorLangId", null);
   setContext("projectOpen", false);
   dispose();
@@ -106,8 +143,10 @@ afterEach(() => {
 
 it("only offers the action for trusted MCPP projects", () => {
   expect(getAction(id)).toBeDefined();
+  expect(getAction(manage)).toBeDefined();
   project(false);
   expect(getAction(id)).toBeUndefined();
+  expect(getAction(manage)).toBeUndefined();
   configs = [
     config("/app"),
     { ...config("/app"), kind: "cmake", params: { buildSystemRoot: "/app", buildSystemChoice: "cmake" } },
@@ -119,61 +158,112 @@ it("only offers the action for trusted MCPP projects", () => {
   expect(getAction(id)).toBeUndefined();
 });
 
-it("deduplicates roots and confirms the selected version and member manifest", async () => {
+const mount = () => render(createElement(Panel));
+const click = async (text: string) => fireEvent.click(await screen.findByText(text));
+it("opens one persistent project panel with versions and inline actions", async () => {
+  await executeAction(manage);
+  expect(mocks.show).toHaveBeenCalledWith("mcpp", true);
+  mount();
+  await click("mcpplibs.mtest");
+  expect(screen.getByText(/mcpp.lock 1.0.1/)).toBeTruthy();
+  await click("Change Version");
+  expect(mocks.search).toHaveBeenCalledWith("/app", "mtest", null, expect.any(Number));
+  await waitFor(() =>
+    expect(mocks.manage).toHaveBeenCalledWith(
+      "/app",
+      { kind: "change", dependency: "mcpplibs.mtest", previous: "1", version: "2" },
+      expect.any(Number),
+    ),
+  );
+});
+it("opens special entries in the manifest and lets the user cancel removal", async () => {
+  mount();
+  await click("helper");
+  expect(mocks.openFile).toHaveBeenCalledWith("/app/mcpp.toml", { focus: true });
+  mocks.confirm.mockResolvedValue(false);
+  await click("mcpplibs.mtest");
+  await click("Remove dependency");
+  await waitFor(() => expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ focusCancel: true })));
+  expect(mocks.manage).not.toHaveBeenCalled();
+});
+it.each(["remove", "update"] as const)("confirms %s against the selected member", async (kind) => {
+  configs = [config("/app"), config("/app/lib")];
+  refresh();
+  await executeAction(manage, "/app/lib");
+  mount();
+  await click("mcpplibs.mtest");
+  await click(kind === "remove" ? "Remove dependency" : "Update lock file");
+  await waitFor(() =>
+    expect(mocks.manage).toHaveBeenCalledWith(
+      "/app/lib",
+      { kind, dependency: "mcpplibs.mtest", previous: "1" },
+      expect.any(Number),
+    ),
+  );
+});
+it("shows cache and sends the selected host directory offline", async () => {
+  mocks.folder.mockResolvedValue("/tmp/离线 包");
+  mount();
+  await click("Cache");
+  await screen.findByText("2 MiB");
+  await click("Import offline dependencies…");
+  await waitFor(() =>
+    expect(mocks.manage).toHaveBeenCalledWith("/app", { kind: "fetch", from: "/tmp/离线 包" }, expect.any(Number)),
+  );
+});
+it("searches the catalogue, shows details and adds to the selected member", async () => {
   configs = [config("/app"), config("/app"), config("/app/lib")];
   refresh();
   expect(menuGroupItems("projectView", { paths: ["/app/lib/mcpp.toml"] })).toContainEqual(
     expect.objectContaining({ action: id, arg: "/app/lib" }),
   );
+  mocks.list.mockResolvedValue({ status: "ok", data: [] });
   await executeAction(id);
-  expect(mocks.pick.mock.calls[0]?.[0].items).toHaveLength(2);
-  expect(mocks.search).toHaveBeenCalledWith("/app/lib", "mtest", expect.any(Number));
+  expect(useMcpp.getState().roots).toHaveLength(2);
+  mount();
+  fireEvent.change(screen.getByLabelText("Search MCPP libraries"), { target: { value: " mtest " } });
+  await screen.findByText(/mcpplibs · MIT/);
+  await click("Add to project");
+  expect(mocks.search).toHaveBeenCalledWith("/app/lib", "mtest", null, expect.any(Number));
+  await waitFor(() => expect(mocks.add).toHaveBeenCalledWith("/app/lib", "mcpplibs.mtest", "2", expect.any(Number)));
   expect(mocks.confirm).toHaveBeenCalledWith(
-    expect.objectContaining({ message: "Add mcpplibs.mtest 1 to /app/lib/mcpp.toml?" }),
+    expect.objectContaining({ message: "Add mcpplibs.mtest 2 to /app/lib/mcpp.toml?" }),
   );
-  expect(mocks.add).toHaveBeenCalledWith("/app/lib", "mcpplibs.mtest", "1", expect.any(Number));
-  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ level: "info" }));
 });
-
-it("does not change an unsaved manifest or an unconfirmed project", async () => {
-  mocks.dirty.mockReturnValue(true);
-  await executeAction(id);
-  expect(mocks.release).toHaveBeenCalledOnce();
+it("rechecks unsaved edits and trust after confirmation", async () => {
+  const add = { kind: "add", dependency: "lib", version: "1" } as const;
+  mocks.dirty.mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await change("/app", add);
+  expect(mocks.release).toHaveBeenCalledTimes(2);
   expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ level: "warning" }));
-  mocks.confirm.mockResolvedValue(false);
-  await executeAction(id);
-  expect(mocks.add).not.toHaveBeenCalled();
-});
-
-it("cancels superseded searches and never writes after a trust change", async () => {
-  mocks.pick.mockImplementationOnce(async (options: PickItemsOptions) => {
-    const controller = new AbortController();
-    const results = options.fetch!("mtest", controller.signal);
-    controller.abort();
-    expect(await results).toEqual([]);
+  mocks.confirm.mockImplementationOnce(() => {
     project(false);
-    return null;
+    return true;
   });
-  await executeAction(id);
-  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith(mocks.search.mock.calls[0]?.[2]);
+  await change("/app", add);
   expect(mocks.add).not.toHaveBeenCalled();
 });
-
-it("reports add errors and leaves the action usable", async () => {
+it("cancels the current search on a tab change", async () => {
+  mocks.search.mockImplementation(() => new Promise(() => {}));
+  await executeAction(id);
+  mount();
+  await waitFor(() => expect(mocks.search).toHaveBeenCalledOnce());
+  await click("Project");
+  expect(mocks.cancel).toHaveBeenCalledWith(mocks.search.mock.calls[0]?.[3]);
+});
+it("reports failed jobs and permits retry", async () => {
+  const add = { kind: "add", dependency: "lib", version: "1" } as const;
   mocks.add.mockRejectedValueOnce(new Error("read only"));
-  await executeAction(id);
+  await change("/app", add);
   expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ level: "error", body: "read only" }));
-  await executeAction(id);
+  await change("/app", add);
   expect(mocks.add).toHaveBeenCalledTimes(2);
 });
-
-it("navigates to a selected MCPP importer in the active member", async () => {
-  setContext("editorLangId", "cpp");
-  setContext("projectOpen", true);
+it("groups interfaces with their importers and navigates to the import", async () => {
   configs = [config("/app"), config("/app/lib")];
   refresh();
-  const pos = { line: 5, col: 7 };
-  const path = "/app/lib/tests/check.cpp";
+  const pos = { line: 5, col: 7 },
+    path = "/app/lib/tests/check.cpp";
   mocks.graph.mockResolvedValue({
     status: "ok",
     data: JSON.stringify([
@@ -182,22 +272,96 @@ it("navigates to a selected MCPP importer in the active member", async () => {
     ]),
   });
   await executeAction("mcpp.moduleGraph");
-  expect(mocks.graph).toHaveBeenCalledWith(expect.any(Number), 29);
-  expect(mocks.pick.mock.calls[0]?.[0].items).toMatchObject([
-    { label: "score · Module interface", description: "src/score.cppm" },
-    { label: "score · Imported by", description: "tests/check.cpp:6" },
-  ]);
+  mount();
+  await click("tests/check.cpp:6");
+  expect(screen.getByText("src/score.cppm")).toBeTruthy();
   expect(mocks.openFile).toHaveBeenCalledWith(path, { selection: pos, focus: true });
 });
-
-it("cancels MCPP graph queries when the project loses trust", async () => {
-  setContext("editorLangId", "cpp");
-  setContext("projectOpen", true);
-  mocks.graph.mockImplementation(async () => {
-    project(false);
-    return { status: "ok", data: "[]" };
+it("shows the build graph when the language server is unavailable", async () => {
+  mocks.graph.mockRejectedValue(new Error("offline"));
+  mocks.view.mockResolvedValue({
+    status: "ok",
+    data: JSON.stringify({
+      nodes: [
+        { id: "score", kind: "module", source: "/app/src/score.cppm" },
+        { id: "app", kind: "unit", source: "/app/src/main.cpp" },
+      ],
+      edges: [{ from: "app", to: "score" }],
+    }),
   });
   await executeAction("mcpp.moduleGraph");
+  mount();
+  await click("src/main.cpp");
+  expect(screen.getByText("score")).toBeTruthy();
+  expect(mocks.openFile).toHaveBeenCalledWith("/app/src/main.cpp", expect.any(Object));
+});
+it("cancels an active graph request on trust loss", async () => {
+  mocks.graph.mockImplementation(() => new Promise(() => {}));
+  await executeAction("mcpp.moduleGraph");
+  mount();
+  await waitFor(() => expect(mocks.graph).toHaveBeenCalledOnce());
+  act(() => project(false));
   expect(mocks.cancel).toHaveBeenCalledWith(mocks.graph.mock.calls[0]?.[0]);
-  expect(mocks.pick).not.toHaveBeenCalled();
+});
+
+it("opens a dedicated graph tab per member and kind and reuses its key", async () => {
+  configs = [config("/app"), config("/app/lib")];
+  refresh();
+  mount();
+  await click("Module dependency graph");
+  await executeAction("mcpp.showModuleGraph", "/app");
+  await executeAction("mcpp.showPackageGraph", "/app");
+  await executeAction("mcpp.showModuleGraph", "/app/lib");
+  const inputs = mocks.openInput.mock.calls.map(([input]) => input);
+  expect(inputs[0]).toMatchObject({ kind: "mcpp-diagram", data: { root: "/app", kind: "modules" } });
+  expect(inputs[0].key).toBe(inputs[1].key);
+  expect(new Set(inputs.map((i) => i.key)).size).toBe(3);
+  expect(inputs[2].data.kind).toBe("packages");
+  expect(inputs[3].data.root).toBe("/app/lib");
+});
+
+it("lays out the importing file before a module and its external dependency", async () => {
+  const input = layoutInput({
+    nodes: [
+      { id: "/app/src/main.cpp", kind: "unit" },
+      { id: "app.score", kind: "module" },
+      { id: "std", kind: "external" },
+    ],
+    edges: [
+      { from: "/app/src/main.cpp", to: "app.score" },
+      { from: "app.score", to: "std" },
+    ],
+  });
+  const layout = await new ELK().layout(input);
+  const [main, score, std] = layout.children!;
+  expect(main!.x!).toBeLessThan(score!.x!);
+  expect(score!.x!).toBeLessThan(std!.x!);
+  expect(layout.edges!.every((e) => e.sections?.length)).toBe(true);
+});
+it("only draws links between displayed nodes", () => {
+  const g = layoutInput({
+    nodes: Array.from({ length: 301 }, (_, i) => ({ id: String(i), kind: "module" })),
+    edges: [
+      { from: "0", to: "299" },
+      { from: "299", to: "300" },
+      { from: "missing", to: "1" },
+    ],
+  });
+  expect(g.children).toHaveLength(300);
+  expect(g.edges).toEqual([{ id: "e0", sources: ["n0"], targets: ["n299"] }]);
+});
+it("reports an empty build graph, retries failures, and stops querying when trust is lost", async () => {
+  mocks.view
+    .mockRejectedValueOnce(new Error("database unavailable"))
+    .mockResolvedValue({ status: "ok", data: '{"nodes":[],"edges":[]}' });
+  render(
+    createElement(Diagram, { input: { kind: "mcpp-diagram", key: "graph", data: { root: "/app", kind: "modules" } } }),
+  );
+  await screen.findByText("database unavailable");
+  fireEvent.click(screen.getByLabelText("Refresh"));
+  await screen.findByText("Build the project and refresh to load the graph.");
+  expect(mocks.view).toHaveBeenCalledWith("/app", "modules", expect.any(Number));
+  act(() => project(false));
+  expect(screen.getByText("This MCPP project is unavailable.")).toBeTruthy();
+  expect(mocks.view).toHaveBeenCalledTimes(2);
 });

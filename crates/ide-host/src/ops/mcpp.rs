@@ -19,6 +19,53 @@ pub struct McppLibrary {
     identity: String,
     description: String,
     versions: Vec<String>,
+    index: String,
+    licenses: Vec<String>,
+    repo: Option<String>,
+    latest: Option<String>,
+}
+
+#[derive(Serialize, specta::Type)]
+pub struct McppCatalog {
+    pub packages: Vec<McppLibrary>,
+    pub indexes: Vec<String>,
+    pub total: u64,
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum McppView {
+    Modules,
+    Packages,
+    Cache,
+    Summary,
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_view(
+    host: &Host,
+    window: &str,
+    root: PathBuf,
+    view: McppView,
+    request: RequestId,
+) -> IdeResult<String> {
+    let method = match view {
+        McppView::Modules => "mcpp-ide/graph/modules",
+        McppView::Packages => "mcpp-ide/graph/packages",
+        McppView::Cache => "mcpp-ide/cache/inventory",
+        McppView::Summary => "mcpp-ide/project/summary",
+    };
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    let token = host.begin_project_request(window, request);
+    let result = async {
+        let session = project.mcpp.get(&project, &root, &token).await?;
+        let response = session.request(method, json!({"root":root}), &token).await?;
+        Ok(response.to_string())
+    }
+    .await;
+    host.end_request(request);
+    result
 }
 
 async fn checked_root(host: &Host, window: &str, root: PathBuf) -> IdeResult<PathBuf> {
@@ -68,6 +115,7 @@ pub(crate) struct Backend {
 struct Session {
     peer: Peer,
     streaming_launch: bool,
+    dependency_edit: Arc<tokio::sync::Mutex<()>>,
     tools: [Option<PathBuf>; 2],
     events: broadcast::Sender<Value>,
 }
@@ -147,7 +195,7 @@ impl Backend {
         if result["protocol"] != 2 || (!streaming_launch && result["serverInfo"]["version"] != "0.2.0") {
             return Err(IdeError::unavailable("Install mcpp-ide 1.6.x (protocol 2)"));
         }
-        let session = Session { peer, events, streaming_launch, tools };
+        let session = Session { peer, events, streaming_launch, tools, dependency_edit: Default::default() };
         session.peer.notify("initialized", json!({}))?;
         let mut sessions = self.sessions.lock();
         project.require_trust()?;
@@ -305,17 +353,20 @@ pub async fn mcpp_library_search(
     window: &str,
     root: PathBuf,
     keyword: String,
+    index: Option<String>,
     request: RequestId,
-) -> IdeResult<Vec<McppLibrary>> {
+) -> IdeResult<McppCatalog> {
     let project = host.project(window)?;
     let root = checked_root(host, window, root).await?;
     let token = host.begin_project_request(window, request);
     let result = async {
         let session = project.mcpp.get(&project, &root, &token).await?;
-        let response = session
-            .request("mcpp-ide/library/search", json!({"root":root,"keyword":keyword,"limit":100}), &token)
-            .await?;
-        Ok(response["packages"]
+        let mut params = json!({"root":root,"keyword":keyword,"limit":100});
+        if let Some(index) = index {
+            params["index"] = json!(index);
+        }
+        let response = session.request("mcpp-ide/library/search", params, &token).await?;
+        let packages = response["packages"]
             .as_array()
             .into_iter()
             .flatten()
@@ -327,13 +378,142 @@ pub async fn mcpp_library_search(
                     identity: item["identity"].as_str()?.to_owned(),
                     description: item["description"].as_str().unwrap_or_default().to_owned(),
                     versions: serde_json::from_value(item["versions"].clone()).ok()?,
+                    index: item["index"].as_str().unwrap_or_default().to_owned(),
+                    licenses: serde_json::from_value(item["licenses"].clone()).unwrap_or_default(),
+                    latest: item["latest"].as_str().map(str::to_owned),
+                    repo: item["repo"].as_str().map(str::to_owned),
                 })
             })
-            .collect())
+            .collect::<Vec<_>>();
+        Ok(McppCatalog {
+            total: response["total"].as_u64().unwrap_or(packages.len() as u64),
+            indexes: serde_json::from_value(response["indexes"].clone()).unwrap_or_default(),
+            packages,
+        })
     }
     .await;
     host.end_request(request);
     result
+}
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct McppDependency {
+    pub section: String,
+    pub identity: String,
+    pub version: Option<String>,
+    pub resolved: Option<String>,
+    pub editable: bool,
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum McppDependencyAction {
+    Change { dependency: String, previous: String, version: String },
+    Remove { dependency: String, previous: String },
+    Update { dependency: String, previous: String },
+    Fetch { from: Option<PathBuf> },
+}
+
+fn package_arg(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('-')
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+}
+
+fn read_dependencies(root: &Path) -> IdeResult<Vec<McppDependency>> {
+    let manifest = std::fs::read_to_string(root.join("mcpp.toml"))?;
+    let manifest = toml_edit::Document::parse(manifest).map_err(|e| IdeError::invalid(e.to_string()))?;
+    let lock = std::fs::read_to_string(root.join("mcpp.lock")).ok().and_then(|s| s.parse::<toml::Table>().ok());
+    let packages = lock.as_ref().and_then(|t| t.get("package")).and_then(toml::Value::as_table);
+    let mut rows = Vec::new();
+    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        let Some(table) = manifest.as_table().get(section).and_then(toml_edit::Item::as_table_like) else { continue };
+        // MCPP excludes development dependencies from mcpp.lock, even on a name match.
+        let locked = packages.filter(|_| section != "dev-dependencies");
+        let mut pending: Vec<_> = table.iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        while let Some((identity, value)) = pending.pop() {
+            // Only expand namespace tables. An inline declaration is one dependency.
+            if let Some(children) = value.as_table()
+                && (children.is_dotted()
+                    || !["version", "path", "git", "workspace", "features", "url", "branch", "tag", "rev"]
+                        .iter()
+                        .any(|key| children.contains_key(*key)))
+            {
+                pending.extend(children.iter().map(|(k, v)| (format!("{identity}.{k}"), v)));
+                continue;
+            }
+            let version = value.as_str().or_else(|| value.get("version").and_then(toml_edit::Item::as_str));
+            let editable = section == "dependencies" && value.is_str() && package_arg(&identity);
+            let resolved = locked
+                .and_then(|map| map.get(&identity))
+                .and_then(|p| p.get("version"))
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned);
+            rows.push(McppDependency {
+                section: section.into(),
+                identity,
+                version: version.map(str::to_owned),
+                resolved,
+                editable,
+            });
+        }
+    }
+    rows.sort_by(|a, b| a.identity.cmp(&b.identity));
+    Ok(rows)
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_dependencies(host: &Host, window: &str, root: PathBuf) -> IdeResult<Vec<McppDependency>> {
+    let root = checked_root(host, window, root).await?;
+    if !project_roots::uses_mcpp(&root) {
+        return Err(IdeError::invalid("Select MCPP for this project first"));
+    }
+    super::blocking(move || read_dependencies(&root)).await
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_manage_dependency(
+    host: &Host,
+    window: &str,
+    root: PathBuf,
+    action: McppDependencyAction,
+    request: RequestId,
+) -> IdeResult<()> {
+    let root = checked_root(host, window, root).await?;
+    use McppDependencyAction::*;
+    let remove = matches!(action, Remove { .. });
+    let (method, params, expected) = match action {
+        Change { dependency, previous, version } => {
+            if !package_arg(&version) {
+                return Err(IdeError::invalid("Invalid MCPP version"));
+            }
+            (
+                "mcpp-ide/library/add",
+                json!({"root":root,"dependency":dependency,"version":version}),
+                Some((dependency, Some(previous))),
+            )
+        }
+        Remove { dependency, previous } | Update { dependency, previous } => {
+            let cmd = if remove { "remove" } else { "update" };
+            (
+                "mcpp-ide/job/start",
+                json!({"kind":"command","root":root,"args":[cmd,dependency],"color":false}),
+                Some((dependency, Some(previous))),
+            )
+        }
+        Fetch { from } => {
+            let mut args = vec!["fetch".to_owned()];
+            if let Some(folder) = from {
+                if !folder.is_absolute() {
+                    return Err(IdeError::invalid("Select an absolute MCPP archive directory"));
+                }
+                args.extend(["--from".into(), ide_core::ipc_path::to_ipc(&folder), "--offline".into()]);
+            }
+            ("mcpp-ide/job/start", json!({"kind":"command","root":root,"args":args,"color":false}), None)
+        }
+    };
+    dependency_job(host, window, root, request, method, params, expected).await
 }
 
 #[command(trust = trusted)]
@@ -345,43 +525,75 @@ pub async fn mcpp_library_add(
     version: String,
     request: RequestId,
 ) -> IdeResult<()> {
-    let project = host.project(window)?;
     let root = checked_root(host, window, root).await?;
-    if [&dependency, &version].iter().any(|v| {
-        v.is_empty() || v.starts_with('-') || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
-    }) {
-        return Err(IdeError::invalid("Invalid MCPP package or version"));
+    if !package_arg(&version) {
+        return Err(IdeError::invalid("Invalid MCPP version"));
     }
+    let params = json!({"root":root,"dependency":dependency,"version":version});
+    dependency_job(host, window, root, request, "mcpp-ide/library/add", params, Some((dependency, None))).await
+}
+
+async fn dependency_job(
+    host: &Host,
+    window: &str,
+    root: PathBuf,
+    request: RequestId,
+    method: &str,
+    params: Value,
+    expected: Option<(String, Option<String>)>,
+) -> IdeResult<()> {
+    let project = host.project(window)?;
     let token = host.begin_project_request(window, request);
     let result = async {
         let session = project.mcpp.get(&project, &root, &token).await?;
-        let manifest = root.join("mcpp.toml");
-        if let Some(id) = project.documents.by_path(&manifest)
-            && project.documents.is_dirty(id)?
-        {
-            return Err(IdeError::invalid("Save mcpp.toml before adding a dependency"));
+        let _edit = tokio::select! {
+            _ = token.cancelled() => return Err(IdeError::cancelled()),
+            guard = session.dependency_edit.lock() => guard,
+        };
+        if let Some((dependency, previous)) = expected {
+            if !package_arg(&dependency) {
+                return Err(IdeError::invalid("Invalid MCPP dependency"));
+            }
+            let dir = root.clone();
+            let rows = super::blocking(move || read_dependencies(&dir)).await?;
+            let existing = rows.iter().find(|row| row.section == "dependencies" && row.identity == dependency);
+            match (existing, previous) {
+                (None, None) => {}
+                (Some(row), Some(version)) if row.editable && row.version.as_ref() == Some(&version) => {}
+                _ => {
+                    return Err(IdeError::invalid(
+                        "Dependency already exists or changed. Reopen Manage MCPP Dependencies.",
+                    ));
+                }
+            }
+        }
+        project.require_trust()?;
+        if !project_roots::uses_mcpp(&root) || token.is_cancelled() {
+            return Err(IdeError::cancelled());
+        }
+        for file in ["mcpp.toml", "mcpp.lock"] {
+            if let Some(id) = project.documents.by_path(&root.join(file))
+                && project.documents.is_dirty(id)?
+            {
+                return Err(IdeError::invalid(format!("Save {file} before changing dependencies")));
+            }
         }
         let mut output = String::new();
         let result = session
-            .job(
-                "mcpp-ide/library/add",
-                json!({"root":root,"dependency":dependency,"version":version}),
-                &token,
-                |event| {
-                    if let Some(text) = event["text"].as_str() {
-                        output.push_str(text);
-                    }
-                },
-            )
+            .job(method, params, &token, |event| {
+                if let Some(text) = event["text"].as_str() {
+                    output.push_str(text);
+                }
+            })
             .await?;
+        project.run_configs_flight.invalidate();
         if result["status"] != "ok" {
             return Err(IdeError::invalid(if output.trim().is_empty() {
-                format!("mcpp add: {}", result["status"])
+                result["diagnostics"][0]["message"].as_str().unwrap_or("MCPP dependency operation failed").to_owned()
             } else {
                 output
             }));
         }
-        project.run_configs_flight.invalidate();
         Ok(())
     }
     .await;
@@ -407,9 +619,12 @@ pub async fn mcpp_module_graph(
 ide_command::domain!(
     mcpp:
     mcpp_module_graph,
+    mcpp_view,
     mcpp_select_build_system,
     mcpp_library_search,
     mcpp_library_add,
+    mcpp_dependencies,
+    mcpp_manage_dependency,
 );
 
 /// MCPP diagnostic positions are one-based UTF-8 byte offsets (MCPP machine output §2).

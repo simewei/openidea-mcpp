@@ -1,24 +1,31 @@
-import { attachDocument, openEditorPaths } from "@/editor/api";
+import { activeEditor, attachDocument, onEditorEvent, openEditorPaths } from "@/editor/api";
+import { choosePath } from "@/platform/choosePath";
 import { registerAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
-import { call, commands, isCancelled, nextRequestId } from "@/platform/ipc";
+import { call, commands, isCancelled, nextRequestId, type McppDependencyAction, type RequestId } from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
-import { useProject } from "@/platform/project";
+import { basename, useProject } from "@/platform/project";
 import { useRemote } from "@/platform/remote";
 import {
+  editorService,
   notifications,
+  registerEditorKind,
+  registerToolWindow,
+  toolWindowService,
   registerMenuGroup,
   registerMenuSlotItem,
   runConfigurationChecks,
 } from "@/workbench/contributions";
-import { pickItems } from "@/workbench/inputDialogs";
+import { lazyComponent } from "@/ui";
+import { create } from "zustand";
 import { confirm } from "@/workbench/messages";
-import { registerModuleGraph } from "./moduleGraph";
+import type { GraphKind } from "./moduleGraph";
 import { upsertTaskSoon } from "@/workbench/tasks";
 
 const id = "mcpp.addLibrary";
 const title = "Add MCPP Library…";
-const manifestOf = (root: string) => root.replace(/\/$/, "") + "/mcpp.toml";
+const manageTitle = "Manage MCPP Dependencies…";
+export const manifestOf = (root: string) => root.replace(/\/$/, "") + "/mcpp.toml";
 
 function projectRoots() {
   const { project } = useProject.getState();
@@ -35,181 +42,266 @@ function projectRoots() {
   return [...roots].filter((root) => !excluded.has(root));
 }
 
-async function addLibrary(roots: string[], target: unknown, signal: AbortSignal) {
-  if (typeof target === "string" && !roots.includes(target)) return;
-  const root =
-    typeof target === "string"
-      ? target
-      : roots.length === 1
-        ? roots[0]
-        : (
-            await pickItems({
-              title: tx("Choose an MCPP project"),
-              items: roots.map((key) => ({ key, label: key })),
-              multiple: false,
-              signal,
-            })
-          )?.[0];
-  if (!root || signal.aborted) return;
-
-  const versions = new Map<string, string[]>();
-  const dependency = (
-    await pickItems({
-      title: tx("Search MCPP libraries"),
-      filterPlaceholder: tx("Library name or keyword"),
-      items: [],
-      multiple: false,
-      signal,
-      async fetch(query, search) {
-        if (!query.trim() || search.aborted || signal.aborted) return [];
-        const request = nextRequestId();
-        const cancel = () => void commands.cancelRequest(request).catch(() => {});
-        search.addEventListener("abort", cancel);
-        try {
-          const results = await call(commands.mcppLibrarySearch(root, query.trim(), request));
-          if (search.aborted) return [];
-          versions.clear();
-          return results.map(({ identity, description, versions: available }) => {
-            versions.set(identity, available);
-            return { key: identity, label: identity, description };
-          });
-        } finally {
-          search.removeEventListener("abort", cancel);
-        }
-      },
-    })
-  )?.[0];
-  if (!dependency || signal.aborted) return;
-  const choices = versions.get(dependency);
-  if (!choices?.length) {
-    notifications().notify({ level: "warning", title: tx`No versions available for ${dependency}.` });
-    return;
-  }
-
-  const version = (
-    await pickItems({
-      title: tx`Choose a version of ${dependency}`,
-      items: choices.map((key) => ({ key, label: key })),
-      multiple: false,
-      signal,
-    })
-  )?.[0];
-  if (!version || signal.aborted) return;
-  const manifest = manifestOf(root);
-  if (
-    !(await confirm({
-      title: tx(title),
-      message: tx`Add ${dependency} ${version} to ${manifest}?`,
-      ok: tx("Add"),
-      signal,
-    }))
-  )
-    return;
-  if (signal.aborted) return;
-  if (openEditorPaths().includes(manifest)) {
-    const doc = await attachDocument(manifest);
-    try {
-      if (doc.dirty()) {
-        notifications().notify({ level: "warning", title: tx`Save ${manifest} before adding a library.` });
-        return;
-      }
-    } finally {
-      doc.release();
-    }
-  }
-  if (signal.aborted || !projectRoots().includes(root)) return;
-  const request = nextRequestId();
-  const cancel = () => void commands.cancelRequest(request).catch(() => {});
-  const task = {
-    id: `mcpp.add:${request}`,
-    title: tx("Adding MCPP library"),
-    message: dependency,
-    fraction: null,
-    cancel,
-  };
-  signal.addEventListener("abort", cancel);
-  upsertTaskSoon({ ...task, done: false });
+async function savedManifest(manifest: string, signal: AbortSignal) {
+  if (signal.aborted) return false;
+  if (!openEditorPaths().includes(manifest)) return true;
+  const doc = await attachDocument(manifest);
   try {
-    await call(commands.mcppLibraryAdd(root, dependency, version, request));
+    if (!doc.dirty()) return !signal.aborted;
     if (!signal.aborted)
-      notifications().notify({
-        level: "info",
-        title: tx`Added ${dependency} ${version} to ${manifest}. Build the project to use it.`,
-        userInitiated: true,
-      });
+      notifications().notify({ level: "warning", title: tx`Save ${manifest} before changing dependencies.` });
+    return false;
   } finally {
-    signal.removeEventListener("abort", cancel);
-    upsertTaskSoon({ ...task, done: true });
+    doc.release();
   }
 }
 
+export type Page = "project" | "libraries" | "modules" | "cache";
+export const useMcpp = create<{ roots: string[]; root: string; page: Page; revision: number; busy: boolean }>(() => ({
+  roots: [],
+  root: "",
+  page: "project",
+  revision: 0,
+  busy: false,
+}));
+export function refresh() {
+  useMcpp.setState((s) => ({ revision: s.revision + 1 }));
+}
+let active: AbortController | undefined;
+export function select(root: string, page: Page) {
+  if (!useMcpp.getState().roots.includes(root)) return;
+  if (useMcpp.getState().root !== root) active?.abort();
+  useMcpp.setState({ root, page });
+}
+type Edit = McppDependencyAction | { kind: "add"; dependency: string; version: string } | { kind: "offline" };
+export async function change(root: string, edit: Edit) {
+  if (active || useMcpp.getState().root !== root || !projectRoots().includes(root)) return;
+  const manifest = manifestOf(root);
+  active = new AbortController();
+  const { signal } = active;
+  useMcpp.setState({ busy: true });
+  try {
+    if (!(await savedManifest(manifest, signal))) return;
+    let action = edit;
+    if (action.kind === "offline") {
+      const from = await choosePath({ directory: true, title: tx("Select an MCPP archive directory") }, signal);
+      if (!from || signal.aborted) return;
+      action = { kind: "fetch", from };
+    }
+    let message: string, ok: string, success: string;
+    if (action.kind === "fetch") {
+      const { from } = action;
+      message = from
+        ? tx`Import dependencies from ${from} into ${root} offline?`
+        : tx`Download missing dependencies for ${root}?`;
+      ok = from ? tx("Import") : tx("Fetch");
+      success = tx`MCPP dependencies are ready for ${root}.`;
+    } else if (action.kind === "add") {
+      const { dependency, version } = action;
+      message = tx`Add ${dependency} ${version} to ${manifest}?`;
+      ok = tx("Add");
+      success = tx`Added ${dependency} ${version} to ${manifest}. Build the project to use it.`;
+    } else {
+      const { dependency, previous } = action;
+      if (action.kind === "change") {
+        const { version } = action;
+        message = tx`Change ${dependency} from ${previous} to ${version} in ${manifest}?`;
+        ok = tx("Change Version");
+        success = tx`Changed ${dependency} to ${version}. Build the project to resolve dependencies.`;
+      } else if (action.kind === "remove") {
+        message = tx`Remove ${dependency} ${previous} from ${manifest}?`;
+        ok = tx("Remove dependency");
+        success = tx`Removed ${dependency} from ${manifest}. Build the project to resolve dependencies.`;
+      } else {
+        message = tx`Refresh the index and update ${dependency} within ${previous} for ${root}? This may access the network and change mcpp.lock.`;
+        ok = tx("Update");
+        success = tx`MCPP finished resolving ${dependency}. Check mcpp.lock for the selected version.`;
+      }
+    }
+    if (
+      !(await confirm({
+        title: tx(action.kind === "add" ? title : manageTitle),
+        message,
+        ok,
+        focusCancel: action.kind === "remove",
+        signal,
+      }))
+    )
+      return;
+    if (!(await savedManifest(manifest, signal)) || !projectRoots().includes(root)) return;
+    const request: RequestId = nextRequestId();
+    const cancel = () => void commands.cancelRequest(request).catch(() => {});
+    const task = {
+      id: `mcpp.library:${request}`,
+      title: ok,
+      message: action.kind === "fetch" ? root : action.dependency,
+      fraction: null,
+      cancel,
+    };
+    signal.addEventListener("abort", cancel);
+    upsertTaskSoon({ ...task, done: false });
+    try {
+      if (action.kind === "add") await call(commands.mcppLibraryAdd(root, action.dependency, action.version, request));
+      else await call(commands.mcppManageDependency(root, action, request));
+      if (!signal.aborted) notifications().notify({ level: "info", title: success, userInitiated: true });
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      upsertTaskSoon({ ...task, done: true });
+      if (!signal.aborted) refresh();
+    }
+  } catch (e) {
+    if (!signal.aborted && !isCancelled(e))
+      notifications().notify({
+        level: "error",
+        title: tx("Could not manage MCPP dependencies"),
+        body: e instanceof Error ? e.message : String(e),
+      });
+  } finally {
+    active = undefined;
+    useMcpp.setState({ busy: false });
+  }
+}
+
+export function openManifest(root: string) {
+  if (projectRoots().includes(root)) void editorService().openFile(manifestOf(root), { focus: true });
+}
+export function owner(path: string) {
+  return useMcpp
+    .getState()
+    .roots.filter((r) => isSameOrInside(path, r))
+    .sort((a, b) => b.length - a.length)[0];
+}
+export type DiagramInput = { root: string; kind: GraphKind };
+const diagramTitle = (kind: GraphKind) =>
+  kind === "modules" ? tx("Module dependency graph") : tx("Package dependency graph");
 export function activate() {
-  let active: AbortController | undefined;
-  let roots: string[] = [];
+  const unregisterDiagram = registerEditorKind({
+    kind: "mcpp-diagram",
+    component: lazyComponent(() => import("./Diagram").then((m) => m.Diagram)),
+    title: (input) => {
+      const { root, kind } = input.data as DiagramInput;
+      return diagramTitle(kind) + " · " + basename(root);
+    },
+    icon: () => "hierarchy",
+    restorable: false,
+  });
   let dispose: (() => void) | undefined;
-  function sync() {
-    const next = projectRoots();
-    if (next.length === roots.length && next.every((root, i) => root === roots[i])) return;
+  function reset() {
     active?.abort();
-    roots = next;
+    dispose?.();
+    dispose = undefined;
+    useMcpp.setState(useMcpp.getInitialState());
+  }
+  function sync() {
+    const roots = projectRoots();
+    const state = useMcpp.getState();
     if (!roots.length) {
-      dispose?.();
-      dispose = undefined;
+      reset();
       return;
     }
+    if (!roots.includes(state.root)) active?.abort();
+    useMcpp.setState({ roots, root: roots.includes(state.root) ? state.root : roots[0]! });
     if (dispose) return;
-    const modules = registerModuleGraph(() => roots);
-    const action = registerAction({
-      id,
-      title,
-      category: "MCPP",
-      icon: "plus",
-      async run({ arg }) {
-        if (active || !roots.length) return;
-        active = new AbortController();
-        try {
-          await addLibrary(roots, arg, active.signal);
-        } catch (e) {
-          if (!active.signal.aborted && !isCancelled(e))
-            notifications().notify({
-              level: "error",
-              title: tx("Could not add MCPP library"),
-              body: e instanceof Error ? e.message : String(e),
-            });
-        } finally {
-          active = undefined;
-        }
-      },
+    const panel = registerToolWindow({
+      id: "mcpp",
+      title: "MCPP",
+      icon: "module-outline",
+      anchor: "left",
+      order: 2,
+      stripe: "shown",
+      component: lazyComponent(() => import("./Panel").then((m) => m.Panel)),
     });
-    const menu = registerMenuSlotItem("pluginTools", { action: id, label: title });
-    const context = registerMenuGroup({
-      id,
-      menus: ["projectView", "editor", "editorTab"],
-      items: (_, ctx) => {
-        const root = ctx.paths.length === 1 && roots.find((r) => ctx.paths[0] === r || ctx.paths[0] === manifestOf(r));
-        return root ? [{ kind: "action", action: id, arg: root, label: title }] : [];
-      },
-    });
+    function register(id: string, title: string, page: Page, diagram?: GraphKind) {
+      const action = registerAction({
+        id,
+        title,
+        category: "MCPP",
+        icon: diagram ? "hierarchy" : page === "libraries" ? "plus" : "module-outline",
+        keywords: page === "modules" ? ["mcppls", "import", "cppm"] : ["mcpp"],
+        run({ arg }) {
+          const state = useMcpp.getState();
+          const root = typeof arg === "string" ? arg : (owner(activeEditor()?.ctx.path ?? "") ?? state.root);
+          if (!state.roots.includes(root)) return;
+          if (diagram) {
+            refresh();
+            return editorService().openInput(
+              {
+                kind: "mcpp-diagram",
+                key: "mcpp-diagram:" + diagram + ":" + root,
+                data: { root, kind: diagram } satisfies DiagramInput,
+              },
+              { focus: true },
+            );
+          }
+          select(root, page);
+          refresh();
+          toolWindowService().show("mcpp", true);
+        },
+      });
+      const menu = registerMenuSlotItem("pluginTools", { action: id, label: title });
+      const context = registerMenuGroup({
+        id,
+        menus: ["projectView", "editor", "editorTab"],
+        items: (_, ctx) => {
+          const path = ctx.paths.length === 1 && ctx.paths[0];
+          if (!path) return [];
+          const root = owner(path);
+          return root &&
+            (path === root ||
+              path === manifestOf(root) ||
+              (page === "modules" &&
+                diagram !== "packages" &&
+                activeEditor()?.ctx.language === "cpp" &&
+                activeEditor()?.ctx.path === path))
+            ? [{ kind: "action", action: id, arg: root, label: title }]
+            : [];
+        },
+      });
+      return () => {
+        context();
+        menu();
+        action();
+      };
+    }
+    const off = [
+      register(id, title, "libraries"),
+      register("mcpp.manageDependencies", manageTitle, "project"),
+      register("mcpp.moduleGraph", "C++ Module Graph", "modules"),
+      register("mcpp.showModuleGraph", "Module dependency graph", "modules", "modules"),
+      register("mcpp.showPackageGraph", "Package dependency graph", "modules", "packages"),
+    ];
     dispose = () => {
-      modules();
-      context();
-      menu();
-      action();
+      off.forEach((fn) => fn());
+      panel();
     };
   }
   const offRun = runConfigurationChecks()?.subscribe(sync);
   const offProject = useProject.subscribe((s, prev) => {
-    if (s.project !== prev.project) sync();
+    if (s.project !== prev.project) {
+      reset();
+      sync();
+    }
   });
   const offRemote = useRemote.subscribe((s, prev) => {
-    if (s.session !== prev.session) active?.abort();
+    if (s.session !== prev.session) {
+      reset();
+      sync();
+    }
+  });
+  const offSave = onEditorEvent((e) => {
+    if (
+      e.type === "docSaved" &&
+      [manifestOf(useMcpp.getState().root), useMcpp.getState().root + "/mcpp.lock"].includes(e.path)
+    )
+      refresh();
   });
   sync();
   return () => {
-    active?.abort();
+    unregisterDiagram();
+    offSave();
     offRun?.();
     offProject();
     offRemote();
-    dispose?.();
+    reset();
   };
 }

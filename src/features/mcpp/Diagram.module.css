@@ -1,0 +1,126 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--fg);
+  background: var(--bg-elev);
+}
+.header,
+.footer,
+.actions,
+.node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.header,
+.footer {
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+}
+.header {
+  border-bottom: 1px solid var(--border);
+}
+.header strong {
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search {
+  min-width: 112px;
+  max-width: 300px;
+  flex: 1;
+}
+.actions {
+  gap: var(--space-1);
+  margin-left: auto;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-small);
+  color: var(--fg-secondary);
+}
+.footer [role="status"] {
+  color: var(--warning);
+}
+.viewport {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background-color: var(--bg-app);
+  background-image: radial-gradient(circle, var(--border-strong) 0.75px, transparent 1px);
+  background-size: 20px 20px;
+}
+.sheet {
+  margin: auto;
+  flex: none;
+  overflow: hidden;
+}
+.canvas {
+  position: relative;
+  transform-origin: 0 0;
+}
+.edge {
+  stroke: var(--link);
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.node {
+  position: absolute;
+  border-radius: var(--radius-popup);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--link);
+  background: var(--bg-elev);
+  color: var(--fg-strong);
+  text-align: left;
+  cursor: pointer;
+}
+.node[data-kind="unit"] {
+  border-left-color: var(--success);
+}
+.node[data-kind="external"] {
+  border-style: dashed;
+  border-left-color: var(--warning);
+}
+.node[data-kind="test"] {
+  border-left-color: var(--chart-series);
+}
+.node span {
+  min-width: 0;
+}
+.node strong,
+.node small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.node small {
+  font-size: var(--fs-small);
+  color: var(--fg-secondary);
+  margin-top: var(--space-1);
+}
+.node:hover,
+.node:focus-visible,
+.node[data-match="true"] {
+  background: var(--bg-selected);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.edge[data-dim="true"],
+.node[data-dim="true"] {
+  opacity: 0.32;
+}
+.message {
+  padding: var(--space-4);
+  color: var(--fg-secondary);
+  margin: auto;
+}
