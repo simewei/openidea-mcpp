@@ -98,6 +98,68 @@ async fn mcpp_manifest_completion_hover_and_diagnostics_use_unsaved_text() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires mcpp, mcppls 0.25 and mcpp-ide 1.6 with an installed C++ toolchain"]
+async fn mcpp_build_script_combines_unsaved_cpp_diagnostics_semantics_and_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let manifest = root.join("mcpp.toml");
+    let path = root.join("build.mcpp");
+    let package = "[package]\nname = 'demo'\nversion = '0.1.0'\n";
+    let script = "import mcpp;\nint main() { return 0; }\n";
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/main.cpp"), "int main() {}\n").unwrap();
+    std::fs::write(&manifest, package).unwrap();
+    std::fs::write(&path, script).unwrap();
+    let (mgr, events) = manager(&root, LanguageRegistry::load_cpp(None).unwrap());
+    mgr.did_open(DocId::next(), &manifest, &LanguageId::new("toml"), 1, package);
+    retry("manifest server", Duration::from_secs(20), || async {
+        matches!(last_status(&events, "mcpp-ide"), Some((ServerStatus::Ready, _))).then_some(())
+    })
+    .await;
+    let doc = DocId::next();
+    mgr.did_open(doc, &path, &LanguageId::new("cpp"), 1, script);
+    assert_eq!(mgr.servers().iter().filter(|s| s.name == "mcpp-ide").count(), 1);
+    retry("mcppls ready", Duration::from_secs(30), || async {
+        matches!(last_status(&events, "mcppls"), Some((ServerStatus::Ready, _))).then_some(())
+    })
+    .await;
+    let edit = "    mcpp::cxxflag(\"-Iinclude\");\n    int value = ;\n";
+    let text = script.replace("return 0;", &format!("\n{edit}    return 0;"));
+    mgr.did_change(
+        doc,
+        2,
+        &[AppliedChange { range: Range::point(Pos::new(1, 13)), text: format!("\n{edit}    ") }],
+        &|| text.clone(),
+    );
+    for (server, code, line) in [("mcpp-ide", "mcpp.buildscript.rawPathFlag", 2), ("mcppls", "expected_expression", 3)]
+    {
+        retry(code, Duration::from_secs(45), || async {
+            events
+                .lock()
+                .iter()
+                .any(|event| {
+                    matches!(event,
+                        IdeEvent::Diagnostics { path: p, source, items } if **p == path && source == server
+                        && items.iter().any(|d| d.code.as_deref() == Some(code) && d.range.start.line == line)
+                    )
+                })
+                .then_some(())
+        })
+        .await;
+    }
+    retry("namespace and function tokens", Duration::from_secs(10), || async {
+        let tokens = mgr.semantic_tokens(doc).await.ok()??;
+        let has = |col, kind: &str| {
+            tokens.data.chunks_exact(5).any(|t| t[0] == 2 && t[1] == col && tokens.token_types[t[3] as usize] == kind)
+        };
+        (has(4, "namespace") && has(10, "function")).then_some(())
+    })
+    .await;
+    assert_eq!(std::fs::read_to_string(path).unwrap(), script);
+    mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires OPENIDEA_TEST_JDTLS and OPENIDEA_TEST_GRADLE_HOME, with JDK 21+"]
 async fn shared_jdtls_imports_independent_gradle_builds_and_external_root() {
     use serde_json::json;

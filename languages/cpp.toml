@@ -42,6 +42,16 @@ require-root-marker = true
 replaces = ["clangd"]
 initialization-options = { completion = { triggerOnSpace = true }, buildTool = "offline", buildProgram = { apply = "manual" } }
 
+# mcpp-ide protocol 2 adds build-program rules to mcppls's C++ analysis.
+[[language-servers]]
+name = "mcpp-ide"
+command = "mcpp-ide"
+args = ["serve"]
+files = ["**/build.mcpp"]
+root-markers = ["mcpp.toml"]
+require-root-marker = true
+initialization-options = { editor = "cli", trusted = true }
+
 [[language-servers]]
 name = "clangd"
 command = "clangd"

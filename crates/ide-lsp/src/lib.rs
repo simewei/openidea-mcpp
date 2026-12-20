@@ -1321,11 +1321,12 @@ impl LspManager {
     /// Whether `sc` may serve `path` at all: below a root marker when it needs one
     /// (also when it only joins another language's server), and among its `files`.
     fn in_scope(&self, sc: &LanguageServerConfig, path: &Path) -> bool {
-        // The build script uses C++ highlighting but is not a translation unit.
-        if matches!(sc.name.as_str(), "clangd" | "mcppls" | "sourcekit-lsp") && path.ends_with("build.mcpp") {
+        // Only mcppls knows the build-program configuration and its engine imports.
+        let build_script = path.ends_with("build.mcpp");
+        if build_script && matches!(sc.name.as_str(), "clangd" | "sourcekit-lsp") {
             return false;
         }
-        if sc.name == "mcpp-ide" {
+        if sc.name == "mcpp-ide" || (build_script && sc.name == "mcppls") {
             if !path.starts_with(self.project_root_for(path))
                 || !path.parent().is_some_and(ide_core::project_roots::uses_mcpp)
             {
@@ -1953,6 +1954,12 @@ impl LspManager {
             params["rootPath"] = Value::Null;
             params["rootUri"] = Value::Null;
             params["workspaceFolders"] = json!([]);
+            // The manifest and the script share this session, whichever opens first.
+            init_options["mcpplsServes"] = json!(
+                self.language_servers(&LanguageId::new("cpp"))
+                    .iter()
+                    .any(|cfg| cfg.name == "mcppls" && self.launcher.available(cfg, &server.root))
+            );
         }
         if server.name == "gopls" {
             params["capabilities"]["experimental"]["interactiveResolve"] =

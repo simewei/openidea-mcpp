@@ -11843,6 +11843,55 @@ async fn mcpp_manifest_routes_only_trusted_members_without_project_watchers() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mcpp_build_script_routes_cpp_and_rules_only_at_a_trusted_member_root() {
+    let shipped = LanguageRegistry::load_cpp(None).unwrap().get(&LanguageId::new("cpp")).unwrap().language_servers;
+    let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();
+    let h = harness_configured("cpp", "cpp", &servers, |cfg| {
+        *cfg = shipped.iter().find(|c| c.name == cfg.name).unwrap().clone();
+    });
+    std::fs::create_dir_all(h.root.join("src")).unwrap();
+    std::fs::create_dir_all(h.root.join(".openidea")).unwrap();
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    std::fs::write(h.root.join("buildServer.json"), "{}").unwrap();
+    h.open("src/build.mcpp", "");
+    assert!(h.mgr.servers().is_empty());
+    h.mgr.set_execution_allowed(false);
+    let (_, path) = h.open("build.mcpp", "import mcpp;");
+    assert!(h.mgr.servers().is_empty());
+    h.mgr.set_execution_allowed(true);
+    h.mgr.reconfigure().await;
+    let names: HashSet<_> = h.mgr.servers().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, HashSet::from(["mcppls".to_owned(), "mcpp-ide".to_owned()]));
+    for name in ["mcppls", "mcpp-ide"] {
+        h.wait_status(name, ServerStatus::Ready).await;
+        let server = h.launcher.state(name);
+        eventually(|| server.docs.lock().contains_key(&uri_of(&path))).await;
+        assert_eq!(server.docs.lock().len(), 1);
+    }
+    assert_eq!(
+        h.launcher.state("mcppls").requested("initialize")[0]["initializationOptions"]["buildProgram"]["apply"],
+        "manual"
+    );
+    assert_eq!(h.launcher.state("mcpp-ide").requested("initialize")[0]["initializationOptions"]["mcpplsServes"], true);
+    std::fs::write(h.root.join("CMakeLists.txt"), "").unwrap();
+    std::fs::write(h.root.join(".openidea/build-system.local"), "cmake").unwrap();
+    h.mgr.reconfigure().await;
+    assert!(h.mgr.servers().is_empty());
+    h.mgr.shutdown_all().await;
+
+    let h = harness_configured("cpp", "cpp", &[("mcpp-ide", incremental_caps())], |cfg| {
+        *cfg = shipped.iter().find(|c| c.name == cfg.name).unwrap().clone();
+    });
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    h.open("main.cpp", "int main() {}");
+    assert!(h.mgr.servers().is_empty());
+    h.open("build.mcpp", "import mcpp;");
+    h.wait_status("mcpp-ide", ServerStatus::Ready).await;
+    assert_eq!(h.launcher.state("mcpp-ide").requested("initialize")[0]["initializationOptions"]["mcpplsServes"], false);
+    h.mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mcpp_routes_the_nearest_member_and_reconfigures_open_documents() {
     let shipped = LanguageRegistry::load(None).unwrap().get(&LanguageId::new("cpp")).unwrap().language_servers;
     let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();

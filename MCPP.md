@@ -39,6 +39,15 @@ mcppls --version
 6. 编辑 `mcpp.toml` 时，`mcpp-ide` 会根据未保存的内容提供补全、悬停说明和规则诊断。保存后，IDE 刷新运行目标。编辑其他 TOML 文件不启动 MCPP 清单服务。
 7. 在“设置 → 编辑器 → 配色方案 → C/C++”中调整类型、模板参数、宏名、函数和成员的颜色。跨文件宏和条件编译的识别依赖语言服务。
 
+## 编辑 build.mcpp
+
+文件名为 `build.mcpp` 时，编辑器沿用当前主题的 C++ 语法颜色。信任工程并选择 MCPP 后，与 `mcpp.toml` 同目录的构建脚本还会收到两类提示。
+
+- `mcppls` 按构建程序的编译配置检查 C++ 语法和类型，识别模块、命名空间和函数。例如 `int value = ;` 会在分号处提示缺少表达式。
+- `mcpp-ide` 复用该成员的清单服务，检查 MCPP 专用规则。例如 `mcpp::cxxflag("-Iinclude")` 会提示使用 `mcpp::include_dir`。
+
+编辑中的内容无需先保存。构建脚本的应用策略保持 `manual`，编辑时的诊断和实际应用构建脚本是两个操作。首次获取构建数据库可能编译并执行磁盘上的脚本，请只信任来源可靠的工程。
+
 ## 多程序与用例
 
 例如，给已有工程的两个入口分别取名。目标名可以和文件名不同。
@@ -102,11 +111,11 @@ cargo test -p ide-run --lib mcpp
 cargo test -p ide-lsp --test integration -- mcpp c_family_files_use_sourcekit
 ```
 
-本机有 MCPP 工具链且 `mcpp-ide 1.6.x` 在 PATH 中时，可用前两条命令检查多程序启动和清单编辑。最后一条还需要可用的 mcpplibs 索引和子进程调试权限。
+下面的命令需要 MCPP 工具链和 PATH 中的 `mcpp-ide 1.6.x`。第二条还需要 `mcppls 0.25.0`，用于检查清单和构建脚本编辑。最后一条需要可用的 mcpplibs 索引和子进程调试权限。
 
 ```sh
 cargo test -p ide-host --test mcpp -- --ignored mcpp_named_programs
-cargo test -p ide-lsp --test integration -- --ignored mcpp_manifest
+cargo test -p ide-lsp --test integration -- --ignored mcpp_
 cargo test -p ide-host --test mcpp -- --include-ignored --nocapture
 ```
 

@@ -208,11 +208,17 @@ const EXT_LANG: Record<string, string> = {
   vue: "vue",
 };
 
+function fileLanguage(path: string) {
+  if (/(?:^|[\\/])build\.mcpp$/.test(path)) return "cpp";
+  return EXT_LANG[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "plaintext";
+}
+
 const MEM_LANGUAGES: LanguageInfo[] = [
   {
     id: "cpp",
     name: "C++",
     extensions: CPP_EXTENSIONS,
+    filenames: ["build.mcpp"],
     uiMode: "C++",
     lineComment: "//",
     blockComment: ["/*", "*/"],
@@ -540,7 +546,6 @@ export function createMemoryBackend(files: Record<string, string> = {}): MemoryB
       }
       const text = store.get(path) ?? sampleFor(path);
       const hasBom = savedBoms.get(path) ?? false;
-      const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
       const d: MemDoc = {
         id: nextId++,
         path,
@@ -552,7 +557,7 @@ export function createMemoryBackend(files: Record<string, string> = {}): MemoryB
         lineEnding: "lf",
         hasBom,
         readOnly: false,
-        language: EXT_LANG[ext] ?? "plaintext",
+        language: fileLanguage(path),
       };
       const uiMode = uiModeOf(path);
       if (uiMode) d.uiMode = uiMode;
@@ -632,7 +637,7 @@ export function createMemoryBackend(files: Record<string, string> = {}): MemoryB
       byPath.set(path, d.id);
       d.path = path;
       d.uri = undefined;
-      d.language = EXT_LANG[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "plaintext";
+      d.language = fileLanguage(path);
       setDirty(d, before);
       return info(d);
     },
@@ -774,9 +779,8 @@ export function createMemoryBackend(files: Record<string, string> = {}): MemoryB
       return MEM_LANGUAGES;
     },
     async languageOf(path) {
-      const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
       const uiMode = uiModeOf(path);
-      return { language: EXT_LANG[ext] ?? "plaintext", ...(uiMode ? { uiMode } : {}) };
+      return { language: fileLanguage(path), ...(uiMode ? { uiMode } : {}) };
     },
     onPatched(h) {
       patched.add(h);

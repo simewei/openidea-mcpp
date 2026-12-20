@@ -40,7 +40,7 @@ function backend(): DocBackend & { asked: Array<[string, string | undefined]> } 
 afterEach(() => _resetLanguages());
 
 describe("languageDescriptionFor (#3799)", () => {
-  it.each(["/p/main.cpp", "/p/math.cppm", "/p/math.ixx", "/p/math.mpp"])(
+  it.each(["/p/main.cpp", "/p/math.cppm", "/p/math.ixx", "/p/math.mpp", "/p/build.mcpp"])(
     "uses the C++ mode for %s in the browser editor",
     async (path) => {
       const b = createMemoryBackend();
@@ -49,6 +49,37 @@ describe("languageDescriptionFor (#3799)", () => {
       expect((await languageDescriptionFor(path, undefined, b))?.name).toBe("C++");
     },
   );
+
+  it("highlights build program imports and namespace calls before the servers start", async () => {
+    const b = createMemoryBackend();
+    await loadLanguageInfos(b);
+    const desc = await languageDescriptionFor("/p/build.mcpp", undefined, b);
+    const mode = await loadSupport(desc!);
+    const text = "import mcpp;\nimport protogen;\nint main() { return protogen::generate_all() ? 0 : 1; }";
+    const spans: string[] = [];
+    highlightTree(
+      mode!.language.parser.parse(text),
+      tagHighlighter([
+        { tag: t.keyword, class: "keyword" },
+        { tag: t.namespace, class: "namespace" },
+        { tag: t.function(t.variableName), class: "call" },
+      ]),
+      (from, to, cls) => spans.push(text.slice(from, to) + ":" + cls),
+    );
+    expect(spans).toContain("import:keyword");
+    expect(spans).toContain("mcpp:namespace");
+    expect(spans.filter((s) => s === "protogen:namespace")).toHaveLength(2);
+    expect(spans).toContain("generate_all:call");
+  });
+
+  it("reserves the exact build.mcpp filename on open and Save As", async () => {
+    const b = createMemoryBackend();
+    expect((await b.languageOf!("other.mcpp")).language).toBe("plaintext");
+    const file = await b.open("build.mcpp");
+    expect(file.language).toBe("cpp");
+    expect((await b.saveAs(file.id, "/p/notbuild.mcpp")).language).toBe("plaintext");
+    expect((await b.saveAs(file.id, "/p/build.mcpp")).language).toBe("cpp");
+  });
 
   it.each([
     ["/r/bin/deploy", "#!/usr/bin/env bash", "Shell"],
@@ -89,7 +120,7 @@ describe("languageDescriptionFor (#3799)", () => {
       ["T", "type"],
       ["class", "keyword"],
       ["vector", "type"],
-      ["void", "type"],
+      ["void", "keyword"],
       ["this", "keyword"],
     ]);
 
