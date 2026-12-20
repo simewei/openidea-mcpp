@@ -1,3 +1,11 @@
+# OpenIDEA MCPP Edition
+
+面向 C++ 和 MCPP 的桌面 IDE，支持模块导航、依赖图、包管理、运行和 LLDB 调试。
+
+[下载安装包](https://github.com/simewei/openidea-mcpp/releases/latest) · [使用说明](MCPP.md) · [改造记录](MCPP_CHANGELOG.md) · [CI](https://github.com/simewei/openidea-mcpp/actions/workflows/mcpp.yml)
+
+## 上游 OpenIDEA 介绍
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
@@ -14,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>下载</b></a>
+  <a href="https://github.com/simewei/openidea-mcpp/releases/latest"><b>下载</b></a>
   &nbsp;·&nbsp;
   <a href="https://openidea.sh/zh">官网</a>
   &nbsp;·&nbsp;

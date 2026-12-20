@@ -1,3 +1,11 @@
+# OpenIDEA MCPP Edition
+
+A desktop IDE for C++ and MCPP with module navigation, dependency graphs, package management, run configurations and LLDB debugging.
+
+[Downloads](https://github.com/simewei/openidea-mcpp/releases/latest) · [Usage](MCPP.md) · [Change log](MCPP_CHANGELOG.md) · [CI](https://github.com/simewei/openidea-mcpp/actions/workflows/mcpp.yml)
+
+## Upstream OpenIDEA overview
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
@@ -14,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>Download</b></a>
+  <a href="https://github.com/simewei/openidea-mcpp/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
   <a href="https://openidea.sh">Website</a>
   &nbsp;·&nbsp;

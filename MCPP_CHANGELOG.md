@@ -13,6 +13,7 @@
 | 2026-12-20 | 030–033 | [MCPP 工具窗口与模块导航](#mcpp-panel)                | 接续 027–029，按文件历史追溯     |
 | 2026-12-20 | 034     | [模块依赖图与包依赖图](#mcpp-graph)                   | 接续 032，按文件历史追溯         |
 | 2026-12-21 | 035–036 | [分开绘制命名模块与包的直接依赖](#direct-graphs)      | 接续 034，按文件历史追溯         |
+| 2026-12-21 | 037–038 | [双平台构建和发布](#mcpp-release)                     | 接续 036，按文件历史追溯         |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -323,6 +324,18 @@ IDE 读取 S3 状态，显示工程来源、语言标准和目标平台。“C++
 入口见[宿主读图](crates/ide-host/src/ops/mcpp.rs)、[工程面板](src/features/mcpp/Panel.tsx)、[宿主检查](crates/ide-host/tests/mcpp.rs)和[图形检查](src/features/mcpp/index.test.ts)。
 
 **本轮验证**。前端 101 项通过、9 项跳过，宿主 6 项通过。另用 `sime-server` 的解析记录副本核对宿主结果，10 个包的完整名称、版本与 9 条直接依赖均匹配。独立浏览器页面使用实际数据渲染，工程内有 46 个命名模块、81 条直接依赖，包含外部模块时为 61 个模块、153 条依赖，两种范围都没有文件节点。搜索 `observability` 后分别显示 5 条和 7 条直接关系。macOS 预览包已在独立目录生成，当前运行的旧版窗口未切换。
+
+<a id="mcpp-release"></a>
+
+## 2026-12-21　双平台构建和发布
+
+### 037　为改名后的 fork 增加 CI 和发布任务
+
+仓库改名为 `simewei/openidea-mcpp`，合入远端已有的 0.1.62 更新。[MCPP 工作流](.github/workflows/mcpp.yml)在主分支推送和拉取请求时检查前端、调试协议、运行目标和工程宿主。上游完整矩阵在本仓保留手动入口。手动运行主分支可并行构建 Windows x64 和 macOS Apple Silicon，勾选发布后，两端构建和检查都成功才创建对应版本的 Release。
+
+### 038　安装程序内置工程和语言服务
+
+[打包脚本](.github/scripts/mcpp-release.mjs)使用独立应用标识，关闭上游更新源。发布 Windows x64 NSIS 安装程序和 macOS ARM64 DMG。两端都从官方发行包获取 `mcpp-ide 1.6.0` 与 `mcppls 0.25.0`，保留许可证并运行版本检查。Windows 通过[启动程序](.github/scripts/mcppls-windows.rs)调用随附的运行器，[工具搜索路径](crates/ide-tools/src/lib.rs)识别安装目录下的服务。编译工具链由开发机提供。签名状态和安装方式见[发布说明](.github/mcpp-release.md)。
 
 <a id="maintenance"></a>
 

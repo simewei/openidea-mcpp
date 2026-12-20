@@ -159,6 +159,17 @@ pub fn python_lib_dir(tools_root: &Path, name: &str) -> PathBuf {
 /// so a `PATH` computed at startup also covers tools installed later).
 pub fn tools_bin_dirs(app_data: &Path) -> Vec<PathBuf> {
     let dirs = bin_dirs_in(&tools_dir(app_data), Platform::current());
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(install) = exe.parent()
+    {
+        let bundle = install.join("mcpp");
+        let bin = bundle.join("bin");
+        let backend = bundle.join("backend/bin");
+        if bin.join("mcppls.exe").is_file() && backend.join("mcpp-ide.exe").is_file() {
+            return [bin, backend].into_iter().chain(dirs).collect();
+        }
+    }
     #[cfg(target_os = "macos")]
     if let Ok(exe) = std::env::current_exe()
         && let Some(macos) = exe.parent().filter(|dir| dir.ends_with("MacOS"))

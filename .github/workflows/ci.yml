@@ -27,6 +27,7 @@ jobs:
   # Which parts a pull request touches, so jobs it can't affect skip and leave the
   # shared runners to others. Pushes, the merge queue and manual runs always run everything.
   changes:
+    if: github.repository != 'simewei/openidea-mcpp' || github.event_name == 'workflow_dispatch'
     name: Changes
     # Self-hosted runners (scripts/selfhost-runner) only for trusted events, and only while the
     # SELFHOSTED_RUNNERS repository variable is 'true': runs-on cannot fall back when none is online.
@@ -284,7 +285,7 @@ jobs:
   rust-checks:
     name: Rust checks
     needs: [changes, rust]
-    if: always()
+    if: always() && needs.changes.result != 'skipped'
     runs-on: ${{ vars.SELFHOSTED_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "openidea-selfhosted"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:

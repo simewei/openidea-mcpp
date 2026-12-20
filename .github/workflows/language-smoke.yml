@@ -87,6 +87,7 @@ jobs:
   # JDT LS bundle runs that language; crates the smoke doesn't exercise and other crates' tests
   # run none; anything else runs them all. Pushes and manual runs always run them all.
   changes:
+    if: github.repository != 'simewei/openidea-mcpp' || github.event_name == 'workflow_dispatch'
     name: Changes
     # Self-hosted runners (scripts/selfhost-runner) only for trusted events, and only while the
     # SELFHOSTED_RUNNERS repository variable is 'true': runs-on cannot fall back when none is online.
