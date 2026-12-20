@@ -108,6 +108,7 @@ pub fn load(root: &Path, cache: &Path, settings: &Settings) -> BuildModel {
         g.command = ide_sdk::apply::gradle_command(root, &root.join(&g.dir), settings).to_string_lossy().into_owned();
         g.env = ide_sdk::apply::gradle_build_env(root, &root.join(&g.dir), &g.command, settings, g.java_version);
         // A build outside the project folder doesn't get the project's environment by its folder.
+        #[cfg(feature = "full")]
         if !root.join(&g.dir).starts_with(root) {
             for (name, value) in ide_core::project_env::android_vars(root) {
                 g.env.entry(name.into()).or_insert_with(|| value.to_string_lossy().into_owned());
@@ -544,27 +545,8 @@ pub struct CMakeProfileList {
     pub presets_error: Option<String>,
 }
 
-/// The Android modules of the last Gradle sync with their build variants, for the Build Variant
-/// chooser and the Android run / test configurations. Reading the sync's cache runs nothing.
-#[command(trust = always)]
-pub async fn android_modules(host: &Host, window: &str) -> IdeResult<Vec<ide_build::android::AndroidModule>> {
-    let project = host.project(window)?;
-    let (root, cache, settings) = (project.root.clone(), project.build_cache_dir(), project.settings.effective());
-    blocking(move || Ok(ide_build::android_modules(&root, &cache, &settings))).await
-}
-
-/// The project's Android SDK and what it lacks (Settings › Languages & Frameworks › Android).
-/// Only reads files.
-#[command(trust = always)]
-pub async fn android_sdk_status(host: &Host, window: &str) -> IdeResult<crate::android_env::AndroidSdkStatus> {
-    let project = host.project(window)?;
-    blocking(move || {
-        // An `.envrc` still loading may name the SDK.
-        ide_core::project_env::wait(&project.root, &ide_core::CancellationToken::new());
-        Ok(crate::android_env::status(&project))
-    })
-    .await
-}
+#[cfg(feature = "full")]
+pub use super::android_preview::{android_modules, android_sdk_status};
 
 /// Reading the profiles runs nothing, so an untrusted project lists them too.
 #[command(trust = always)]
@@ -796,7 +778,7 @@ async fn set_gradle_projects(host: &Host, window: &str, paths: Vec<String>, link
     host.require_trust(window)?;
     let project = host.project(window)?;
     let p = project.clone();
-    let (model, android_changed) = blocking(move || {
+    let model = blocking(move || {
         let project = p;
         if ide_workspace::workspace::Workspace::load(&project.root)?.is_some() {
             return Err(IdeError::invalid("Open a workspace member as a project to link Gradle builds"));
@@ -805,17 +787,26 @@ async fn set_gradle_projects(host: &Host, window: &str, paths: Vec<String>, link
         let key = "languages.java.gradle.linkedProjects";
         let settings =
             project.settings.set(ide_workspace::settings::SettingsScope::Project, key, serde_json::json!(linked))?;
+        #[cfg(feature = "full")]
         let android_changed = crate::android_env::apply(&project);
         project.refresh_index_scope();
         project.lsp.reconfigure_soon();
         project.sink.emit(IdeEvent::SettingsChanged { key: key.into() });
         project.sink.emit(IdeEvent::ProjectRootsChanged { root: project.root.clone().into() });
-        Ok::<_, IdeError>((load(&project.root, &project.build_cache_dir(), &settings), android_changed))
+        let model = load(&project.root, &project.build_cache_dir(), &settings);
+        #[cfg(feature = "full")]
+        let model = (model, android_changed);
+        Ok::<_, IdeError>(model)
     })
     .await?;
-    if android_changed {
-        crate::android_env::restart_servers(&project).await;
-    }
+    #[cfg(feature = "full")]
+    let model = {
+        let (model, android_changed) = model;
+        if android_changed {
+            crate::android_env::restart_servers(&project).await;
+        }
+        model
+    };
     Ok(model)
 }
 
@@ -984,11 +975,13 @@ pub async fn build_sync(
     let bridge_profiles = profiles.clone();
     let p = project.clone();
     let config = host.config_dir.clone();
+    #[cfg(feature = "full")]
     let runtime = host.runtime.clone();
     let result = blocking(move || {
         // AGP needs the SDK to configure the build: one that changed since the project opened
         // (a build just linked, a new `local.properties`) counts for this sync already.
         // The language servers follow at once, however the sync ends.
+        #[cfg(feature = "full")]
         if tool == BuildTool::Gradle && crate::android_env::apply_before_sync(&p) {
             // So does the settings page, which shows the SDK in use.
             p.sink.emit(IdeEvent::AndroidSdkChanged { root: p.root.clone().into() });
@@ -1077,6 +1070,7 @@ pub async fn build_sync(
         let p = project.clone();
         tokio::task::spawn_blocking(move || p.refresh_repositories());
         project.sink.emit(IdeEvent::ProjectRootsChanged { root: project.root.clone().into() });
+        #[cfg(feature = "full")]
         if tool == BuildTool::Gradle {
             let p = project.clone();
             tokio::spawn(async move { crate::android_env::after_gradle_sync(&p).await });
@@ -2103,6 +2097,9 @@ fn cmake_plan(
     let mut steps = Vec::new();
     for mut config in commands {
         let cwd = ide_core::project_roots::resolve(root, config.cwd.as_deref().unwrap_or(Path::new("")));
+        if matches!(ide_core::project_roots::mcpp_choice(&ide_run::scope::owner(root, &config)), Some("mcpp" | "ask")) {
+            return Err(IdeError::invalid("Select CMake for this project first"));
+        }
         apply_cmake_toolchain(&mut config, settings)?;
         ide_run::prepare_cmake(&config, &cwd)?;
         if kind == BuildKind::Rebuild && config.args.first().is_some_and(|a| a == "--build") {
@@ -2133,6 +2130,66 @@ pub async fn build_run(
     let project = host.project(window)?;
     let (root, cache, sink) = (project.root.clone(), project.build_cache_dir(), project.sink.clone());
     let file = file.map(|f| ide_core::project_roots::resolve(&root, &f));
+    if cmake.is_none() {
+        let target = file.as_deref().unwrap_or(&root);
+        let owner = project.root_of(target);
+        let package = target
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&owner))
+            .find(|dir| dir.join("mcpp.toml").is_file() || dir.join("CMakeLists.txt").is_file());
+        if package.is_some_and(|dir| ide_core::project_roots::mcpp_choice(dir) == Some("ask")) {
+            return Err(IdeError::invalid("Choose MCPP or CMake before building"));
+        }
+        if let Some(dir) = package.filter(|dir| ide_core::project_roots::uses_mcpp(dir)) {
+            let dir = super::fs::fs_canonicalize(host, window, dir.to_owned()).await?.into_path_buf();
+            let token = host.begin_project_request(window, request);
+            for path in clear {
+                sink.emit(IdeEvent::Diagnostics {
+                    path: path.into(),
+                    source: compile::DIAGNOSTICS_SOURCE.into(),
+                    items: Vec::new(),
+                });
+            }
+            let built = super::mcpp::build(&project, &dir, kind, &token, |e| {
+                let _ = on_event.send(e);
+            })
+            .await;
+            let result = match built {
+                Ok(None) => {
+                    blocking(move || {
+                        project.require_trust()?;
+                        let mut plan = compile::plan(&dir, &BuildModel::default(), kind, None, None, None, &token)?;
+                        if plan.system != compile::BuildSystem::Mcpp {
+                            return Err(IdeError::invalid("The selected MCPP project changed"));
+                        }
+                        if let Some(command) =
+                            ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")
+                        {
+                            for step in &mut plan.steps {
+                                step.program = command.to_string_lossy().into_owned();
+                            }
+                        }
+                        compile::run(&dir, &plan, &token, &|e| {
+                            let _ = on_event.send(e);
+                        })
+                    })
+                    .await
+                }
+                Ok(Some(res)) => Ok(res),
+                Err(e) => Err(e),
+            };
+            host.end_request(request);
+            let result = result?;
+            for (path, items) in compile::diagnostics(&result.messages) {
+                sink.emit(IdeEvent::Diagnostics {
+                    path: path.into(),
+                    source: compile::DIAGNOSTICS_SOURCE.into(),
+                    items,
+                });
+            }
+            return Ok(result);
+        }
+    }
     let settings = project.settings.effective();
     let detected = project.detected_roots.read().clone();
     let config_dir = host.config_dir.clone();
@@ -3580,8 +3637,6 @@ mod maven_completion_tests {
 
 ide_command::domain!(
     build:
-    android_modules,
-    android_sdk_status,
     build_compile_file,
     build_dotnet_command,
     build_dotnet_ef,

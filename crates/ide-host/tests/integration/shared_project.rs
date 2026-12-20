@@ -388,6 +388,7 @@ async fn desktop_and_phone_share_task_organization() {
     host.close_project(DESKTOP);
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn notebook_close_releases_only_the_last_window() {
     use ide_notebook::NotebookEdit;

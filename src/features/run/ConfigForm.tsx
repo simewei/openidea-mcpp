@@ -383,8 +383,8 @@ export function ConfigForm({
   const setArgs = (text: string) => {
     setArgsText(text);
     const args = parseArgs(text);
-    // Losing cmakeProfile makes the next refresh treat this edit as a profile switch.
-    if (config.kind === "cmake") {
+    // CMake profiles and MCPP member roots and actions are independent of command-line arguments.
+    if (config.kind === "cmake" || config.kind === "mcpp") {
       update({ args });
       return;
     }
@@ -653,7 +653,9 @@ export function ConfigForm({
                   invalid={!!errors.command}
                   aria-label="Command"
                   placeholder="e.g. ./gradlew or cargo"
-                  onChange={(e) => update({ command: e.target.value, params: {} })}
+                  onChange={(e) =>
+                    update({ command: e.target.value, params: config.kind === "mcpp" ? config.params : {} })
+                  }
                 />
               </Field>
               <Field label="Arguments">

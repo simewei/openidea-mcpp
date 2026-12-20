@@ -6,12 +6,9 @@ import { useContextKeys } from "@/platform/context";
 import { useTx } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
 import { runExecutors, useRunExecutors, useDebugRunSessions } from "@/workbench/contributions";
-import { configIcon } from "./configs";
-import { cmakeConfigName, cmakeDebugUnavailable } from "./cmake";
-import { AndroidVariantChooser } from "./AndroidVariantChooser";
-import { currentFlutterDevice, useFlutterDevices } from "@/workbench/flutterDevices";
+import { configIcon, projectDebugUnavailable } from "./configs";
+import { cmakeConfigName } from "./cmake";
 import { CMakeProfileChooser } from "./CMakeProfileChooser";
-import { FlutterDeviceChooser } from "./FlutterDeviceChooser";
 import { IosSimulatorChooser } from "./IosSimulatorChooser";
 import { DeviceChooser } from "./DeviceChooser";
 import { useRemoteLabel } from "./remote";
@@ -33,7 +30,7 @@ export function RunWidget() {
   const chooserOpen = useRun((s) => s.chooserOpen);
   const selected = configs.find((c) => c.id === selectedId);
   const selectedName = selected ? cmakeConfigName(selected, tx) : "";
-  const debugUnavailable = !!selected && cmakeDebugUnavailable(selected);
+  const debugUnavailable = !!selected && projectDebugUnavailable(selected);
   const currentFile = selectedId === CURRENT_FILE;
   // Remote JVM Debug and the like: only Debug applies, as in IDEA.
   const debugOnly = !!selected && isDebugOnly(selected);
@@ -41,8 +38,6 @@ export function RunWidget() {
   const debug = useDebugRunSessions((s) => s.sessions);
   const debugServices = useDebugRunSessions((s) => s.serviceSessions);
   const compoundRunning = compoundTargets(selected, running, debug);
-  // A Flutter configuration's target is its instance on the toolbar's device.
-  useFlutterDevices((s) => (selected?.kind === "flutter" ? currentFlutterDevice(s)?.id : null));
   const target = selectedTarget(selectedId, running, debug, selected);
   const { active, debugging, showLoading, launch } = useLaunchFeedback(selectedId, target, compoundRunning);
   // A build (Build Project, or a CMake build configuration) runs in the Build window: Stop
@@ -71,12 +66,14 @@ export function RunWidget() {
         .filter((e) => e.supports(selected))
         .map((e) => ({ kind: "action", action: e.action, label: e.label(selected.name), icon: e.icon }))
     : [];
+  const chooseBuildSystem = useContextKeys((s) => !!s["run.canChooseBuildSystem"]);
   const moreItems: MenuItem[] = [
     ...executorItems,
     ...(executorItems.length ? [{ kind: "separator" } as const] : []),
     { kind: "action", action: "run.runContext" },
     { kind: "action", action: "run.debugContext" },
     { kind: "separator" },
+    ...(chooseBuildSystem ? [{ kind: "action", action: "run.chooseBuildSystem" } as const] : []),
     { kind: "action", action: "run.editConfigs" },
     { kind: "action", action: "run.reloadConfigs" },
   ];
@@ -84,8 +81,6 @@ export function RunWidget() {
   return (
     <div className={styles.widget}>
       <CMakeProfileChooser />
-      <AndroidVariantChooser />
-      <FlutterDeviceChooser />
       <IosSimulatorChooser />
       <BarButton
         variant="title"

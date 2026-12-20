@@ -6,8 +6,11 @@
 //! Maven / Gradle in the background) cached for the project.
 
 pub mod android;
+#[cfg(feature = "android")]
 pub mod android_attrs;
+#[cfg(feature = "android")]
 pub mod android_preview;
+#[cfg(feature = "android")]
 pub mod android_resources;
 pub mod application_update;
 pub mod compile;

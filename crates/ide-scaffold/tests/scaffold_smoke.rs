@@ -50,63 +50,12 @@ macro_rules! smoke {
 
 smoke! {
     empty: "empty", [], [];
-    java: "java", [], ["mvn", "-q", "compile"];
-    java_gradle: "java", [("build", "gradle")], ["./gradlew", "-q", "compileJava"];
-    kotlin: "kotlin", [], ["./gradlew", "-q", "compileKotlin"];
-    kotlin_maven: "kotlin", [("build", "maven")], ["mvn", "-q", "compile"];
-    ktor: "ktor", [], ["./gradlew", "-q", "compileKotlin"];
-    spring_boot: "spring-boot", [("type", "maven-project"), ("language", "java"), ("dependencies", "web")], ["./mvnw", "-q", "compile"];
-    quarkus: "quarkus", [("dependencies", "io.quarkus:quarkus-rest")], ["./mvnw", "-q", "compile"];
-    micronaut: "micronaut", [("type", "DEFAULT"), ("lang", "JAVA"), ("build", "GRADLE"), ("test", "JUNIT")], ["./gradlew", "-q", "compileJava"];
-    scala: "scala", [], ["sbt", "compile"];
-    python: "python", [], ["uv", "run", "python", "-c", "pass"];
-    django: "django", [], ["uv", "run", "python", "manage.py", "check"];
-    fastapi: "fastapi", [], ["uv", "run", "python", "-c", "import main"];
-    flask: "flask", [], ["uv", "run", "python", "-c", "import app"];
-    node: "node", [], ["node", "src/index.ts"];
-    vite: "vite", [], ["npm", "run", "build"];
-    nextjs: "nextjs", [], ["npm", "run", "build"];
-    nuxt: "nuxt", [], ["npm", "run", "build"];
-    angular: "angular", [], ["npm", "run", "build"];
-    sveltekit: "sveltekit", [], ["npm", "run", "build"];
-    astro: "astro", [], ["npm", "run", "build"];
-    nestjs: "nestjs", [], ["npm", "run", "build"];
-    express: "express", [], ["node", "--check", "index.js"];
-    fastify: "fastify", [], ["npm", "test"];
-    hono: "hono", [], ["npm", "run", "build"];
-    elysia: "elysia", [], ["bun", "build", "src/index.ts", "--target", "bun", "--outdir", "dist"];
-    vue: "vue", [("router", "true"), ("pinia", "true"), ("vitest", "true"), ("eslint", "true")], ["npm", "run", "build"];
-    expo: "expo", [], ["npx", "tsc", "--noEmit"];
-    electron: "electron", [], ["npx", "tsc", "--noEmit"];
-    electron_pnpm: "electron", [("pm", "pnpm")], ["pnpm", "exec", "tsc", "--noEmit"];
-    html: "html", [], [];
-    go: "go", [], ["go", "build", "./..."];
-    rust: "rust", [], ["cargo", "build", "-q"];
+    mcpp: "mcpp", [], ["mcpp", "build"];
+    mcpp_lib: "mcpp", [("kind", "lib")], ["mcpp", "build"];
     cpp: "cpp", [], ["cmake", "-S", ".", "-B", "build"];
     cpp_c: "cpp", [("lang", "c")], ["cmake", "-S", ".", "-B", "build"];
     cpp_static_library: "cpp", [("kind", "library")], ["cmake", "-S", ".", "-B", "build"];
     cpp_c_shared_library: "cpp", [("lang", "c"), ("kind", "library"), ("libtype", "shared")], ["cmake", "-S", ".", "-B", "build"];
-    zig: "zig", [], ["zig", "build"];
-    odin: "odin", [], ["odin", "build", ".", "-o:minimal"];
-    dotnet: "dotnet", [], ["dotnet", "build"];
-    php: "php", [], ["php", "public/index.php"];
-    laravel: "laravel", [], ["php", "artisan", "--version"];
-    symfony: "symfony", [], ["php", "bin/console", "about"];
-    codeigniter: "codeigniter", [], ["php", "spark", "--version"];
-    cakephp: "cakephp", [], ["bin/cake", "--version"];
-    ruby: "ruby", [], ["ruby", "main.rb"];
-    rails: "rails", [], ["bin/rails", "about"];
-    dart: "dart", [], ["dart", "analyze"];
-    flutter: "flutter", [], ["flutter", "analyze"];
-    swift: "swift", [], ["swift", "build"];
-    apple_app_ios: "apple-app", [("platform", "ios")], ["xcodebuild", "-scheme", "smoke-app", "-destination", "generic/platform=iOS Simulator", "build"];
-    apple_app_macos: "apple-app", [("platform", "macos")], ["xcodebuild", "-scheme", "smoke-app", "-destination", "platform=macOS", "build"];
-    apple_framework: "apple-framework", [("platform", "ios")], ["xcodebuild", "-scheme", "smoke-app", "-destination", "generic/platform=iOS Simulator", "build"];
-    elixir: "elixir", [], ["mix", "compile"];
-    phoenix: "phoenix", [("database", "none")], [];
-    haskell: "haskell", [], ["cabal", "build"];
-    openidea_plugin_theme: "openidea-plugin", [("template", "theme")], ["openidea-plugin", "check", "."];
-    openidea_plugin_language: "openidea-plugin", [("template", "language"), ("id", "acme.smoke")], ["openidea-plugin", "check", "."];
 }
 
 /// Every generator has a smoke test.

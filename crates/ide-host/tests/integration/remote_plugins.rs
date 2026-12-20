@@ -882,6 +882,7 @@ async fn api14_stage3_remote_terminal_pins_and_exit_events_stay_on_the_execution
     plugins.host().shutdown();
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn api14_database_sources_credentials_and_disable_lifetime_run_on_the_server() {
     let _providers = common::editor_providers_guard();

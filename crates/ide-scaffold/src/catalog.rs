@@ -11,67 +11,7 @@ macro_rules! generators {
     };
 }
 
-pub(crate) const SOURCES: &[(&str, &str)] = generators![
-    "empty",
-    // JVM
-    "java",
-    "kotlin",
-    "spring-boot",
-    "quarkus",
-    "micronaut",
-    "ktor",
-    "scala",
-    // Python
-    "python",
-    "django",
-    "fastapi",
-    "flask",
-    // JavaScript / TypeScript
-    "node",
-    "vite",
-    "nextjs",
-    "nuxt",
-    "angular",
-    "sveltekit",
-    "astro",
-    "nestjs",
-    "express",
-    "fastify",
-    "hono",
-    "elysia",
-    "vue",
-    "expo",
-    "electron",
-    // Systems
-    "go",
-    "rust",
-    "cpp",
-    "zig",
-    "odin",
-    // .NET
-    "dotnet",
-    // PHP
-    "php",
-    "laravel",
-    "symfony",
-    "codeigniter",
-    "cakephp",
-    // Ruby
-    "ruby",
-    "rails",
-    // Mobile / other
-    "dart",
-    "flutter",
-    "swift",
-    "apple-app",
-    "apple-framework",
-    "elixir",
-    "phoenix",
-    "haskell",
-    "html",
-    // IDE
-    "openidea-plugin",
-];
+pub(crate) const SOURCES: &[(&str, &str)] = generators!["mcpp", "cpp", "empty"];
 
 pub(crate) fn parse(id: &str, source: &str) -> Result<Def, String> {
     let def: Def = toml::from_str(source).map_err(|e| format!("generators/{id}.toml: {e}"))?;
@@ -487,14 +427,9 @@ mod tests {
     }
 
     #[test]
-    fn every_definition_file_is_listed_and_parses() {
-        let on_disk: BTreeSet<String> = std::fs::read_dir(Path::new(ROOT).join("generators"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().trim_end_matches(".toml").to_owned())
-            .collect();
-        let listed: BTreeSet<String> = SOURCES.iter().map(|(id, _)| id.to_string()).collect();
-        assert_eq!(on_disk, listed);
-        assert_eq!(all().len(), SOURCES.len());
+    fn builtin_catalog_is_ordered_and_parses() {
+        let ids: Vec<_> = all().into_iter().map(|d| d.id).collect();
+        assert_eq!(ids, ["mcpp", "cpp", "empty"]);
     }
 
     #[test]
@@ -698,7 +633,7 @@ args = ["init", "{{name}}"]
             assert!(parse_plugin_generator(&with_bad_host).is_err(), "expected {bad_host:?} to be rejected");
         }
 
-        let builtin_conflict = "id = \"java\"\nname = \"Shadow\"\ngroup = \"Java\"\nicon = \"folder\"\n";
+        let builtin_conflict = "id = \"cpp\"\nname = \"Shadow\"\ngroup = \"Java\"\nicon = \"folder\"\n";
         assert!(parse_plugin_generator(builtin_conflict).is_err());
 
         let with_service = format!("{base}\n[service]\nprovider = \"dotnet-new\"\n");

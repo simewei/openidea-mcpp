@@ -5,7 +5,6 @@ use ide_core::{CancellationToken, IdeEvent, event::McpUiRequest};
 use ide_host::{
     Host, HostConfig,
     mcp::Registry,
-    ops,
     plugins::{Consent, HostWorkspace, PluginEvent, PluginHost, WindowRequest},
 };
 use ide_mcp::{ToolCallError, ToolRegistry};
@@ -88,6 +87,7 @@ impl Harness {
         serde_json::json!({"id":"local","name":"Example","driver":"sqlite","database":self.root.join("db.sqlite").to_string_lossy(),"options":[]}).to_string()
     }
 }
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_calls_enforce_grants_trust_ownership_and_uninstall_lifetime() {
     // Nothing here tests the command budget, and a slow runner's first calls can exceed 250 ms.
@@ -123,6 +123,7 @@ async fn database_calls_enforce_grants_trust_ownership_and_uninstall_lifetime() 
     assert!(ide_db::source::load(&f.root).unwrap().is_empty());
     assert!(store.get(&source.id).is_none());
 }
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_connect_asks_only_the_invoking_window_and_uses_normal_connection_flow() {
     let f = Harness::new();
@@ -149,7 +150,7 @@ async fn database_connect_asks_only_the_invoking_window_and_uses_normal_connecti
     assert_eq!(window, "main");
     assert!(!f.plugins.answer_command("second", &request, ide_host::plugins::CommandAnswer::Value(None)));
     tokio::time::sleep(Duration::from_millis(350)).await; // Password entry can outlive the 250 ms command budget.
-    ops::db::db_connect(&f.host, "main", source.to_string()).await.unwrap();
+    ide_host::ops::db::db_connect(&f.host, "main", source.to_string()).await.unwrap();
     f.plugins.answer_command("main", &request, ide_host::plugins::CommandAnswer::Value(None));
     run.await.unwrap().unwrap();
     assert!(!f.host.project("main").unwrap().db.connected().is_empty());
@@ -294,6 +295,7 @@ async fn database_imports_are_denied_without_the_optional_grant() {
     }
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn schema_reads_user_tables_without_rows_or_credentials_and_enforces_grants() {
     let f = Harness::with_timeout(Duration::from_secs(10));
@@ -362,6 +364,7 @@ async fn schema_reads_user_tables_without_rows_or_credentials_and_enforces_grant
     assert!(!db.is_connected("user-source"), "schema reads cannot reconnect a disconnected source");
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn schema_discovery_and_query_execution_enforce_grants_trust_and_connection_isolation() {
     let f = Harness::with_timeout(Duration::from_secs(10));

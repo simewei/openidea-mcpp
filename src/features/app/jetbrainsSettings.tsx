@@ -8,7 +8,6 @@
 import { Fragment, useEffect, useState } from "react";
 import type {
   CustomKeymap,
-  DataSource,
   JetBrainsRecentImport,
   JetBrainsSettings,
   LanguageCodeStyle,
@@ -23,7 +22,7 @@ import { addIdeaKeymap, parseIdeaKeymap } from "@/platform/ideaKeymap";
 import { call, commands } from "@/platform/ipc";
 import { guessOs } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
-import { maybeDatabaseService, notifications } from "@/workbench/contributions";
+import { notifications } from "@/workbench/contributions";
 import { ask } from "@/workbench/messages";
 import { loadRecent } from "@/features/welcome/recent";
 import { parseJetBrainsTemplates, type JetBrainsTemplateImport } from "@/features/templates/live/jetbrains";
@@ -63,8 +62,6 @@ export interface JetBrainsImportPlan {
   inspectionProfiles?: { id: string; name: string }[];
   /** Installed plugins: offered for install after the import, or turned into settings. */
   plugins?: JetBrainsPluginsImport;
-  /** The Database tool's data sources, added app-wide once after confirmation. */
-  dataSources?: DataSource[];
   /** Custom live templates are committed once after confirmation, not through settings writes. */
   liveTemplates?: JetBrainsTemplateImport;
 }
@@ -520,25 +517,6 @@ export async function planJetBrainsImport(
 
   const has = (prefix: string) => bundle.entries.some((e) => e.startsWith(prefix));
   if (has("codestyles/")) plan.skipped.push(tx("Code Style options other than Tabs and Indents"));
-  const dataSourcesXml = bundle.files["options/dataSources.xml"];
-  const home = dataSourcesXml
-    ? await import("@tauri-apps/api/path").then((paths) => paths.homeDir()).catch(() => undefined)
-    : undefined;
-  const { sources, skipped } = maybeDatabaseService()?.parseJetBrainsDataSources(
-    dataSourcesXml,
-    bundle.files["options/dataSources.local.xml"],
-    home,
-  ) ?? { sources: [], skipped: 0 };
-  if (sources.length) {
-    plan.dataSources = sources;
-    const imported = sources.length;
-    plan.rows.push({
-      label: tx("Data sources"),
-      value: skipped ? tx`${imported} to import, ${skipped} skipped` : tx`${imported} to import`,
-    });
-  } else if (skipped) {
-    plan.invalid.push(tx`${skipped} data sources without usable connection details`);
-  }
   if (bundle.files["installed.txt"]) {
     const plugins = planJetBrainsPlugins(bundle.files["installed.txt"], bundle.files["disabled_plugins.txt"]);
     plan.plugins = plugins;
@@ -634,14 +612,7 @@ export async function importJetBrainsSettings(path: string) {
         .then((market) => suggestPlugins(plugins.candidates, market))
         .catch(() => null)
     : undefined;
-  if (
-    !plan.writes.length &&
-    !plan.liveTemplates?.templates.length &&
-    !pending &&
-    !plugins?.vim &&
-    !hasRecent &&
-    !plan.dataSources?.length
-  ) {
+  if (!plan.writes.length && !plan.liveTemplates?.templates.length && !pending && !plugins?.vim && !hasRecent) {
     const details = [...plan.invalid, ...(plan.liveTemplates?.skipped ?? [])].join(", ");
     notifications().notify({
       level: "warning",
@@ -664,20 +635,13 @@ export async function importJetBrainsSettings(path: string) {
     settings = await call(commands.settingsSet("global", key, JSON.stringify(value)));
   if (plan.liveTemplates?.templates.length) saveImportedTemplates(plan.liveTemplates.templates);
   useProject.setState({ settings });
-  const dataSources = plan.dataSources?.length ? await call(commands.dbImportGlobalSources(plan.dataSources)) : null;
   if (plugins?.vim && !actionToggled(getAction("vim.toggle"))) void executeAction("vim.toggle");
   const imported = hasRecent ? await call(commands.recentImportJetbrains(path, false)).catch(() => null) : null;
   if (imported) void loadRecent();
   notifications().notify({
     level: "info",
     title: "Settings imported",
-    body:
-      [
-        imported ? recentImportSummary(imported) : null,
-        dataSources === null ? null : tx`Data sources added: ${dataSources}`,
-      ]
-        .filter(Boolean)
-        .join("\n") || path,
+    body: imported ? recentImportSummary(imported) || path : path,
     key: "app.settingsImport",
   });
   if (useProject.getState().project && plan.inspectionProfiles?.length)

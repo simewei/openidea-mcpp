@@ -36,6 +36,11 @@ import {
 
 const WHEN = `projectOpen && !${BUILD_RUNNING}`;
 
+function mcppBuildRoot(): string | null {
+  const root = getContext()["run.mcppBuild"];
+  return typeof root === "string" ? root : null;
+}
+
 /** The module to build: the invoker's path (project view) or the active editor's file. */
 function moduleTarget(arg: unknown): string | null {
   if (typeof arg === "string" && arg) return arg;
@@ -90,7 +95,7 @@ export function activate(): () => void {
         category: "Build",
         icon: "build-project",
         when: WHEN,
-        keywords: ["compile", "make", "mvn", "gradle", "cargo", "tsc", "go build", "cmake"],
+        keywords: ["compile", "make", "mvn", "gradle", "cargo", "tsc", "go build", "cmake", "mcpp"],
         // Awaitable: Run's "Build" before launch task waits for the result.
         run: async ({ arg }) => {
           const activate = !(typeof arg === "object" && arg !== null && "activate" in arg && arg.activate === false);
@@ -104,7 +109,13 @@ export function activate(): () => void {
             typeof arg === "object" && arg !== null && "title" in arg && typeof arg.title === "string"
               ? arg.title
               : null;
-          await startBuild("build", null, activate, typeof cmake === "string" ? cmake : null, title);
+          await startBuild(
+            "build",
+            arg == null ? mcppBuildRoot() : null,
+            activate,
+            typeof cmake === "string" ? cmake : null,
+            title,
+          );
         },
       },
       {
@@ -146,7 +157,7 @@ export function activate(): () => void {
         keywords: ["clean", "compile"],
         run: () => {
           const cmake = getContext()["run.cmakeBuild"];
-          void startBuild("rebuild", null, true, typeof cmake === "string" ? cmake : null);
+          void startBuild("rebuild", mcppBuildRoot(), true, typeof cmake === "string" ? cmake : null);
         },
       },
       {

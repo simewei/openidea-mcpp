@@ -13,12 +13,10 @@ interface ProjectTypeDefinition {
 // The first match wins; put specific SDK/build markers before their generic fallback.
 // Directories are listed with a trailing `/`, so only a pattern allowing it matches one (an Xcode bundle).
 export const PROJECT_TYPES = {
+  mcpp: { name: "MCPP", icon: "project-cpp", markers: ["mcpp.toml", "build.mcpp"] },
   flutter: { name: "Flutter", icon: "project-flutter", markers: ["pubspec.yaml"], requires: [".metadata"] },
   dart: { name: "Dart", icon: "file-dart", markers: ["pubspec.yaml"] },
   vite: { name: "Vite", icon: "project-vite", markers: [/^vite\.config\.[cm]?[jt]s$/], requires: ["package.json"] },
-  // No root marker tells an Android build from another Gradle build (`local.properties` may hold
-  // anything): a Gradle root with an Android module in its last sync is shown as one
-  // (`features/project-tree/projectTypes`).
   android: { name: "Android", icon: "project-android", markers: [] },
   gradle: {
     name: "Gradle",
@@ -66,13 +64,6 @@ export function isProjectMarker(name: string): boolean {
     ([, type]) => type.markers.some((marker) => matches(name, marker)) || type.requires?.includes(name),
   );
 }
-
-/**
- * Whether a root's file names hold a .NET solution or project, whatever type wins: a .NET
- * solution beside `package.json` (an ASP.NET app with a SPA) still gets the Solution pane.
- */
-export const hasDotnetMarker = (files: ReadonlySet<string>) =>
-  [...files].some((name) => PROJECT_TYPES.dotnet.markers.some((marker) => matches(name, marker)));
 
 export function detectProjectType(files: ReadonlySet<string>): ProjectType | null {
   return detectProjectTypes(files)[0] ?? null;

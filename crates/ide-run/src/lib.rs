@@ -345,6 +345,15 @@ pub fn detect_with_cmake(
     detect::detect_with_cmake(root, excluded_poms, cmake, toolchains)
 }
 
+pub fn detect_cpp(
+    root: &Path,
+    cmake: &ide_core::settings::CMakeSettings,
+    toolchains: &[ide_core::settings::Toolchain],
+    skip_dir: &dyn Fn(&Path) -> bool,
+) -> Vec<RunConfig> {
+    detect::detect_cpp(root, cmake, toolchains, skip_dir)
+}
+
 /// Detects only CMake configurations (avoiding unrelated language detectors).
 pub fn detect_cmake(
     root: &Path,

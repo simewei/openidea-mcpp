@@ -1,5 +1,6 @@
 //! Flutter's devices. The daemon runs on the project host, where `flutter run` and the debug
 //! adapter run too, so a remote project lists the devices of its remote machine.
+use super::blocking_value;
 use crate::Host;
 use ide_command::command;
 use ide_core::event::FlutterDeviceList;
@@ -62,5 +63,27 @@ pub async fn flutter_widget_preview_url(host: &Host, window: &str) -> IdeResult<
     .map_err(IdeError::unavailable)
 }
 
-ide_command::domain!(flutter: flutter_devices, flutter_devices_refresh, flutter_daemon_restart, flutter_emulator_launch,
+/// `flutter --version --machine` of the Flutter SDK at `path`, or of the `flutter` on the
+/// search path when `path` is empty; `None` when there is no Flutter SDK. Also from Settings on
+/// the Welcome screen, as the SDK list.
+#[command(trust = outside_restricted)]
+pub async fn sdk_flutter_at(
+    host: &Host,
+    window: &str,
+    path: String,
+) -> IdeResult<Option<ide_sdk::flutter::FlutterVersion>> {
+    let root = host.project(window).ok().map(|p| p.root.clone());
+    blocking_value(move || {
+        let root = root.unwrap_or_default();
+        let sdk = match ide_sdk::apply::setting_path(&root, &path) {
+            Some(sdk) => Some(sdk),
+            None => ide_core::tool_path::find_command("flutter", &ide_core::tool_path::search_path_in(&root), &root)
+                .and_then(|f| ide_sdk::flutter::sdk_of(&f)),
+        };
+        sdk.and_then(|sdk| ide_sdk::flutter::version(&sdk))
+    })
+    .await
+}
+
+ide_command::domain!(flutter: sdk_flutter_at, flutter_devices, flutter_devices_refresh, flutter_daemon_restart, flutter_emulator_launch,
     flutter_devtools_url, flutter_widget_preview_url);

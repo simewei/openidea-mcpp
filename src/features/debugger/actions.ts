@@ -15,10 +15,8 @@ import {
 } from "@/platform/ipc";
 import { downloadJdkActions } from "@/platform/jdk";
 import { followLaunchBuild } from "@/workbench/contributions";
-import { androidDebuggerReason, debugAndroidApp, type AndroidDebugRequest } from "./android";
 import { useProject } from "@/platform/project";
 import { isRemoteWindow } from "@/platform/remote";
-import { openExternalUrl } from "@/platform/openUrl";
 import { activeEditor } from "@/editor/api";
 import type { EditorView } from "@codemirror/view";
 import { maybeEditorService, notifications, showStatusInfo, toolWindowService } from "@/workbench/contributions";
@@ -70,7 +68,6 @@ import { startPageProfile, stopPageProfile } from "./js/profile";
 import { activeCapturedSnapshot, openHeapDump, saveHeapDump } from "./heap/heapDumpFiles";
 import { browserLaunch, browserLaunchConfig, browserUrl, installedDebugBrowser, isBrowserConfig } from "./browser";
 import { warnPinnedFlutterDevice } from "@/workbench/flutterDevices";
-import { DEVTOOLS_WINDOWS, devToolsUrl, refreshDevTools, WIDGET_PREVIEW_WINDOW } from "./flutter/devTools";
 import { debugUnsupportedReason, launchConfigFor, withEnvFiles } from "./launch";
 import { attachConfig } from "./attach";
 import {
@@ -397,20 +394,6 @@ function browserUnavailable(name: string): boolean {
   return true;
 }
 
-/** The browser opens on this desktop, which can't reach a server on a remote project's machine. */
-async function openDevTools(vmServiceUri: string) {
-  if (isRemoteWindow()) {
-    notifications().notify({
-      group: "run",
-      level: "warning",
-      title: "Flutter DevTools isn't available in a remote project yet",
-    });
-    return;
-  }
-  const server = await call(commands.flutterDevtoolsUrl());
-  await openExternalUrl(devToolsUrl(server, { page: "inspector" }, { uri: vmServiceUri }));
-}
-
 async function startBrowser(config: RunConfig, root: string, show?: boolean) {
   if (browserUnavailable(config.name)) return;
   const launch = browserLaunchConfig(config, root);
@@ -608,27 +591,6 @@ export function registerDebugActions(): () => void {
   });
 
   return registerActions([
-    {
-      // Android Debug (🐞): the run configuration's Debug button and Attach to Android Process call it.
-      id: "debug.androidApp",
-      title: "Debug Android App",
-      category: "Debug",
-      hidden: true,
-      when: "projectOpen",
-      run: async ({ arg }) => {
-        const a = arg as { request: AndroidDebugRequest; config?: RunConfig; show?: boolean; retry?: () => void };
-        try {
-          await debugAndroidApp(a.request, a.config, { show: a.show, retry: a.retry });
-        } catch (e) {
-          notifications().notify({
-            group: "run",
-            level: "error",
-            title: tx`Cannot debug ${a.request.applicationId}`,
-            body: e instanceof Error ? e.message : String(e),
-          });
-        }
-      },
-    },
     {
       id: "debug.pluginStart",
       title: "Debug Plugin Configuration",
@@ -840,12 +802,10 @@ export function registerDebugActions(): () => void {
       description:
         "Whether the debugger for a build tool's JVMs is installed, offering the install when not (arg: { module, retry, done(ready) })",
       run: ({ arg }) => {
-        const a = arg as { module: string; retry: () => void; done: (ready: boolean) => void; android?: boolean };
+        const a = arg as { module: string; retry: () => void; done: (ready: boolean) => void };
         const root = useProject.getState().project?.root;
         if (!root) return a.done(true);
-        // `android`: an Android app's debugger, needed whatever its sources are.
-        const reason = a.android ? androidDebuggerReason() : undefined;
-        void jvmAttachDebuggerReady(a.module, root, a.retry, reason).then(a.done, () => a.done(true));
+        void jvmAttachDebuggerReady(a.module, root, a.retry).then(a.done, () => a.done(true));
       },
     },
     {
@@ -1119,64 +1079,6 @@ export function registerDebugActions(): () => void {
         }
         await report(tx("Pause failed"), call(commands.debugPause(s.id, thread)));
       },
-    },
-    {
-      id: "debug.hotReload",
-      title: "Hot Reload",
-      category: "Debug",
-      icon: "hot-reload",
-      description: "Flutter: inject the changed sources into the running app",
-      when: "debugSessionRunning && debugSessionDart",
-      run: () => {
-        const s = activeSession();
-        if (s) void report("Hot Reload failed", call(commands.debugHotReload(s.id, "manual")));
-      },
-    },
-    {
-      id: "debug.hotRestart",
-      title: "Hot Restart",
-      category: "Debug",
-      icon: "refresh",
-      description: "Flutter: restart the app, discarding its state",
-      when: "debugSessionRunning && debugSessionDart",
-      run: () => {
-        const s = activeSession();
-        if (s) void report("Hot Restart failed", call(commands.debugHotRestart(s.id)));
-      },
-    },
-    {
-      id: "debug.openDevTools",
-      title: "Open Flutter DevTools in Browser",
-      category: "Debug",
-      icon: "external-link",
-      description: "Flutter: inspect the running app in the browser",
-      when: "debugHasVmService",
-      run: () => {
-        const s = activeSession();
-        const uri = s && rootOf(s).vmServiceUri;
-        if (uri) void report("Couldn't open Flutter DevTools", openDevTools(uri));
-      },
-    },
-    {
-      id: "debug.refreshDevTools",
-      title: "Refresh Flutter DevTools",
-      category: "Debug",
-      icon: "refresh",
-      description: "Flutter: load the DevTools page again",
-      when: "flutterDevTools",
-      run: (c) => {
-        const id = c.arg;
-        for (const w of DEVTOOLS_WINDOWS) if (!id || id === w.id) refreshDevTools(w.id);
-      },
-    },
-    {
-      id: "debug.refreshWidgetPreview",
-      title: "Refresh Flutter Widget Preview",
-      category: "Debug",
-      icon: "refresh",
-      description: "Flutter: load the Widget Preview page again",
-      when: "flutterDevTools",
-      run: () => refreshDevTools(WIDGET_PREVIEW_WINDOW),
     },
     step("debug.stepOver", "Step Over", "over", "step-over"),
     step("debug.stepInto", "Step Into", "into", "step-into"),

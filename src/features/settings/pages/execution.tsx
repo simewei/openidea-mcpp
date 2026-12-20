@@ -1,15 +1,9 @@
-/**
- * Build, Execution, Deployment pages: Gradle, Maven, Console, Debugger (+ Data Views,
- * Stepping), Python Debugger and Run/Debug. Consumed by the run and debugger
- * features (and `ide-run` for encoding / termination timeout).
- */
-import { useEffect, useId, useState } from "react";
-import { javacHeapMb, WORKFLOW_LIMITS } from "@/platform/workflowSettings";
-import { useTx } from "@/platform/i18n";
+import { useEffect } from "react";
+import { WORKFLOW_LIMITS } from "@/platform/workflowSettings";
 import { useSettingsPageFocus } from "@/workbench/contributions";
 import { isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { Input, type SelectOption } from "@/ui";
+import type { SelectOption } from "@/ui";
 import { ColorSwatches, FormGroup, GlobListEditor, Row, SettingNumber, Toggle } from "../components/Form";
 import { usePageContext, useSetting } from "../components/context";
 import { PathInput } from "../languages/PathInput";
@@ -18,15 +12,9 @@ import { lazyPage } from "./lazyPage";
 import type { PageSpec } from "./spec";
 import { ToggleNumber } from "./workflowControls";
 import dataViewStyles from "./DebuggerDataViews.module.css";
-import styles from "./Workflow.module.css";
 
 const CMakeProfiles = lazyPage("build.cmake", () => import("./cmake").then((m) => m.CMakeProfiles));
 const Toolchains = lazyPage("build.toolchains", () => import("./toolchains").then((m) => m.Toolchains));
-const GradlePage = lazyPage("build.gradle", () => import("../languages/LanguagePages").then((m) => m.GradlePage));
-const MavenPage = lazyPage("build.maven", () => import("../languages/LanguagePages").then((m) => m.MavenPage));
-
-const SbtPage = lazyPage("build.sbt", () => import("../languages/LanguagePages").then((m) => m.SbtPage));
-
 export const BUILD_GROUP = "Build, Execution, Deployment";
 
 const L = WORKFLOW_LIMITS;
@@ -189,45 +177,6 @@ function ValueTooltipRow() {
   );
 }
 
-function JavacHeapRow() {
-  const id = useId();
-  const tx = useTx();
-  const [size, setSize] = useSetting<number | null | undefined>("build.javacHeapMb");
-  const [draft, setDraft] = useState<{ text: string; initial: number | null } | null>(null);
-  const parse = (text: string) => (/^\d+$/.test(text.trim()) ? javacHeapMb(Number(text)) : null);
-  const invalid = draft !== null && draft.text.trim() !== "" && parse(draft.text) === null;
-  return (
-    <Row
-      label="Java build process heap size (MB)"
-      htmlFor={id}
-      hint={
-        invalid
-          ? tx("Enter a positive whole number of megabytes or leave blank.")
-          : tx(
-              "Applies to the IDE's javac server only. With no IDE limit, it uses the heap limit in .mvn/jvm.config or defaults to 2048 MB.",
-            )
-      }
-    >
-      <Input
-        id={id}
-        className={styles.small}
-        inputMode="numeric"
-        placeholder={tx("Auto")}
-        invalid={invalid}
-        value={draft?.text ?? (size == null ? "" : String(size))}
-        onChange={(e) => {
-          const text = e.target.value;
-          const initial = draft ? draft.initial : (size ?? null);
-          setDraft({ text, initial });
-          // An invalid suffix must not leave a partial value (e.g. 4 from "4g") staged.
-          setSize(text.trim() ? (parse(text) ?? initial) : null);
-        }}
-        onBlur={() => setDraft(null)}
-      />
-    </Row>
-  );
-}
-
 const BUILD_WINDOW_WHEN = [
   { value: "always", label: "Always" },
   { value: "onError", label: "Only on errors" },
@@ -249,8 +198,6 @@ export const EXECUTION_PAGES: PageSpec[] = [
       "before launch",
       "Xcode",
       "code insight",
-      "javac",
-      "Java Compiler",
     ],
     sections: [
       {
@@ -270,28 +217,10 @@ export const EXECUTION_PAGES: PageSpec[] = [
             hint: "When Build opens, whether it takes keyboard focus from the editor.",
           },
           {
-            kind: "custom",
-            label: "Java build process heap size (MB)",
-            keywords: ["javac", "JVM", "Xmx", "jvm.config"],
-            component: JavacHeapRow,
-          },
-          {
             kind: "toggle",
             key: "build.xcodeIndexBuild",
             label: "Build Xcode projects in the background for code insight",
             hint: "Until an Xcode project's first build, sourcekit-lsp can't resolve types from its other targets. Builds what Run builds, at low priority, once.",
-          },
-        ],
-      },
-      {
-        title: "Java Compiler",
-        options: [
-          {
-            kind: "text",
-            key: "build.javacOptions",
-            label: "Additional command line parameters",
-            placeholder: "-parameters -Xlint:unchecked",
-            hint: "Passed to javac when a project without Maven or Gradle builds from its Project Structure. Maven and Gradle projects take compiler arguments from their build files.",
           },
         ],
       },
@@ -327,82 +256,6 @@ export const EXECUTION_PAGES: PageSpec[] = [
     order: 356.5,
     keywords: ["MinGW", "MSYS2", "compiler", "gcc", "clang", "make", "ninja", "gdb", "debugger", "CMake", "C++"],
     component: Toolchains,
-  },
-  {
-    id: "build.gradle",
-    projectScope: true,
-    defaultScope: "project",
-    title: "Gradle",
-    group: BUILD_GROUP,
-    order: 358,
-    keywords: [
-      "Build and run using",
-      "delegate",
-      "JavaExec",
-      "Gradle JVM",
-      "JDK",
-      "JAVA_HOME",
-      "distribution",
-      "wrapper",
-      "gradlew",
-      "local installation",
-      "Gradle home",
-      "Gradle user home",
-      "GRADLE_USER_HOME",
-      "mise",
-      "asdf",
-    ],
-    component: GradlePage,
-  },
-  {
-    id: "build.sbt",
-    projectScope: true,
-    defaultScope: "project",
-    title: "sbt",
-    group: BUILD_GROUP,
-    order: 359.5,
-    keywords: ["sbt home", "sbt launcher", "scala", "build.sbt"],
-    component: SbtPage,
-  },
-  {
-    id: "build.maven",
-    projectScope: true,
-    defaultScope: "project",
-    title: "Maven",
-    group: BUILD_GROUP,
-    // IntelliJ IDEA: Build Tools › Maven, before Console / Debugger.
-    order: 359,
-    keywords: [
-      "Delegate IDE build/run actions to Maven",
-      "Run tests using",
-      "JUnit",
-      "Surefire",
-      "javac",
-      "ECJ",
-      "JRE",
-      "runner",
-      "JDK",
-      "JAVA_HOME",
-      "maven home",
-      "mvn",
-      "mvnw",
-      "wrapper",
-      "settings.xml",
-      "user settings",
-      "local repository",
-      "m2",
-      "thread count",
-      "threads",
-      "-T",
-      "parallel",
-      "Always update snapshots",
-      "SNAPSHOT",
-      "-U",
-      "Importing",
-      "Discover Maven projects automatically",
-      "Automatically download sources",
-    ],
-    component: MavenPage,
   },
   {
     id: "build.console",
@@ -444,61 +297,13 @@ export const EXECUTION_PAGES: PageSpec[] = [
     group: BUILD_GROUP,
     order: 361,
     projectScope: true,
-    keywords: [
-      "debug",
-      "breakpoint",
-      "hotswap",
-      "hot swap",
-      "reload classes",
-      "recompile",
-      "built-in server",
-      "port",
-      "http",
-    ],
+    keywords: ["debug", "breakpoint", "GDB", "LLDB", "built-in server", "port", "http"],
     sections: [
       {
         options: [
           { kind: "toggle", key: "debugger.showOnBreakpoint", label: "Show debug window on breakpoint hit" },
           { kind: "toggle", key: "debugger.focusAppOnBreakpoint", label: "Focus application on breakpoint" },
           { kind: "toggle", key: "debugger.hideOnTermination", label: "Hide debug window on process termination" },
-        ],
-      },
-      {
-        title: "HotSwap",
-        options: [
-          {
-            kind: "select",
-            key: "debugger.hotSwapAfterCompile",
-            label: "Reload classes after compilation",
-            options: [
-              { value: "always", label: "Always" },
-              { value: "ask", label: "Ask" },
-              { value: "never", label: "Never" },
-            ],
-            hint: "Reload changed classes into running Java debug sessions after Build Project, Build Module, or Recompile succeeds, and after saving a Java file while debugging with java-analyzer.",
-          },
-        ],
-      },
-      {
-        title: "JavaScript",
-        options: [
-          {
-            kind: "toggle",
-            key: "debugger.debugServerPage",
-            label: "Debug a dev server's page in the browser",
-            hint: "Debugging a script that starts Vite, Next.js or another dev server also opens its page in Chrome or Edge with the debugger attached.",
-          },
-        ],
-      },
-      {
-        title: "Flutter",
-        options: [
-          {
-            kind: "toggle",
-            key: "debugger.flutterHotReloadOnSave",
-            label: "Hot reload on save",
-            hint: "Saving a Dart file of a running Flutter debug session reloads the app, unless the file has errors.",
-          },
         ],
       },
       {
@@ -591,31 +396,6 @@ export const EXECUTION_PAGES: PageSpec[] = [
             key: "debugger.skipLibraryCode",
             label: "Do not step into library scripts",
             hint: "Python: only your code (justMyCode). JavaScript: skips node_modules and Node.js internals. .NET: Just My Code; turned off, symbols for NuGet packages and the framework are downloaded from the Microsoft and NuGet symbol servers.",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "build.pythonDebugger",
-    title: "Python Debugger",
-    group: BUILD_GROUP,
-    order: 362,
-    projectScope: true,
-    keywords: ["debugpy", "python", "gevent", "subprocess"],
-    sections: [
-      {
-        options: [
-          {
-            kind: "toggle",
-            key: "debugger.python.attachSubprocess",
-            label: "Attach to subprocess automatically while debugging",
-          },
-          {
-            kind: "toggle",
-            key: "debugger.python.gevent",
-            label: "Gevent compatible",
-            hint: "Enable when debugging code that uses gevent monkey-patching.",
           },
         ],
       },

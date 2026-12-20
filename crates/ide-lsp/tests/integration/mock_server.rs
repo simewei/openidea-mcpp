@@ -11764,14 +11764,9 @@ async fn c_family_files_use_sourcekit_lsp_only_with_an_xcode_bsp_config() {
     let registry = LanguageRegistry::load(None).unwrap();
     for (language, ext) in [("c", "h"), ("cpp", "cpp"), ("objective-c", "m"), ("objective-cpp", "mm")] {
         let shipped = registry.get(&LanguageId::new(language)).unwrap().language_servers;
-        let names: Vec<_> = shipped.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["sourcekit-lsp", "clangd"], "{language}");
-        let servers = [("sourcekit-lsp", incremental_caps()), ("clangd", incremental_caps())];
+        let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();
         let as_shipped = |cfg: &mut LanguageServerConfig| {
-            let real = shipped.iter().find(|c| c.name == cfg.name).unwrap();
-            cfg.root_markers = real.root_markers.clone();
-            cfg.require_root_marker = real.require_root_marker;
-            cfg.replaces = real.replaces.clone();
+            *cfg = shipped.iter().find(|c| c.name == cfg.name).unwrap().clone();
         };
         let file = format!("Foo.{ext}");
 
@@ -11786,9 +11781,11 @@ async fn c_family_files_use_sourcekit_lsp_only_with_an_xcode_bsp_config() {
         // An Xcode project with buildServer.json: sourcekit-lsp alone, rooted at the config.
         let h = harness_configured(language, ext, &servers, as_shipped);
         std::fs::write(h.root.join("buildServer.json"), "{}").unwrap();
+        std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
         let (_, path) = h.open(&file, "");
         h.wait_status("sourcekit-lsp", ServerStatus::Ready).await;
         eventually(|| h.launcher.state("sourcekit-lsp").docs.lock().contains_key(&uri_of(&path))).await;
+        assert!(h.statuses("mcppls").is_empty(), "{language}");
         assert!(h.statuses("clangd").is_empty(), "{language}");
         assert_eq!(h.mgr.servers().iter().map(|s| s.root.clone()).collect::<Vec<_>>(), std::slice::from_ref(&h.root));
         h.mgr.shutdown_all().await;
@@ -11802,6 +11799,91 @@ async fn c_family_files_use_sourcekit_lsp_only_with_an_xcode_bsp_config() {
         h.wait_status("clangd", ServerStatus::Ready).await;
         h.mgr.shutdown_all().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcpp_routes_the_nearest_member_and_reconfigures_open_documents() {
+    let shipped = LanguageRegistry::load(None).unwrap().get(&LanguageId::new("cpp")).unwrap().language_servers;
+    let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();
+    let harness = || {
+        harness_configured("cpp", "cpp", &servers, |cfg| {
+            *cfg = shipped.iter().find(|c| c.name == cfg.name).unwrap().clone();
+        })
+    };
+
+    let h = harness();
+    let member = h.root.join("score");
+    std::fs::create_dir_all(member.join(".openidea")).unwrap();
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    std::fs::write(member.join("mcpp.toml"), "").unwrap();
+    std::fs::write(member.join("CMakeLists.txt"), "").unwrap();
+    std::fs::write(member.join(".openidea/build-system.local"), "mcpp").unwrap();
+    h.launcher.state("mcppls").caps.lock()["experimental"] =
+        json!({"cxxModules": {"version": 1, "databaseSpec": ">=0.2 <1"}});
+    let (doc, main) = h.open("score/main.cpp", "import score;");
+    h.wait_status("mcppls", ServerStatus::Ready).await;
+    let mcppls = h.launcher.state("mcppls");
+    eventually(|| mcppls.docs.lock().contains_key(&uri_of(&main))).await;
+    assert!(h.statuses("clangd").is_empty());
+    let init = &mcppls.requested("initialize")[0];
+    assert_eq!(init["rootUri"], uri_of(&member));
+    assert_eq!(init["initializationOptions"]["buildTool"], "offline");
+    assert_eq!(init["initializationOptions"]["buildProgram"]["apply"], "manual");
+
+    assert_eq!(
+        init["capabilities"]["experimental"]["cxxModules"],
+        json!({"version": 1, "status": true, "graph": true})
+    );
+    mcppls
+        .peer()
+        .notify(
+            "cxxModules/status",
+            json!({
+                "state":"ready", "project":{"source":"mcpp","tier":1,"root":uri_of(&member)},
+                "profile":{"target":"native","standard":"c++23"},
+                "targetSelection":{"requestedTarget":"other","pending":true}
+            }),
+        )
+        .unwrap();
+    eventually(|| {
+        h.events.lock().iter().any(|e| {
+            matches!(
+                e, IdeEvent::LanguageServer { name, message: Some(m), .. }
+                    if name == "mcppls" && m == "MCPP · tier 1 · c++23 · native"
+            )
+        })
+    })
+    .await;
+    mcppls.respond(
+        "cxxModules/graph",
+        json!({
+            "modules":[{"name":"score","units":[{"uri":uri_of(&member.join("score.cppm")),"role":"module-interface"}]}],
+            "imports":[{"from":uri_of(&main),"module":"score","range":{
+                "start":{"line":0,"character":7},"end":{"line":0,"character":12}
+            }}]
+        }),
+    );
+    let graph = h.mgr.mcpp_module_graph(doc, &CancellationToken::new()).await.unwrap();
+    let rows: Value = serde_json::from_str(&graph).unwrap();
+    assert_eq!(rows[0]["path"], ide_core::ipc_path::to_ipc(&member.join("score.cppm")));
+    assert_eq!(rows[1]["pos"], json!({"line":0,"col":7}));
+
+    std::fs::write(member.join(".openidea/build-system.local"), "cmake").unwrap();
+    h.mgr.reconfigure().await;
+    h.wait_status("clangd", ServerStatus::Ready).await;
+    eventually(|| h.launcher.state("clangd").docs.lock().contains_key(&uri_of(&main))).await;
+    assert!(h.removed("mcppls"));
+    assert!(h.mgr.mcpp_module_graph(doc, &CancellationToken::new()).await.is_err());
+    h.mgr.shutdown_all().await;
+
+    let h = harness();
+    h.launcher.state("mcppls").missing.store(true, Ordering::SeqCst);
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    let (_, path) = h.open("main.cpp", "");
+    h.wait_status("mcppls", ServerStatus::Missing).await;
+    h.wait_status("clangd", ServerStatus::Ready).await;
+    eventually(|| h.launcher.state("clangd").docs.lock().contains_key(&uri_of(&path))).await;
+    h.mgr.shutdown_all().await;
 }
 
 /// kotlin-lsp imports the project model of a `workspace.json` (its JSON importer, written

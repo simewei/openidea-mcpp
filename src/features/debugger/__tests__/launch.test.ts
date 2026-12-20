@@ -40,6 +40,21 @@ beforeEach(() => {
 });
 afterEach(() => usePlatform.setState(originalPlatform));
 
+it("asks the host for the MCPP executable and passes only application arguments to LLDB", () => {
+  const run = rc({
+    kind: "mcpp",
+    command: "mcpp",
+    args: ["run", "-p", "score", "--", "two words", "中文", ""],
+    params: { mcppRoot: "/work/score", mcppAction: "run" },
+    env: { FOO: "1" },
+    debugAdapter: "lldb-dap",
+  });
+  const launch = launchConfigFor(run, "/work");
+  expect(launch).toMatchObject({ program: null, cwd: "/work/score", args: ["two words", "中文", ""] });
+  expect(extra(launch)).toEqual({ mcpp: { args: ["run", "-p", "score"] }, env: ["FOO=1"] });
+  expect(launchConfigFor({ ...run, params: { mcppAction: "build" } }, "/work")).toBeNull();
+});
+
 describe("Flutter device", () => {
   const device = { platformType: null, category: "desktop", emulator: false, unavailable: null };
   const flutter = (p: Partial<RunConfig> = {}) =>

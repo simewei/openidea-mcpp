@@ -339,6 +339,7 @@ async fn gradle_sync() {
     }
 }
 
+#[cfg(feature = "full")]
 /// `fixtures/android-app` without `local.properties`: the SDK reaches Gradle as `ANDROID_HOME` only
 /// through the project environment; the sync reports both modules, and switching the build
 /// variant moves the source roots.

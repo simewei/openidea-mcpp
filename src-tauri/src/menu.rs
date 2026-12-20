@@ -747,6 +747,25 @@ mod tests {
     }
 
     #[test]
+    fn database_and_jvm_menu_entries_follow_the_edition() {
+        for os in ALL_OS {
+            let entries = spec(os);
+            for id in [
+                "db.showToolWindow",
+                "db.newDataSource",
+                "db.openConsole",
+                "view.showBytecode",
+                "build.compileFile",
+                "run.updateApplication",
+                "debug.reloadChangedClasses",
+                "debug.toggleFieldWatchpoint",
+            ] {
+                assert_eq!(route(&entries, id).is_some(), cfg!(feature = "full"), "{id} on {os:?}");
+            }
+        }
+    }
+
+    #[test]
     fn soft_wrap_is_available_under_view_active_editor_on_every_os() {
         for os in ALL_OS {
             let menus = spec(os);
@@ -1515,6 +1534,7 @@ mod tests {
                 [
                     DYNAMIC_TOOL_WINDOWS,
                     DYNAMIC_STATUS_BAR_WIDGETS,
+                    #[cfg(feature = "full")]
                     DYNAMIC_FLUTTER_BUILD,
                     DYNAMIC_XCODE_BUILD,
                     DYNAMIC_CMAKE_BUILD,
@@ -1676,13 +1696,15 @@ mod tests {
                 "toolwindow.hideActive",
                 "editor.closeOtherTabs",
                 "toolbar.customize",
-                "build.compileFile",
+                "build.buildProject",
+                "debug.toggleMethodBreakpoint",
             ] {
                 assert!(ids.contains(&required), "{required} missing on {os:?}");
             }
         }
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn flutter_build_submenu_leads_build_only_when_filled() {
         let build_items = |config: &MenuConfig| {
@@ -1714,7 +1736,7 @@ mod tests {
     }
 
     #[test]
-    fn xcode_build_submenu_follows_flutter_when_filled() {
+    fn xcode_build_submenu_is_available_in_both_editions() {
         let mut config = MenuConfig::default();
         config.dynamic.insert(
             DYNAMIC_XCODE_BUILD.into(),
@@ -1727,18 +1749,22 @@ mod tests {
         let build = render_bar(&spec(Os::Mac), &config, &[]).into_iter().find(|m| m.id == "build").unwrap().items;
         let ids: Vec<_> = build
             .iter()
-            .take(4)
+            .take(if cfg!(feature = "full") { 4 } else { 2 })
             .map(|i| match i {
                 RenderedItem::Submenu { id, title, items, .. } => format!("{id}:{title}:{}", items.len()),
                 RenderedItem::Separator => "-".into(),
                 _ => "?".into(),
             })
             .collect();
-        assert_eq!(ids, ["build.flutter:Flutter:1", "-", "build.xcode:Xcode:2", "-"]);
+        if cfg!(feature = "full") {
+            assert_eq!(ids, ["build.flutter:Flutter:1", "-", "build.xcode:Xcode:2", "-"]);
+        } else {
+            assert_eq!(ids, ["build.xcode:Xcode:2", "-"]);
+        }
     }
 
     #[test]
-    fn build_menu_lists_recompile_and_patches_its_label() {
+    fn build_menu_lists_project_actions() {
         for os in ALL_OS {
             let entries = spec(os);
             let Entry::Submenu { children, .. } =
@@ -1751,6 +1777,7 @@ mod tests {
                 [
                     "build.buildProject",
                     "build.buildModule",
+                    #[cfg(feature = "full")]
                     "build.compileFile",
                     "build.rebuildProject",
                     "build.buildArtifacts",
@@ -1759,6 +1786,11 @@ mod tests {
             );
             assert!(!fires_natively(&entries, "build.compileFile"));
         }
+    }
+
+    #[cfg(feature = "full")]
+    #[test]
+    fn build_menu_patches_recompile_label() {
         let entries = spec(Os::Mac);
         let mut base = MenuConfig::default();
         base.labels.insert("menu.build.compileFile".into(), "Recompile".into());

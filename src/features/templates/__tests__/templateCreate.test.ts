@@ -184,14 +184,14 @@ describe("built-in Jupyter Notebook", () => {
     expect(calls.notify).not.toHaveBeenCalled();
   });
 
-  it("is listed in the New menu with its icon, without duplicating entries", () => {
+  it("offers C++ source and header files in MCPP projects", () => {
     const dispose = activateTemplates();
     try {
-      const items = menuGroupItems("new", { paths: ["/p"] });
-      const actions = items.filter((i) => i.kind === "action");
-      const row = actions.find((i) => i.kind === "action" && i.action === "templates.new.jupyter");
-      expect(row).toMatchObject({ label: "Jupyter Notebook", icon: "file-jupyter" });
-      const ids = actions.map((i) => i.action);
+      const items = menuGroupItems("new", { paths: ["/p"], projectTypes: ["mcpp"] });
+      const ids = items.filter((i) => i.kind === "action").map((i) => i.action);
+      expect(ids).toContain("templates.new.cpp-source");
+      expect(ids).toContain("templates.new.cpp-header");
+      expect(ids).not.toContain("templates.new.jupyter");
       expect(new Set(ids).size).toBe(ids.length);
     } finally {
       dispose();
@@ -217,31 +217,11 @@ describe("built-in Unity assembly templates", () => {
     expect(JSON.parse(insert!)[field]).toBe(name);
   });
 
-  it("lists both in the New menu with the JSON icon", () => {
+  it("does not activate assembly actions in C++ projects", () => {
     const dispose = activateTemplates();
     try {
-      useProject.setState({ project: { root: "/p" } as never });
-      for (const id of ["asmdef", "asmref"]) {
-        expect(getAction(`templates.new.${id}`)).toBeUndefined();
-        expect(menuGroupItems("new", { paths: ["/p"] })).not.toContainEqual(
-          expect.objectContaining({ action: `templates.new.${id}` }),
-        );
-      }
       useProject.setState({ project: { root: "/p", unity: {} } as never });
-      expect(getAction("templates.new.asmdef")).toBeDefined();
-      expect(getAction("templates.new.asmref")).toBeDefined();
-      const actions = menuGroupItems("new", { paths: ["/p"] }).filter((i) => i.kind === "action");
-      for (const [id, label] of [
-        ["asmdef", "Unity Assembly Definition"],
-        ["asmref", "Unity Assembly Reference"],
-      ] as const) {
-        expect(actions.find((i) => i.kind === "action" && i.action === `templates.new.${id}`)).toMatchObject({
-          label,
-          icon: "file-json",
-        });
-      }
-      const ids = actions.map((i) => i.action);
-      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ["asmdef", "asmref"]) expect(getAction(`templates.new.${id}`)).toBeUndefined();
     } finally {
       dispose();
     }

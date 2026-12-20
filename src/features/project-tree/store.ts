@@ -709,11 +709,13 @@ export function initProjectTree(
   const previous = get();
   const previousMode = previous.mode;
   const engineMode: ViewMode | null = unreal ? "unreal" : unity ? "unity" : null;
-  // "solution" stays while the new roots are read: `dotnet` then keeps it or falls back to "project".
   const mode =
     engineMode && (previousMode === "project" || previousMode === "solution")
       ? engineMode
-      : !engineMode && (previousMode === "unity" || previousMode === "unreal")
+      : !engineMode &&
+          (previousMode === "unity" ||
+            previousMode === "unreal" ||
+            (previousMode === "solution" && !hasSolutionRoots()))
         ? "project"
         : previousMode;
   // Keep the remaining members' types visible while the workspace is rescanned.
@@ -727,7 +729,7 @@ export function initProjectTree(
   set({
     unity,
     unreal,
-    dotnet: null,
+    dotnet: false,
     mode,
     projectViewProjections: EMPTY_PROJECTIONS,
     root,

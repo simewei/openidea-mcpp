@@ -24,15 +24,16 @@ export function BuildTitleItem() {
       ((!!c["build.maven"] || !!c["build.gradle"]) && COMPILED_KINDS.has(String(c["run.selectedKind"] ?? ""))),
   );
   const running = useContextKeys((c) => !!c[BUILD_RUNNING]);
+  const mcpp = useContextKeys((c) => !!c["run.mcppBuild"]);
   if (!shown) return null;
 
   const title = targetName ? tx`Build '${targetName}'` : tx("Build Project");
-  const shortcut = !target ? shortcutLabel("build.buildProject") : undefined;
+  const shortcut = !target || mcpp ? shortcutLabel("build.buildProject") : undefined;
 
   const onClick = () => {
     if (cmake) {
       void executeAction("build.buildProject", { cmake });
-    } else if (target) {
+    } else if (target && !mcpp) {
       void executeAction("build.buildModule", { target });
     } else {
       void executeAction("build.buildProject");

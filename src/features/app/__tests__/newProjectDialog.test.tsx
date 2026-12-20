@@ -60,6 +60,25 @@ const choiceField = (id: string, label: string, values: [string, string][], def:
     remember: false,
     ...extra,
   }) as Field;
+const mcpp: GeneratorInfo = {
+  ...empty,
+  id: "mcpp",
+  name: "MCPP",
+  namePattern: String.raw`^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$`,
+  fields: [
+    {
+      ...choiceField("kind", "Project type:", [], "bin"),
+      kind: {
+        type: "choice",
+        segmented: true,
+        options: [
+          { value: "bin", label: "Application" },
+          { value: "lib", label: "Module library" },
+        ],
+      },
+    },
+  ],
+};
 // .NET with its fixed template list, which the installed templates replace.
 const dotnetNew: GeneratorInfo = {
   ...dotnet,
@@ -115,7 +134,7 @@ vi.mock("@/platform/ipc", async (original) => {
     isTauri: () => mocks.tauri,
     commands: {
       ...actual.commands,
-      scaffoldCatalog: () => Promise.resolve([empty, dotnet, dotnetNew, appleApp, appleFramework]),
+      scaffoldCatalog: () => Promise.resolve([mcpp, empty, dotnet, dotnetNew, appleApp, appleFramework]),
       scaffoldOptions: mocks.options,
       sdkDetect: mocks.detect,
       scaffoldRequirements: mocks.requirements,
@@ -160,6 +179,27 @@ describe("File › New Project… name and location", () => {
     localStorage.clear();
   });
 
+  it("defaults to an MCPP application and validates module library names", async () => {
+    render(<NewProjectDialog onClose={() => {}} />);
+    expect(await screen.findByRole("option", { name: "MCPP" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Application" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(nameInput(), { target: { value: "bad name" } });
+    expect(createButton()).toBeDisabled();
+    fireEvent.change(nameInput(), { target: { value: "score.123" } });
+    expect(createButton()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Module library" }));
+    expect(createButton()).toBeDisabled();
+    fireEvent.change(nameInput(), { target: { value: "score.lib-2" } });
+    fireEvent.click(createButton());
+    await waitFor(() =>
+      expect(mocks.create.mock.calls[0]?.[0]).toMatchObject({
+        generator: "mcpp",
+        name: "score.lib-2",
+        values: { kind: "lib" },
+      }),
+    );
+  });
+
   it("creates and opens an empty project on the connected WSL host without changing the local location", async () => {
     const target = { kind: "wsl" as const, distro: "Debian" };
     const root = "/home/test/work/current";
@@ -172,6 +212,7 @@ describe("File › New Project… name and location", () => {
     mocks.create.mockImplementation(() => ok("/tmp/work/untitled2"));
     try {
       render(<NewProjectDialog onClose={() => {}} />);
+      fireEvent.click(await screen.findByRole("option", { name: "Empty Project" }));
       expect(await screen.findByLabelText("Location:")).toHaveValue("/home/test/work");
       fireEvent.change(screen.getByLabelText("Location:"), { target: { value: "C:/Work" } });
       expect(createButton()).toBeDisabled();
@@ -204,7 +245,7 @@ describe("File › New Project… name and location", () => {
     fireEvent.change(nameInput(), { target: { value: "api" } });
     await waitFor(() => expect(createButton()).toBeEnabled());
     fireEvent.click(createButton());
-    await waitFor(() => expect(created).toHaveBeenCalledWith("/work/project/api", {}));
+    await waitFor(() => expect(created).toHaveBeenCalledWith("/work/project/api", { kind: "bin" }));
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({ location: "/work/project", name: "api", git: false }),
       expect.any(Number),

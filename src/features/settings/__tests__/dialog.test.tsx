@@ -86,50 +86,6 @@ async function openDialog(page?: string) {
 }
 
 describe("Settings dialog", () => {
-  it("rejects partial heap values and applies or clears a javac limit", async () => {
-    const dialog = await openDialog("build.compiler");
-    const heap = within(dialog).getByLabelText("Java build process heap size (MB)");
-    const apply = within(dialog).getByRole("button", { name: "Apply" });
-    expect(heap).toHaveValue("");
-    for (const invalid of ["0", "4g", "4.5", "-1", "4294967296"]) {
-      fireEvent.change(heap, { target: { value: "4" } });
-      fireEvent.change(heap, { target: { value: invalid } });
-      expect(heap).toHaveAttribute("aria-invalid", "true");
-      fireEvent.blur(heap);
-      expect(heap).toHaveValue("");
-      expect(apply).toBeDisabled();
-    }
-    fireEvent.change(heap, { target: { value: "4096" } });
-    fireEvent.blur(heap);
-    expect(settingsSet).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(apply));
-    expect(settingsSet).toHaveBeenCalledWith("global", "build.javacHeapMb", "4096");
-    fireEvent.change(heap, { target: { value: "" } });
-    fireEvent.blur(heap);
-    await act(async () => fireEvent.click(apply));
-    expect(settingsSet).toHaveBeenLastCalledWith("global", "build.javacHeapMb", "null");
-  });
-
-  it("keeps the project javac limit separate from the global limit", async () => {
-    const global = setAt(current, "build.javacHeapMb", 2048);
-    settingsGetGlobal.mockResolvedValue(global);
-    current = setAt(current, "build.javacHeapMb", 3072);
-    useProject.setState({
-      settings: current,
-      project: { root: "/synthetic", name: "synthetic", settings: current } as never,
-    });
-    const dialog = await openDialog("build.compiler");
-    const heap = () => within(dialog).getByLabelText("Java build process heap size (MB)");
-    fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-    expect(heap()).toHaveValue("3072");
-    fireEvent.change(heap(), { target: { value: "4096" } });
-    fireEvent.blur(heap());
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-    expect(heap()).toHaveValue("2048");
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet).toHaveBeenCalledExactlyOnceWith("project", "build.javacHeapMb", "4096");
-  });
-
   it("applies a whole-number code insight file size limit from Editor General", async () => {
     const dialog = await openDialog("editor.general");
     const limit = within(dialog).getByLabelText("Maximum file size for code insight");
@@ -231,57 +187,11 @@ describe("Settings dialog", () => {
     ]);
   });
 
-  it("finds Gradle JVM and applies project Gradle settings", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.gradle");
-    fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Gradle JVM" } });
-    expect(within(dialog).getByRole("tree", { name: "Settings pages" }).textContent).toContain("Gradle");
-    expect(within(dialog).getByLabelText("Gradle JVM")).toBeInTheDocument();
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.jvm", "/jdk21"));
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.distribution", "local"));
-    expect(within(dialog).getByPlaceholderText("Gradle installation directory")).toBeInTheDocument();
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.home", "/gradle"));
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.userHome", "/gradle-cache"));
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet.mock.calls).toEqual(
-      expect.arrayContaining([
-        ["project", "languages.java.gradle.jvm", '"/jdk21"'],
-        ["project", "languages.java.gradle.distribution", '"local"'],
-        ["project", "languages.java.gradle.home", '"/gradle"'],
-        ["project", "languages.java.gradle.userHome", '"/gradle-cache"'],
-      ]),
-    );
-  });
-
-  it("persists Maven toolchains and profiles in project settings", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.maven");
-    fireEvent.change(within(dialog).getByLabelText("Toolchains file"), {
-      target: { value: "config files/toolchains.xml" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Active profiles"), { target: { value: "a, b,!c" } });
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet.mock.calls).toEqual(
-      expect.arrayContaining([
-        ["project", "languages.java.maven.toolchains", '"config files/toolchains.xml"'],
-        ["project", "languages.java.maven.activeProfiles", '"a, b,!c"'],
-      ]),
-    );
-  });
-
-  it("finds the Maven active profiles setting", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.maven");
-    fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Active profiles" } });
-    expect(within(dialog).getByLabelText("Active profiles")).toBeInTheDocument();
-  });
-
-  it("finds the Maven toolchains setting", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.maven");
-    // "Toolchains" alone names the Build › Toolchains page.
-    fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Toolchains file" } });
-    expect(within(dialog).getByLabelText("Toolchains file")).toBeInTheDocument();
+  it("shows C++ build settings without JVM build tools or mobile previews", async () => {
+    const dialog = await openDialog("build.cmake");
+    const tree = within(dialog).getByRole("tree", { name: "Settings pages" });
+    expect(within(tree).getByText("CMake")).toBeInTheDocument();
+    expect(within(tree).queryByText(/^(Gradle|Maven|sbt|Android|Flutter|Unity|Database)$/)).toBeNull();
   });
 
   it("selects the page a search names over pages that mention it", async () => {
@@ -671,98 +581,14 @@ describe("Settings dialog", () => {
     expect(useKeymap.getState().overrides).toEqual({ "t.dup": ["Ctrl+Alt+Shift+Meta+F9"] });
   });
 
-  describe("toolchain settings with a project open", () => {
-    let global: Settings;
-    beforeEach(() => {
-      // Global layer: -Xmx1g; the project overrides it with -Xmx4g.
-      global = setAt(structuredClone(DEFAULT_SETTINGS) as Settings, "languages.java.jdtlsVmArgs", "-Xmx1g");
-      current = setAt(global, "languages.java.jdtlsVmArgs", "-Xmx4g");
-      settingsGetGlobal.mockImplementation(async () => global);
-      useProject.setState({
-        settings: current,
-        project: { root: "/p", name: "p", settings: current } as never,
-      });
+  it("opens global C++ toolchains in Settings for New Projects", async () => {
+    render(<SettingsDialog />);
+    await act(async () => {
+      await executeAction("file.newProjectsSettings");
     });
-
-    it("edit the project first; Global shows and writes the global layer", async () => {
-      const dialog = await openDialog("languages.java");
-      expect(within(dialog).getByRole("radio", { name: "This project" })).toHaveAttribute("aria-checked", "true");
-      expect(within(dialog).getByLabelText("JVM options")).toHaveValue("-Xmx4g");
-
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-      expect(within(dialog).getByLabelText("JVM options")).toHaveValue("-Xmx1g");
-      expect(within(dialog).getByText(/used by new projects/)).toBeInTheDocument();
-
-      fireEvent.change(within(dialog).getByLabelText("JVM options"), { target: { value: "-Xmx2g" } });
-      await act(async () => {
-        fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
-      });
-      expect(settingsSet.mock.calls).toEqual([["global", "languages.java.jdtlsVmArgs", '"-Xmx2g"']]);
-    });
-
-    it("stages shared JDT LS in the project and writes it on Apply", async () => {
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      const checkbox = within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" });
-      expect(checkbox).not.toBeChecked();
-      fireEvent.click(checkbox);
-      expect(checkbox).toBeChecked();
-      expect(settingsSet).not.toHaveBeenCalled();
-      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-      expect(settingsSet.mock.calls).toEqual([["project", "languages.java.jdtlsShared", "true"]]);
-    });
-
-    it("keeps the global shared JDT LS preference separate from the project's override", async () => {
-      global = setAt(global, "languages.java.jdtlsShared", true);
-      current = setAt(global, "languages.java.jdtlsShared", false);
-      useProject.setState({ settings: current });
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      expect(within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" })).not.toBeChecked();
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-      const checkbox = within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" });
-      expect(checkbox).toBeChecked();
-      fireEvent.click(checkbox);
-      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-      expect(settingsSet.mock.calls).toEqual([["global", "languages.java.jdtlsShared", "false"]]);
-    });
-
-    it("discards a shared JDT LS toggle on Cancel", async () => {
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      fireEvent.click(within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" }));
-      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-      expect(settingsSet).not.toHaveBeenCalled();
-      expect(current.languages?.java?.jdtlsShared).toBe(false);
-    });
-
-    it("disables shared JDT LS only in a native Workspace's project scope", async () => {
-      useProject.setState((s) => ({
-        project: { ...s.project!, workspace: { version: 1, name: "Workspace", projects: ["/p/member"] } },
-      }));
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      expect(within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" })).toBeDisabled();
-      expect(within(dialog).getByText(/Open a workspace member as a project/)).toBeInTheDocument();
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-      const checkbox = within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" });
-      expect(checkbox).toBeEnabled();
-      fireEvent.click(checkbox);
-      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-      expect(settingsSet.mock.calls).toEqual([["global", "languages.java.jdtlsShared", "true"]]);
-    });
-
-    it("Settings for New Projects edits the global layer on every page", async () => {
-      render(<SettingsDialog />);
-      await act(async () => {
-        await executeAction("file.newProjectsSettings");
-      });
-      const dialog = screen.getByRole("dialog", { name: "Settings for New Projects" });
-      expect(within(dialog).queryByRole("radiogroup", { name: "Settings scope" })).toBeNull();
-      expect(within(dialog).getByLabelText("JVM options")).toHaveValue("-Xmx1g");
-      expect(within(dialog).getByLabelText("Language server JDK")).toBeInTheDocument();
-      expect(within(dialog).getByText(/used by new projects/)).toBeInTheDocument();
-    });
+    const dialog = screen.getByRole("dialog", { name: "Settings for New Projects" });
+    expect(within(dialog).queryByRole("radiogroup", { name: "Settings scope" })).toBeNull();
+    expect(await within(dialog).findByRole("listbox", { name: "Toolchains" })).toBeInTheDocument();
   });
 
   it("keeps object settings stable when child keys are staged (HTTP Proxy)", async () => {
@@ -1142,7 +968,7 @@ describe("Open Settings in a separate window (#3797)", () => {
     ["file.settings", "editor.inlayHints", "editor.inlayHints", false],
     ["settings.keymap", undefined, "keymap", false],
     ["settings.appearance", undefined, "appearance", false],
-    ["file.newProjectsSettings", undefined, "languages.java", true],
+    ["file.newProjectsSettings", undefined, "build.toolchains", true],
   ];
 
   it.each(actions)("off: %s %s opens the in-page dialog, with no new window", async (id, arg, page, newProjects) => {

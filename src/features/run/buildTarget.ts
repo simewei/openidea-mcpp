@@ -1,4 +1,5 @@
 import type { GradleModel, RunConfig } from "@/platform/ipc";
+import { mcppRootFor } from "./mcpp";
 import { cmakeBuildId } from "./cmake";
 import { joinPath } from "./links";
 
@@ -120,8 +121,13 @@ export function selectedBuildTarget(
   configs: readonly RunConfig[],
   projectRoot: string | null,
   gradleModels: readonly GradleModel[] = [],
+  editorPath?: string,
 ): SelectedBuildTarget {
+  if (selected?.kind === "mcpp" && selected.params?.mcppRoot)
+    return { cmake: null, target: selected.params.mcppRoot, name: selected.name };
   if (!selected) {
+    const owner = projectRoot && mcppRootFor(editorPath || projectRoot, configs, projectRoot);
+    if (owner) return { cmake: null, target: owner, name: null };
     const fallbackCmake = configs.find((c) => c.kind === "cmake" && c.args[0] === "--build");
     return { cmake: cmakeBuildId(fallbackCmake, configs), target: null, name: null };
   }

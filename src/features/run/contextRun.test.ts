@@ -79,6 +79,43 @@ describe("run context menu group", () => {
     useRun.setState({ configs: [], loaded: false });
   });
 
+  it("runs the nearest MCPP member from the gutter, editor menu and shortcut", async () => {
+    const root = ROOT + "/tools";
+    const path = root + "/src/main.cpp";
+    const content = "import score;\nint main() { return score(); }";
+    const run = (cwd: string): RunConfig => ({
+      ...npmTest,
+      id: "mcpp:run:" + cwd,
+      name: "Run " + cwd,
+      kind: "mcpp",
+      command: "mcpp",
+      args: ["run"],
+      cwd,
+      params: { mcppRoot: cwd, mcppAction: "run" },
+      isTest: false,
+      debugAdapter: "lldb-dap",
+    });
+    const cmake = { ...npmTest, kind: "cmake-application", params: { cmakeSources: path } };
+    const member = run(root);
+    useRun.setState({ configs: [run(ROOT), cmake, { ...cmake, id: "other" }, member] });
+    const start = vi.spyOn(store, "startRun").mockResolvedValue(null);
+    try {
+      const gutter = targetMenuItems({ kind: "main", name: "main", path: [], line: 1 }, path, content);
+      expect(gutter[0]).toMatchObject({ label: "Run 'Run /work/app/tools'" });
+      expect(gutter[1]).toMatchObject({ label: "Debug 'Run /work/app/tools'" });
+      expect(gutter[0]).not.toHaveProperty("submenu");
+      expect(labels(contextMenuItems("editor", { paths: [path], text: content, line: 1 }))).toContain(
+        "run.runContext|Run 'Run /work/app/tools'|run",
+      );
+      await runContextAction(false, { path, content, line: 1 });
+      expect(start).toHaveBeenCalledWith(member);
+      expect(useRun.getState().selectedId).toBe(member.id);
+    } finally {
+      start.mockRestore();
+      store.selectConfig(null);
+    }
+  });
+
   it("editor: Run / Debug '<file>' and More Run/Debug › Modify Run Configuration… for a runnable scratch", () => {
     const items = contextMenuItems("editor", { paths: [`${SCRATCHES}/hi.ts`], text: "console.log(123)", line: 0 });
     expect(labels(items)).toEqual([

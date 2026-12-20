@@ -128,6 +128,15 @@ it("validates target build prerequisites while allowing a generic project build"
   ).toBeUndefined();
 });
 
+it("does not auto-configure a CMake profile in an MCPP root", () => {
+  const start = vi.fn(async () => null);
+  const mcpp = { ...config("mcpp:run", "mcpp"), params: { mcppRoot: "/ws/score" } };
+  const same = { ...configure, cwd: "/ws/score", params: { [NEEDS_CONFIGURE]: "true" } };
+  const other = { ...same, id: "cmake:other:configure", cwd: "/ws/other" };
+  reloadCMakeProjects("/ws", [same, other, mcpp], start);
+  expect(start.mock.calls).toEqual([[other]]);
+});
+
 it("configures once the build directories CMake never described, as CLion reloads the project", () => {
   const start = vi.fn(async () => null);
   const stale = {

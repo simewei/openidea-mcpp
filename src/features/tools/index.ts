@@ -23,10 +23,9 @@ import {
   installTool,
   publishToolInstalls,
   publishToolUpdates,
-  refreshTools,
+  resolveTool,
   syncToolsAcrossWindows,
   SETTINGS_PAGE_ID,
-  toolByName,
   useTools,
 } from "./store";
 
@@ -57,7 +56,7 @@ export function activate(): () => void {
         title: "Language Servers…",
         category: "Tools",
         icon: "package",
-        keywords: ["lsp", "install", "debugger", "adapter"],
+        keywords: ["lsp", "install", "debugger", "adapter", "mcpp", "mcpp-ide", "mcppls", "clangd"],
         run: ({ arg }) =>
           void executeAction(
             "file.settings",
@@ -72,8 +71,7 @@ export function activate(): () => void {
         // Tools the IDE can't install (no recipe, missing npm/curl) open the page with the manual hint.
         run: async ({ arg }) => {
           if (typeof arg === "string") {
-            if (!useTools.getState().loaded) await refreshTools();
-            const tool = toolByName(arg);
+            const tool = await resolveTool(arg);
             // Unknown because the list failed to load: try anyway, so the failure is reported.
             if (tool ? tool.canInstall : useTools.getState().error !== null) {
               await installTool(arg);

@@ -61,6 +61,7 @@ pub enum Phase {
 
 pub(crate) struct State {
     nested_java_builds: Vec<PathBuf>,
+    module_status: Option<String>,
     generation: u64,
     conn: Conn,
     restarting: bool,
@@ -295,6 +296,7 @@ impl Server {
             languages: Mutex::new(vec![language]),
             state: Mutex::new(State {
                 nested_java_builds: Vec::new(),
+                module_status: None,
                 generation: 0,
                 conn: Conn::Idle,
                 restarting: false,
@@ -482,6 +484,7 @@ impl Server {
             return None;
         }
         st.generation += 1;
+        st.module_status = None;
         st.conn = Conn::Starting;
         st.restarting = false;
         *self.start_cancel.lock() = CancellationToken::new();
@@ -783,6 +786,11 @@ impl Server {
     }
 
     fn queue_status(&self, st: &mut State, status: ServerStatus, message: Option<String>) {
+        let message = if matches!(status, ServerStatus::Busy | ServerStatus::Ready) {
+            message.or_else(|| st.module_status.clone())
+        } else {
+            message
+        };
         let mut cur = self.status.lock();
         if cur.0 == status && cur.1 == message {
             return;
@@ -983,6 +991,19 @@ impl Server {
         *self.loading.lock() == Some(true)
             || (self.config.tsserver_project
                 && self.progress.lock().values().any(|p| !p.stalled && is_tsserver_loading(&p.title)))
+    }
+
+    pub(crate) fn module_status(&self, generation: u64, sink: &SharedSink, message: String, loading: bool) {
+        let changed = self.with_live_generation(generation, |st| {
+            st.module_status = Some(message);
+            let changed = self.loading.lock().replace(loading) != Some(loading);
+            self.queue_ready_or_busy(st, self.is_busy());
+            changed
+        });
+        self.publish(sink);
+        if changed == Some(true) {
+            self.phase_ended();
+        }
     }
 
     /// Records `experimental/serverStatus`: `quiescent` false while the project loads (also

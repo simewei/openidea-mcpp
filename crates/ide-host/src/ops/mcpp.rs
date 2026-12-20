@@ -1,0 +1,583 @@
+//! MCPP project operations. The editor owns trust and process lifetime; mcpp-ide
+//! owns the catalogue and writes manifests (mcpp-community/mcpp-ide, protocol 2).
+use crate::{Host, Project};
+use ide_build::compile::{BuildEvent, BuildKind, BuildMessage, BuildResult, BuildSystem};
+use ide_command::command;
+use ide_core::{CancellationToken, IdeError, IdeResult, Pos, Range, RequestId, Severity, project_dir, project_roots};
+use ide_jsonrpc::Peer;
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast;
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct McppLibrary {
+    identity: String,
+    description: String,
+    versions: Vec<String>,
+}
+
+async fn checked_root(host: &Host, window: &str, root: PathBuf) -> IdeResult<PathBuf> {
+    host.require_trust(window)?;
+    let path = super::fs::fs_canonicalize(host, window, root).await?.to_path_buf();
+    if !path.join("mcpp.toml").is_file() {
+        return Err(IdeError::invalid("Missing mcpp.toml"));
+    }
+    Ok(path)
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_select_build_system(host: &Host, window: &str, root: PathBuf, system: String) -> IdeResult<()> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    if !matches!(system.as_str(), "mcpp" | "cmake") || !root.join("CMakeLists.txt").is_file() {
+        return Err(IdeError::invalid("Select MCPP or CMake in a mixed project"));
+    }
+    let current = project.clone();
+    host.blocking(move || {
+        project.require_trust()?;
+        let folder = root.join(project_dir::DIR);
+        std::fs::create_dir_all(&folder)?;
+        if !dunce::canonicalize(&folder)?.starts_with(&root) {
+            return Err(IdeError::invalid("Project settings folder is outside the project"));
+        }
+        ide_vfs::write_atomic(&project_dir::path(&root, "build-system.local"), system.as_bytes())?;
+        project.run_configs_flight.invalidate();
+        if let Some(session) = project.mcpp.sessions.lock().remove(&root) {
+            session.peer.kill();
+        }
+        Ok(())
+    })
+    .await?;
+    current.documents.redetect_languages();
+    current.lsp.reconfigure().await;
+    Ok(())
+}
+
+#[derive(Default)]
+pub(crate) struct Backend {
+    sessions: parking_lot::Mutex<std::collections::HashMap<PathBuf, Session>>,
+    starting: tokio::sync::Mutex<()>,
+}
+
+#[derive(Clone)]
+struct Session {
+    peer: Peer,
+    streaming_launch: bool,
+    tools: [Option<PathBuf>; 2],
+    events: broadcast::Sender<Value>,
+}
+
+struct Notifications(broadcast::Sender<Value>);
+
+impl ide_jsonrpc::Handler for Notifications {
+    fn on_notification(&self, method: &str, mut params: Value) {
+        if let Some(event) = method.strip_prefix("mcpp-ide/job/")
+            && params.is_object()
+        {
+            params["event"] = json!(event);
+            let _ = self.0.send(params);
+        }
+    }
+
+    fn on_request(&self, method: &str, _: Value) -> Result<Value, (i64, String)> {
+        Err((ide_jsonrpc::codes::METHOD_NOT_FOUND, method.to_string()))
+    }
+}
+
+impl Backend {
+    pub(crate) fn stop(&self) {
+        for (_, session) in self.sessions.lock().drain() {
+            session.peer.kill();
+        }
+    }
+
+    async fn get(&self, project: &Project, root: &Path, token: &CancellationToken) -> IdeResult<Session> {
+        let _starting = self.starting.lock().await;
+        project.require_trust()?;
+        if !project_roots::uses_mcpp(root) {
+            return Err(IdeError::invalid("This project does not use MCPP"));
+        }
+        let settings = project.settings.effective();
+        let tools = ["mcpp-ide", "mcpp"].map(|name| ide_sdk::apply::tool_command(&project.root, &settings, name));
+        if let Some(session) = self.sessions.lock().get(root)
+            && session.tools == tools
+            && !session.peer.is_closed()
+        {
+            return Ok(session.clone());
+        }
+        let (events, _) = broadcast::channel(1024);
+        let program = tools[0].as_deref().unwrap_or_else(|| Path::new("mcpp-ide"));
+        let peer = Peer::spawn(
+            &program.to_string_lossy(),
+            &["serve".into()],
+            root,
+            &[],
+            Arc::new(Notifications(events.clone())),
+            Box::new(|line| tracing::debug!("mcpp-ide: {line}")),
+        )
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                IdeError::missing_tool("mcpp-ide")
+            } else {
+                IdeError::unavailable(format!("Cannot start mcpp-ide: {e}"))
+            }
+        })?;
+
+        let uri = url::Url::from_directory_path(root).map_err(|_| IdeError::invalid("Invalid MCPP directory"))?;
+        let mut options = json!({"editor":"cli","trusted":true,"mcpplsServes":false});
+        if let Some(path) = &tools[1] {
+            options["settings"] = json!({"mcpp.path":path});
+        }
+        let init = json!({
+            "processId": std::process::id(), "clientInfo":{"name":"OpenIDEA MCPP Edition"},
+            "capabilities":{}, "rootUri":uri.as_str(),
+            "workspaceFolders":[{"name":root.file_name().unwrap_or_default().to_string_lossy(), "uri":uri.as_str()}],
+            "initializationOptions":options
+        });
+        let result: Value =
+            tokio::time::timeout(Duration::from_secs(20), peer.request("initialize", init, Some(token.clone())))
+                .await
+                .map_err(|_| IdeError::unavailable("mcpp-ide initialization timed out"))??;
+        let streaming_launch = result["series"] == "1.6";
+        if result["protocol"] != 2 || (!streaming_launch && result["serverInfo"]["version"] != "0.2.0") {
+            return Err(IdeError::unavailable("Install mcpp-ide 1.6.x (protocol 2)"));
+        }
+        let session = Session { peer, events, streaming_launch, tools };
+        session.peer.notify("initialized", json!({}))?;
+        let mut sessions = self.sessions.lock();
+        project.require_trust()?;
+        if token.is_cancelled() || project.closed.is_cancelled() {
+            return Err(IdeError::cancelled());
+        }
+        sessions.insert(root.to_owned(), session.clone());
+        Ok(session)
+    }
+}
+
+impl Session {
+    async fn request(&self, method: &str, params: Value, token: &CancellationToken) -> IdeResult<Value> {
+        Ok(self.peer.request(method, params, Some(token.clone())).await?)
+    }
+
+    async fn job(
+        &self,
+        method: &str,
+        params: Value,
+        token: &CancellationToken,
+        mut update: impl FnMut(&Value),
+    ) -> IdeResult<Value> {
+        // A fast job may finish before the reply carrying its jobId arrives.
+        let mut events = self.events.subscribe();
+        let started = self.request(method, params, token).await?;
+        let id = started["jobId"].as_str().ok_or_else(|| IdeError::invalid("Missing MCPP job ID"))?;
+        loop {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), self.peer.request::<_, Value>(
+                        "mcpp-ide/job/cancel", json!({"jobId":id}), None)).await;
+                    return Err(IdeError::cancelled());
+                }
+                _ = self.peer.closed() => return Err(IdeError::unavailable("mcpp-ide exited")),
+                message = events.recv() => {
+                    let Ok(event) = message else {
+                        let _ = tokio::time::timeout(Duration::from_secs(2), self.peer.request::<_, Value>(
+                            "mcpp-ide/job/cancel", json!({"jobId":id}), None)).await;
+                        return Err(IdeError::unavailable("Lost MCPP job events. Check the project before retrying."));
+                    };
+                    if event["jobId"] != id { continue; }
+                    if event["event"] == "finished" {
+                        if matches!(event["status"].as_str(), Some("cancelled" | "superseded")) {
+                            return Err(IdeError::cancelled());
+                        }
+                        return Ok(event);
+                    }
+                    update(&event);
+                }
+            }
+        }
+    }
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_library_search(
+    host: &Host,
+    window: &str,
+    root: PathBuf,
+    keyword: String,
+    request: RequestId,
+) -> IdeResult<Vec<McppLibrary>> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    let token = host.begin_project_request(window, request);
+    let result = async {
+        let session = project.mcpp.get(&project, &root, &token).await?;
+        let response = session
+            .request("mcpp-ide/library/search", json!({"root":root,"keyword":keyword,"limit":100}), &token)
+            .await?;
+        Ok(response["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                if item["kind"] != "package" {
+                    return None;
+                }
+                Some(McppLibrary {
+                    identity: item["identity"].as_str()?.to_owned(),
+                    description: item["description"].as_str().unwrap_or_default().to_owned(),
+                    versions: serde_json::from_value(item["versions"].clone()).ok()?,
+                })
+            })
+            .collect())
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_library_add(
+    host: &Host,
+    window: &str,
+    root: PathBuf,
+    dependency: String,
+    version: String,
+    request: RequestId,
+) -> IdeResult<()> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    if [&dependency, &version].iter().any(|v| {
+        v.is_empty() || v.starts_with('-') || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+    }) {
+        return Err(IdeError::invalid("Invalid MCPP package or version"));
+    }
+    let token = host.begin_project_request(window, request);
+    let result = async {
+        let session = project.mcpp.get(&project, &root, &token).await?;
+        let manifest = root.join("mcpp.toml");
+        if let Some(id) = project.documents.by_path(&manifest)
+            && project.documents.is_dirty(id)?
+        {
+            return Err(IdeError::invalid("Save mcpp.toml before adding a dependency"));
+        }
+        let mut output = String::new();
+        let result = session
+            .job(
+                "mcpp-ide/library/add",
+                json!({"root":root,"dependency":dependency,"version":version}),
+                &token,
+                |event| {
+                    if let Some(text) = event["text"].as_str() {
+                        output.push_str(text);
+                    }
+                },
+            )
+            .await?;
+        if result["status"] != "ok" {
+            return Err(IdeError::invalid(if output.trim().is_empty() {
+                format!("mcpp add: {}", result["status"])
+            } else {
+                output
+            }));
+        }
+        project.run_configs_flight.invalidate();
+        Ok(())
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_module_graph(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    doc: ide_core::DocId,
+) -> IdeResult<String> {
+    let project = host.project(window)?;
+    project.require_trust()?;
+    let token = host.begin_project_request(window, request);
+    let result = project.lsp.mcpp_module_graph(doc, &token).await;
+    host.end_request(request);
+    result
+}
+
+ide_command::domain!(
+    mcpp:
+    mcpp_module_graph,
+    mcpp_select_build_system,
+    mcpp_library_search,
+    mcpp_library_add,
+);
+
+/// MCPP diagnostic positions are one-based UTF-8 byte offsets (MCPP machine output §2).
+fn position(raw: &Value, text: &str) -> Option<Pos> {
+    let line = u32::try_from(raw["line"].as_u64()?.checked_sub(1)?).ok()?;
+    let bytes = usize::try_from(raw["column"].as_u64()?.checked_sub(1)?).ok()?;
+    let col = text.lines().nth(line as usize)?.get(..bytes)?.encode_utf16().count();
+    Some(Pos::new(line, col as u32))
+}
+
+fn diagnostic(root: &Path, raw: &Value) -> Option<BuildMessage> {
+    let path = raw["path"].as_str().filter(|s| !s.is_empty()).map(|s| root.join(s));
+    let range = path.as_deref().and_then(|p| {
+        let r = raw.get("range")?;
+        let text = std::fs::read_to_string(p).ok()?;
+        let start = position(&r["start"], &text)?;
+        Some(Range::new(start, position(&r["end"], &text).unwrap_or(start)))
+    });
+    Some(BuildMessage {
+        text: raw["message"].as_str()?.to_owned(),
+        severity: match raw["severity"].as_str() {
+            Some("warning") => Severity::Warning,
+            Some("note" | "info") => Severity::Info,
+            _ => Severity::Error,
+        },
+        code: raw["code"].as_str().map(str::to_owned),
+        path: path.map(Into::into),
+        range,
+    })
+}
+
+pub(super) async fn build(
+    project: &Project,
+    root: &Path,
+    kind: BuildKind,
+    token: &CancellationToken,
+    send: impl Fn(BuildEvent),
+) -> IdeResult<Option<BuildResult>> {
+    if kind != BuildKind::Build {
+        return Ok(None);
+    }
+    let session = match project.mcpp.get(project, root, token).await {
+        Ok(s) => s,
+        Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => {
+            send(BuildEvent::Output { text: format!("{} · mcpp build\n", e.message), stderr: true });
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    let system = BuildSystem::Mcpp;
+    let title = format!("MCPP · {}", root.display());
+    let start = std::time::Instant::now();
+    send(BuildEvent::Started { system, title: title.clone() });
+    let mut messages = Vec::new();
+    let mut report = |raw: &Value| {
+        if let Some(message) = diagnostic(root, raw)
+            && !messages.contains(&message)
+        {
+            send(BuildEvent::Message { message: message.clone() });
+            messages.push(message);
+        }
+    };
+    let result = session
+        .job("mcpp-ide/job/start", json!({"kind":"build","root":root,"color":false}), token, |event| {
+            match event["event"].as_str() {
+                Some("output") => {
+                    if let Some(s) = event["text"].as_str() {
+                        send(BuildEvent::Output { text: s.to_owned(), stderr: false });
+                    }
+                }
+                Some("started") => {
+                    send(BuildEvent::Step { command: "mcpp build".to_owned(), cwd: root.to_path_buf().into() })
+                }
+                Some("progress") => {
+                    let finished = event["finished"].as_f64().unwrap_or_default();
+                    let fraction = event["total"].as_f64().filter(|v| *v > 0.0).map(|total| (finished / total) as f32);
+                    send(BuildEvent::Progress { message: "MCPP".into(), fraction });
+                }
+                Some("diagnostic") => report(event),
+                _ => {}
+            }
+        })
+        .await?;
+    for d in result["diagnostics"].as_array().into_iter().flatten() {
+        report(d);
+    }
+    Ok(Some(BuildResult {
+        system,
+        title,
+        success: result["status"] == "ok",
+        errors: messages.iter().filter(|m| m.severity == Severity::Error).count() as u32,
+        warnings: messages.iter().filter(|m| m.severity == Severity::Warning).count() as u32,
+        messages,
+        duration_ms: start.elapsed().as_secs_f64() * 1000.0,
+    }))
+}
+
+#[derive(serde::Deserialize)]
+struct Launch {
+    argv: Vec<String>,
+    cwd: PathBuf,
+    env: std::collections::BTreeMap<String, String>,
+    via: Option<String>,
+}
+
+/// Resolve through the CLI when the editor backend is missing or a launch has custom CLI options.
+async fn cli_launch(
+    project: &Project,
+    root: &Path,
+    args: &[String],
+    program_args: &[String],
+    token: &CancellationToken,
+) -> IdeResult<Launch> {
+    use ide_core::cli_process::{CliTool, Decoding};
+    let path = ide_core::tool_path::search_path_in(root);
+    let mcpp = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")
+        .or_else(|| ide_core::tool_path::find_command("mcpp", &path, root))
+        .ok_or_else(|| IdeError::missing_tool("mcpp"))?;
+    let mut cmd = std::process::Command::new(mcpp);
+    cmd.current_dir(root).arg("run").arg("--print-launch").args(&args[1..]);
+    if !program_args.is_empty() {
+        cmd.arg("--").args(program_args);
+    }
+    let cancel = token.clone();
+    let out = super::blocking(move || {
+        CliTool::new("mcpp", Decoding::Utf8Lossy).run(cmd, Duration::from_secs(600), Some(&cancel))
+    })
+    .await?;
+    if !out.success {
+        return Err(IdeError::invalid(out.stderr));
+    }
+    let mut envelope: Value = serde_json::from_str(&out.stdout).map_err(|e| IdeError::invalid(e.to_string()))?;
+    if envelope["kind"] != "mcpp.launch" || envelope["kindVersion"] != 1 {
+        return Err(IdeError::invalid("Unsupported mcpp.launch response"));
+    }
+    parse_launch(envelope["data"].take())
+}
+
+fn parse_launch(data: Value) -> IdeResult<Launch> {
+    let launch: Launch =
+        serde_json::from_value(data).map_err(|e| IdeError::invalid(format!("Invalid MCPP launch: {e}")))?;
+    if launch.argv.first().is_none_or(String::is_empty) || !launch.cwd.is_absolute() {
+        return Err(IdeError::invalid("Incomplete MCPP launch"));
+    }
+    Ok(launch)
+}
+
+pub(super) async fn prepare_debug(
+    host: &Host,
+    window: &str,
+    config: &mut ide_dap::LaunchConfig,
+    token: &CancellationToken,
+) -> IdeResult<()> {
+    if config.request != "launch" || config.adapter != "lldb-dap" {
+        return Ok(());
+    }
+    let Some(mut extra) = config.extra_json.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()) else {
+        return Ok(());
+    };
+    let Some(mcpp) = extra.as_object_mut().and_then(|o| o.remove("mcpp")) else { return Ok(()) };
+    let args: Vec<String> =
+        serde_json::from_value(mcpp["args"].clone()).map_err(|e| IdeError::invalid(e.to_string()))?;
+    if args.first().map(String::as_str) != Some("run") || args.iter().any(|a| a == "--") {
+        return Err(IdeError::invalid("Expected mcpp run"));
+    }
+    let cwd = config.cwd.as_ref().ok_or_else(|| IdeError::invalid("MCPP requires a project folder"))?;
+    let root = checked_root(host, window, cwd.to_path_buf()).await?;
+    if !project_roots::uses_mcpp(&root) {
+        return Err(IdeError::invalid("Select MCPP for this project first"));
+    }
+    let project = host.project(window)?;
+    let simple = args.len() == 1 || (args.len() == 2 && !args[1].starts_with('-'));
+    let session = if simple {
+        match project.mcpp.get(&project, &root, token).await {
+            Ok(s) => Some(s),
+            Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        }
+    } else {
+        None
+    };
+    let mut launch = if let Some(session) = session {
+        let mut params = json!({"root":root,"engine":"lldb-dap","args":config.args,"runner":""});
+        if let Some(bin) = args.get(1) {
+            params["bin"] = json!(bin);
+        }
+        let mut result = session.request("mcpp-ide/debug/configuration", params, token).await?;
+        parse_launch(result["launch"].take())?
+    } else {
+        cli_launch(&project, &root, &args, &config.args, token).await?
+    };
+    if launch.via.is_some() || !Path::new(&launch.argv[0]).is_absolute() {
+        return Err(IdeError::invalid("MCPP debugging requires a native executable"));
+    }
+    project.require_trust()?;
+    config.program = Some(launch.argv.remove(0));
+    config.args = launch.argv;
+    config.cwd = Some(launch.cwd.into());
+    launch.env.extend(std::mem::take(&mut config.env));
+    config.env = launch.env;
+    extra["env"] = json!(config.env.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>());
+    config.extra_json = Some(extra.to_string());
+    Ok(())
+}
+
+/// Keep interactive stdin and process termination in the host. Protocol 2 predates
+/// the streaming launch job, so only a backend with that job resolves the program.
+pub(super) async fn prepare_run(
+    project: &Project,
+    config: &mut ide_run::RunConfig,
+    token: &CancellationToken,
+    output: &super::Emit<ide_run::OutputChunk>,
+) -> IdeResult<()> {
+    let root = project.root.join(config.cwd.as_deref().unwrap_or(Path::new("")));
+    if config.kind == "cmake"
+        && matches!(project_roots::mcpp_choice(&ide_run::scope::owner(&project.root, config)), Some("mcpp" | "ask"))
+    {
+        return Err(IdeError::invalid("Select CMake for this project first"));
+    }
+    if config.kind != "mcpp" {
+        return Ok(());
+    }
+    if !project_roots::uses_mcpp(&root) {
+        return Err(IdeError::invalid("Select MCPP for this project first"));
+    }
+    if config.command != "mcpp" {
+        return Ok(());
+    }
+    if let Some(path) = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp") {
+        config.command = path.to_string_lossy().into_owned();
+    }
+    if config.args.first().map(String::as_str) != Some("run") {
+        return Ok(());
+    }
+    let end = config.args.iter().position(|s| s == "--").unwrap_or(config.args.len());
+    if end > 2 || (end == 2 && config.args[1].starts_with('-')) {
+        return Ok(());
+    }
+    let session = match project.mcpp.get(project, &root, token).await {
+        Ok(s) if s.streaming_launch => s,
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut params =
+        json!({"kind":"launch","root":root,"args":config.args.get(end+1..).unwrap_or_default(),"color":false});
+    if end == 2 {
+        params["bin"] = json!(config.args[1]);
+    }
+    let mut result = session
+        .job("mcpp-ide/job/start", params, token, |e| {
+            if let Some(text) = e["text"].as_str() {
+                output(ide_run::OutputChunk::System { text: text.to_owned() });
+            }
+        })
+        .await?;
+    if result["status"] != "ok" {
+        return Err(IdeError::invalid(result["diagnostics"][0]["message"].as_str().unwrap_or("MCPP build failed")));
+    }
+    let mut launch = parse_launch(result["launch"].take())?;
+    config.command = launch.argv.remove(0);
+    config.args = launch.argv;
+    config.cwd = Some(launch.cwd.into());
+    launch.env.extend(std::mem::take(&mut config.env));
+    config.env = launch.env;
+    Ok(())
+}

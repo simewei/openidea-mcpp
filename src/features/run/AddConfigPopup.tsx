@@ -14,7 +14,8 @@ import {
 } from "@/ui";
 import { useRowHeight } from "@/ui/density";
 import { useTx } from "@/platform/i18n";
-import { useRunConfigTypes, runConfigTypes, type RunConfigTypeContribution } from "@/workbench/contributions";
+import { useRunConfigTypes, type RunConfigTypeContribution } from "@/workbench/contributions";
+import { newConfigurationTypes } from "./configs";
 import styles from "./Run.module.css";
 
 export type TypeRow =
@@ -92,7 +93,7 @@ export function AddConfigPopup({
   const rowHeight = useRowHeight(ROW);
   const [query, setQuery] = useState("");
   const tx = useTx();
-  const rows = useMemo(() => typeRows(runConfigTypes(types), query, tx), [types, query, tx]);
+  const rows = useMemo(() => typeRows(newConfigurationTypes(types), query, tx), [types, query, tx]);
   const isSection = (r: TypeRow) => r.kind === "group";
   const [active, setActive] = useState(-1);
   const clamped = Math.min(active, rows.length - 1);

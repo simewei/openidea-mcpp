@@ -116,8 +116,9 @@ fn direnv_runs_in_trusted_projects_and_reaches_their_children() {
     };
     // Every reload asks an open page again, whether or not the SDK changed.
     let told = reload_with("sdk-a");
-    assert_eq!(reload_with("sdk-a"), told + 1, "the same SDK");
-    assert_eq!(reload_with("sdk-b"), told + 2);
+    let notices = usize::from(cfg!(feature = "full"));
+    assert_eq!(reload_with("sdk-a"), told + notices, "the same SDK");
+    assert_eq!(reload_with("sdk-b"), told + 2 * notices);
 
     // Blocked after an edit: said so, never allowed by the IDE, and the environment goes.
     std::fs::write(project.join("blocked"), "").unwrap();

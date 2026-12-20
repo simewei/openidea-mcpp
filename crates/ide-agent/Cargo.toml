@@ -22,7 +22,7 @@ ide-tools = { path = "../ide-tools" }
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["sqlite"] }
 tokio.workspace = true
 toml.workspace = true
 toml_edit.workspace = true

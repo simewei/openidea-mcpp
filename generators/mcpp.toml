@@ -1,0 +1,25 @@
+id = "mcpp"
+name = "MCPP"
+group = "C/C++"
+order = -1
+icon = "project-cpp"
+description = "A C++ application or module library created with mcpp new."
+name-pattern = '^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$'
+
+[[requires]]
+program = "mcpp"
+hint = "Install MCPP and add mcpp to PATH."
+
+[[fields]]
+id = "kind"
+label = "Project type:"
+type = "choice"
+segmented = true
+options = [{ value = "bin", label = "Application" }, { value = "lib", label = "Module library" }]
+default = "bin"
+
+[[steps]]
+label = "Running mcpp new"
+program = "mcpp"
+cwd = "parent"
+args = ["new", "{{name}}", "--template", "{{kind}}", "--vcs", "none"]

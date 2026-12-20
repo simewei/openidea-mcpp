@@ -2,8 +2,10 @@
 //! form fields, and creating a project passes the chosen options on. Skipped without `dotnet`,
 //! unless `CI` is set, which installs it.
 
+use super::{CreateRequest, Values, create_with, source_def};
+use crate::model::{FieldKind, Provider};
+use crate::providers;
 use ide_core::CancellationToken;
-use ide_scaffold::{CreateRequest, FieldKind, Values, create, options};
 use std::process::Command;
 
 fn has_dotnet() -> bool {
@@ -21,7 +23,7 @@ fn installed_templates_and_their_options_are_listed() {
     if !has_dotnet() {
         return;
     }
-    let fields = options("dotnet", &Values::new(), &CancellationToken::new()).unwrap();
+    let fields = providers::fields(Provider::DotnetNew, &Values::new(), &CancellationToken::new()).unwrap();
     let template = fields.iter().find(|f| f.id == "template").unwrap();
     let FieldKind::Choice { options: templates, .. } = &template.kind else { panic!() };
     let shorts: Vec<&str> = templates.iter().map(|t| t.value.as_str()).collect();
@@ -53,7 +55,8 @@ fn scaffold(template: &str, extra: &[(&str, &str)]) -> std::path::PathBuf {
         git: false,
         values: values(&pairs),
     };
-    let dir = create(&req, None, &CancellationToken::new(), &|_| {}).unwrap_or_else(|e| panic!("{}", e.message));
+    let dir = create_with(&source_def("dotnet"), &req, None, &CancellationToken::new(), &|_| {})
+        .unwrap_or_else(|e| panic!("{}", e.message));
     // Keep the project past the temp dir's removal by moving it to a sibling folder.
     let kept = std::env::temp_dir().join(format!("openidea-dotnet-new-test-{}-{template}", std::process::id()));
     let _ = std::fs::remove_dir_all(&kept);
@@ -90,7 +93,7 @@ fn chosen_options_reach_dotnet_new() {
     let _ = std::fs::remove_dir_all(fsharp);
 
     // Explicit defaults of a template with many options are accepted too.
-    let fields = options("dotnet", &Values::new(), &CancellationToken::new()).unwrap();
+    let fields = providers::fields(Provider::DotnetNew, &Values::new(), &CancellationToken::new()).unwrap();
     let mut all: Vec<(String, String)> = fields
         .iter()
         .filter(|f| f.id.starts_with("opt:webapi:") && !f.id.ends_with(":language"))
@@ -128,7 +131,7 @@ fn a_parent_global_json_that_pins_an_older_sdk_still_creates_the_project() {
     let parent = tempfile::tempdir().unwrap();
     let pin = format!("{{\"sdk\":{{\"version\":\"{oldest}\",\"rollForward\":\"latestFeature\"}}}}");
     std::fs::write(parent.path().join("global.json"), pin).unwrap();
-    let fields = options("dotnet", &Values::new(), &CancellationToken::new()).unwrap();
+    let fields = providers::fields(Provider::DotnetNew, &Values::new(), &CancellationToken::new()).unwrap();
     // The form's values: every shown option of the template at its default.
     let mut given = vec![("template", "webapi".to_owned()), ("solution", "false".to_owned())];
     given.push(("opt:webapi:no-restore", "true".to_owned()));
@@ -142,6 +145,7 @@ fn a_parent_global_json_that_pins_an_older_sdk_still_creates_the_project() {
         git: false,
         values: given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
     };
-    let dir = create(&req, None, &CancellationToken::new(), &|_| {}).unwrap_or_else(|e| panic!("{}", e.message));
+    let dir = create_with(&source_def("dotnet"), &req, None, &CancellationToken::new(), &|_| {})
+        .unwrap_or_else(|e| panic!("{}", e.message));
     assert!(dir.join("App.csproj").is_file());
 }

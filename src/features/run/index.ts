@@ -4,7 +4,7 @@
  */
 import { registerEditorContribution } from "@/editor/api";
 import { executeAction, executeActionOrThrow, getAction, registerActions } from "@/platform/actions";
-import { initAndroidModules } from "@/platform/android";
+import { onFlutterDevice } from "@/workbench/flutterDevices";
 import { useBuildModel } from "@/platform/buildModel";
 import { getContext, setContext, useContextKeys } from "@/platform/context";
 import { call, commands, onIdeEvent, type RunConfig } from "@/platform/ipc";
@@ -38,13 +38,6 @@ import {
   onBuildCompleted,
   onRunConfigurationsChanged,
 } from "@/workbench/contributions";
-import { useFlutterRunApps } from "@/workbench/flutterRunApps";
-import {
-  onFlutterDevice,
-  restartFlutterDaemon,
-  selectFlutterDevice,
-  useFlutterDevices,
-} from "@/workbench/flutterDevices";
 import { chooserJustClosed, ConfigChooserOverlay } from "./ConfigChooser";
 import {
   discover,
@@ -70,8 +63,6 @@ import { notifyCwdError, withExpandedCwd } from "./cwdMacros";
 import { debugPluginJava, debugWithAgent, jdwpLaunch } from "./javaDebug";
 import { debugDotnetTest } from "./dotnetDebug";
 import { debugXcodeApp } from "./xcodeDebug";
-import { androidDebugRefused, debugAndroidRun } from "./androidDebug";
-import { ANDROID_KIND } from "./androidType";
 import { attachesToChild, debugAttachingToChild } from "./pluginAttach";
 import { RunDialogsOverlay } from "./dialogs";
 import { registerExternalTools } from "./externalTools";
@@ -81,7 +72,6 @@ import { registerComposerInstall } from "./composerInstall";
 import { registerNpmInstall } from "./npmInstall";
 import { registerInstallDependencies } from "./installDependencies";
 import { registerXcodeFiles } from "./xcodeFiles";
-import { registerPubspecCommands } from "./pubspec";
 import { registerGoActions } from "./goActions";
 import { registerSwiftPackageActions } from "./swiftpmActions";
 import { registerCocoaPodsActions } from "./cocoapodsActions";
@@ -104,10 +94,11 @@ import {
 import { tomcatDebugExtension } from "./TomcatSessionPanel";
 import { liveServiceSession, serviceSessions, withoutAttachedDebug } from "./serviceSessions";
 import { ServiceImportHost } from "./serviceImport";
+import { registerBuildSystemChooser } from "./buildSystem";
 import { selectedBuildTarget } from "./buildTarget";
 import { configurationChecks } from "./configurationChecks";
 import { runBeforeLaunch } from "./beforeLaunch";
-import { compoundChildren, createdConfigs } from "./configs";
+import { compoundChildren, createdConfigs, projectDebugUnavailable } from "./configs";
 import { targetDebuggable, remoteDebugBlocked } from "./remote";
 import { debugOnTarget } from "./targetDebug";
 import { isDebugOnly, registerBuiltinTypes, typeForConfig } from "./types";
@@ -119,20 +110,8 @@ import {
   showApplicationUpdate,
   updatableSessions,
 } from "./applicationUpdate";
-import { hotReload, hotReloadSession, hotRestart, syncFlutterRunApps } from "./flutterHotReload";
-import { registerFlutterBuildActions } from "./flutterBuild";
-import { selectAndroidVariant, toggleAndroidVariants } from "./AndroidVariantChooser";
-import {
-  avdOf,
-  chosenAndroidDevice,
-  initAndroidDeviceProvider,
-  launchAvd,
-  refreshAndroidDevices,
-  stopEmulator,
-} from "./androidDevices";
-import { openAndroidPairDialog } from "./AndroidPairDialog";
 import { selectCMakeProfile, toggleCMakeProfiles } from "./CMakeProfileChooser";
-import { cmakeConfigureConfigs, cmakeDebugUnavailable, reloadCMakeProject, reloadCMakeProjects } from "./cmake";
+import { cmakeConfigureConfigs, reloadCMakeProject, reloadCMakeProjects } from "./cmake";
 import { registerXcodeCleanActions } from "./xcodeClean";
 import { makeGutter } from "./makeGutter";
 import { npmGutter } from "./npmGutter";
@@ -179,11 +158,9 @@ import { rerunFailedConfigs } from "./testing/rerun";
 import { TEST_TREE_FOCUS, testTree } from "./testTree";
 import { startAgentRun, trimAgentArchive, type AgentRunRequest } from "./agentRuns";
 import { selectedTarget } from "./sessionTargets";
-import { withChosenVariant } from "./androidVariantRun";
 import { loadDeviceProviders, onDevice } from "./devices";
 import { tx } from "@/platform/i18n";
 import { UNITY_CONFIG_KIND, UNITY_TEST_KIND, showUnityAttach } from "./unity";
-import { registerUnityTestActions } from "./unityActions";
 
 function trackFailedTestSelection(): () => void {
   let signature = "";
@@ -254,7 +231,7 @@ async function runSelected(arg?: unknown) {
 }
 
 async function debugConfig(config: RunConfig, chain: readonly string[] = [], show?: boolean) {
-  if (cmakeDebugUnavailable(config)) return;
+  if (projectDebugUnavailable(config)) return;
   if (config.kind === "compound") {
     if (!(await prepareLaunch(config, chain, show))) return;
     const children = compoundChildren(config, useRun.getState().configs);
@@ -267,18 +244,13 @@ async function debugConfig(config: RunConfig, chain: readonly string[] = [], sho
 }
 
 async function debugLaunch(config: RunConfig, chain: readonly string[], show?: boolean): Promise<void> {
-  // An Android App is refused (remote development, no debugger) before an emulator is started for it.
-  const android = config.kind === ANDROID_KIND;
-  if (android && (await androidDebugRefused(config, show))) return;
-  config = await withChosenVariant(config);
   try {
     config = await withExpandedCwd(config);
   } catch (e) {
     return notifyCwdError(config, e);
   }
   try {
-    // An Android App's run gets the device ready itself, where Stop can end the wait for an emulator.
-    if (!android) config = await onDevice(config, "debug");
+    config = await onDevice(config, "debug");
   } catch (e) {
     notifications().notify({
       group: "run",
@@ -325,11 +297,6 @@ async function debugLaunch(config: RunConfig, chain: readonly string[], show?: b
   // A plugin configuration whose debugger attaches to a process the run starts.
   if (attachesToChild(config) && getAction("debug.attach")) {
     await debugAttachingToChild(config, { show, prepared: true, typePrepared });
-    return;
-  }
-  // An Android App: started with `am start -D` on the chosen device, the JDWP debugger attaches to it.
-  if (android && getAction("debug.androidApp")) {
-    await debugAndroidRun(config, show);
     return;
   }
   // An Xcode scheme: the app is launched suspended on the simulator and lldb-dap attaches to it.
@@ -425,22 +392,6 @@ async function runContext(debug: boolean, arg?: unknown) {
 async function runCurrentFile(debug: boolean) {
   await runContext(debug, CURRENT_FILE);
   selectConfig(CURRENT_FILE);
-}
-
-/** Flutter Attach: `flutter attach` with the selected Flutter configuration, to an app started elsewhere. */
-async function flutterAttachSelected() {
-  await ensureConfigs();
-  const config = selectedConfig();
-  if (config?.kind !== "flutter") {
-    notifications().notify({
-      group: "run",
-      level: "info",
-      title: "Select a Flutter run configuration to attach with",
-      key: "run-flutter-attach",
-    });
-    return;
-  }
-  await executeAction("debug.startConfig", { ...config, params: { ...config.params, request: "attach" } });
 }
 
 /** The native Build menu's CMake submenu (`ide_host::menu::DYNAMIC_CMAKE_BUILD`). */
@@ -623,7 +574,7 @@ function useRunningCount(): number | null {
 }
 
 const CONFIG_FILES =
-  /(?:^|\/)(?:\.openidea\/run(?:\.local)?\.toml|package\.json|deno\.jsonc?|Cargo\.toml|build\.gradle(?:\.kts)?|pom\.xml|go\.(?:mod|work)|pyproject\.toml|setup\.cfg|pytest\.ini|manage\.py|Makefile|justfile|CMakeLists\.txt|CMakeCache\.txt|index-[^/]+\.json)$/;
+  /(?:^|\/)(?:\.openidea\/run(?:\.local)?\.toml|package\.json|deno\.jsonc?|Cargo\.toml|build\.gradle(?:\.kts)?|pom\.xml|go\.(?:mod|work)|pyproject\.toml|setup\.cfg|pytest\.ini|manage\.py|Makefile|justfile|mcpp\.toml|build\.mcpp|CMakeLists\.txt|CMakeCache\.txt|index-[^/]+\.json)$/;
 
 const RELOAD_DEBOUNCE_MS = 300;
 const RELOAD_MAX_WAIT_MS = 1000;
@@ -751,11 +702,10 @@ export function activate(): () => void {
     watchPackageBinsChanges(),
     registerBuiltinTypes(),
     registerRunConfigType(junitType),
-    registerUnityTestActions(),
     registerGoActions(),
     registerSwiftPackageActions(),
-    registerFlutterBuildActions(),
     registerXcodeCleanActions(),
+    registerBuildSystemChooser(),
     syncCMakeBuildMenu(),
     registerCocoaPodsActions(),
     registerRunTabActions(),
@@ -764,7 +714,6 @@ export function activate(): () => void {
     registerInstallDependencies(),
     syncClangdDatabase(),
     registerXcodeFiles(),
-    registerPubspecCommands(),
     registerOverlay({ id: "run.chooser", component: ConfigChooserOverlay }),
     registerOverlay({
       id: "run.editConfigs",
@@ -855,14 +804,6 @@ export function activate(): () => void {
         run: ({ arg }) => debugSelected(arg),
       },
       {
-        id: "run.attachUnity",
-        title: "Attach to Unity Process",
-        category: "Run",
-        icon: "debug",
-        when: "projectOpen",
-        run: () => showUnityAttach(),
-      },
-      {
         id: "run.runContext",
         title: "Run Context Configuration",
         description: "Run the test or program in the active file",
@@ -939,76 +880,6 @@ export function activate(): () => void {
         },
       },
       {
-        id: "run.androidChooseVariant",
-        title: "Select Build Variant…",
-        category: "Build",
-        keywords: ["android", "build variant", "flavor", "build type", "debug", "release"],
-        when: "projectOpen && androidProject",
-        run: () => toggleAndroidVariants(),
-      },
-      {
-        id: "run.androidSelectVariant",
-        title: "Use Build Variant",
-        category: "Build",
-        hidden: true,
-        run: async ({ arg }) => {
-          const { module, variant } = (arg ?? {}) as { module?: string | null; variant?: string };
-          if (typeof variant !== "string" || !variant) return;
-          try {
-            await selectAndroidVariant(module ?? null, variant);
-          } catch (e) {
-            notifications().notify({ level: "error", title: tx("Cannot select the build variant"), body: String(e) });
-          }
-        },
-      },
-      {
-        id: "run.androidLaunchAvd",
-        title: "Launch Emulator",
-        category: "Run",
-        keywords: ["android", "avd", "emulator", "virtual device", "start"],
-        when: "projectOpen && androidProject",
-        run: ({ arg }) => void startAvd(arg, false),
-      },
-      {
-        id: "run.androidColdBootAvd",
-        title: "Cold Boot Emulator",
-        category: "Run",
-        keywords: ["android", "avd", "emulator", "snapshot", "no-snapshot-load"],
-        when: "projectOpen && androidProject",
-        run: ({ arg }) => void startAvd(arg, true),
-      },
-      {
-        id: "run.androidStopEmulator",
-        title: "Stop Emulator",
-        category: "Run",
-        keywords: ["android", "avd", "emulator", "kill", "shut down"],
-        when: "projectOpen && androidProject",
-        run: async ({ arg }) => {
-          const id = typeof arg === "string" && arg ? arg : chosenAndroidDevice()?.id;
-          if (!id) return;
-          try {
-            await stopEmulator(id);
-          } catch (e) {
-            notifications().notify({ level: "error", title: tx("Cannot stop the emulator"), body: String(e) });
-          }
-        },
-      },
-      {
-        id: "run.androidPairWifi",
-        title: "Pair Devices Using Wi-Fi…",
-        category: "Run",
-        keywords: ["android", "adb", "wireless", "wifi", "pair", "connect"],
-        when: "projectOpen && androidProject",
-        run: () => openAndroidPairDialog(() => void refreshAndroidDevices()),
-      },
-      {
-        id: "run.androidSdkSettings",
-        title: "Android SDK Settings…",
-        category: "Build",
-        keywords: ["android", "sdk", "android_home", "sdkmanager"],
-        run: () => void executeAction("file.settings", "languages.android"),
-      },
-      {
         id: "run.cmakeSettings",
         title: "CMake Settings…",
         category: "Run",
@@ -1045,67 +916,6 @@ export function activate(): () => void {
         category: "Build",
         keywords: ["cmake", "cache", "CMakeCache.txt", "clean", "reconfigure"],
         run: () => void reloadCMake(true),
-      },
-      {
-        id: "run.flutterChooseDevice",
-        title: "Select Flutter Device…",
-        category: "Run",
-        when: "flutterProject",
-        run: () => {
-          const chooserOpen = !useFlutterDevices.getState().chooserOpen;
-          useFlutterDevices.setState({ chooserOpen });
-          if (chooserOpen) void call(commands.flutterDevicesRefresh()).catch(() => undefined);
-        },
-      },
-      {
-        id: "run.flutterSelectDevice",
-        title: "Use Flutter Device",
-        category: "Run",
-        hidden: true,
-        when: "flutterProject",
-        run: ({ arg }) => {
-          if (typeof arg === "string") selectFlutterDevice(arg);
-        },
-      },
-      {
-        id: "run.flutterRestartDaemon",
-        title: "Restart Flutter Daemon",
-        category: "Run",
-        when: "flutterProject",
-        run: () => restartFlutterDaemon(),
-      },
-      {
-        id: "run.flutterAttach",
-        title: "Flutter Attach",
-        category: "Run",
-        icon: "debug",
-        description: "Attach the debugger to the app of the selected Flutter configuration, started elsewhere",
-        when: "flutterProject",
-        run: () => flutterAttachSelected(),
-      },
-      {
-        id: "run.flutterHotReload",
-        title: "Hot Reload",
-        category: "Run",
-        icon: "hot-reload",
-        description: "Flutter: inject the changed sources into the running app",
-        when: "run.flutterHotReloadable",
-        run: () => {
-          const session = hotReloadSession();
-          if (session) hotReload(session.id);
-        },
-      },
-      {
-        id: "run.flutterHotRestart",
-        title: "Hot Restart",
-        category: "Run",
-        icon: "refresh",
-        description: "Flutter: restart the app, discarding its state",
-        when: "run.flutterHotReloadable",
-        run: () => {
-          const session = hotReloadSession();
-          if (session) hotRestart(session.id);
-        },
       },
       {
         id: "run.chooseConfig",
@@ -1523,18 +1333,27 @@ export function activate(): () => void {
         const selected = s.configs.find((c) => c.id === s.selectedId);
         const projectRoot = useProject.getState().project?.root ?? null;
         const gradle = useBuildModel.getState().model?.gradle ?? [];
-        const build = selectedBuildTarget(selected, s.configs, projectRoot, gradle);
+        const path = getContext().editorPath;
+        const build = selectedBuildTarget(
+          selected,
+          s.configs,
+          projectRoot,
+          gradle,
+          typeof path === "string" ? path : undefined,
+        );
+        setContext("run.mcppBuild", !selected || selected.kind === "mcpp" ? build.target : null);
         setContext("run.selectedKind", selected?.kind ?? "");
         setContext("run.cmakeBuild", build.cmake);
         setContext("run.buildTarget", build.target);
         setContext("run.buildTargetName", build.name);
       };
       syncBuildTarget();
-      const unsubRun = useRun.subscribe((s) => {
+      const unsubRun = useRun.subscribe(() => {
         syncBuildTarget();
         setContext("run.updatableRunning", updatableSessions().length > 0);
-        syncFlutterRunApps(s.sessions);
-        setContext("run.flutterHotReloadable", !!hotReloadSession());
+      });
+      const unsubEditor = useContextKeys.subscribe((s, prev) => {
+        if (s.editorPath !== prev.editorPath && currentFileSelected()) syncBuildTarget();
       });
       const unsubModel = useBuildModel.subscribe(syncBuildTarget);
       const unsubProject = useProject.subscribe((s, prev) => {
@@ -1543,14 +1362,15 @@ export function activate(): () => void {
       return () => {
         unsubRun();
         unsubModel();
+        unsubEditor();
         unsubProject();
+        setContext("run.mcppBuild", null);
         setContext("run.selectedKind", "");
         setContext("run.cmakeBuild", null);
         setContext("run.buildTarget", null);
         setContext("run.buildTargetName", null);
       };
     })(),
-    useFlutterRunApps.subscribe(() => setContext("run.flutterHotReloadable", !!hotReloadSession())),
     // Agent tabs (`run_command`): the archive keeps at most Settings' number of them.
     useRun.subscribe((s, prev) => {
       if (s.sessions !== prev.sessions) trimAgentArchive();
@@ -1570,9 +1390,6 @@ export function activate(): () => void {
         if (s.project) void loadConfigs();
       });
     })(),
-    // Here, not in the title bar: runs use the chosen device with the toolbar hidden too.
-    initAndroidModules(),
-    initAndroidDeviceProvider(),
   ];
 
   setBeforeLaunchRunner(runBeforeLaunch);
@@ -1656,15 +1473,4 @@ export function activate(): () => void {
     disposers.reverse().forEach((d) => d());
     resetRuns();
   };
-}
-
-/** Starts AVD `arg` (else the chosen one) and chooses it once it is online. */
-async function startAvd(arg: unknown, cold: boolean): Promise<void> {
-  const name = typeof arg === "string" && arg ? arg : avdOf(chosenAndroidDevice()?.id ?? "");
-  if (!name) return;
-  try {
-    await launchAvd(name, cold);
-  } catch (e) {
-    notifications().notify({ level: "error", title: tx`Cannot start ${name}`, body: String(e) });
-  }
 }

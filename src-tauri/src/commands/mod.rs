@@ -7,11 +7,21 @@
 //! * streaming results use a `Channel<T>` argument; cancellable requests take a
 //!   UI-allocated `RequestId` and are cancelled via `cancel_request`.
 
+#[cfg(feature = "full")]
 pub mod android;
+#[cfg(not(feature = "full"))]
+pub mod android {
+    ide_command::desktop_domain!();
+}
 pub mod app;
 pub mod caches;
 pub mod clipboard;
+#[cfg(feature = "full")]
 pub mod db;
+#[cfg(not(feature = "full"))]
+pub mod db {
+    ide_command::desktop_domain!();
+}
 pub mod doc;
 pub mod file_dialog;
 pub mod fonts;

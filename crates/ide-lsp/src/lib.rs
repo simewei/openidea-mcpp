@@ -33,6 +33,7 @@ mod launch;
 mod library_source;
 mod loading;
 mod maven_placeholder;
+mod mcpp;
 mod message_requests;
 mod notebook;
 mod phoxite;
@@ -1196,15 +1197,19 @@ impl LspManager {
         let shared = is_local_jdtls(cfg).then(|| self.jdtls_workspace_state());
         let project = self.project_root_for(path);
         let android = kotlin_lsp::android_source_set(&cfg.name, &project, path);
+        let source_root = match cfg.name.as_str() {
+            arduino::SERVER => arduino::sketch_root(&project, path),
+            "mcppls" | "clangd" => LanguageRegistry::mcpp_root(path, Some(&project)).map(Path::to_path_buf),
+            _ => None,
+        };
         let mut servers = self.servers.lock();
-        let sketch = (cfg.name == arduino::SERVER).then(|| arduino::sketch_root(&project, path)).flatten();
         let (root, java_workspace_folders) =
             if shared.as_ref().is_some_and(|state| state.shared) || self.imports_external_java(cfg, path) {
                 // One server for the opened root and a linked external Maven project, so
                 // Java completion and navigation see the import jdtls made of both.
                 (self.project_root.clone(), None)
             } else {
-                sketch
+                source_root
                     .or_else(|| launch::find_root(&project, path, &cfg.root_markers))
                     .map(|root| self.java_route(cfg, root, &project))
                     .unwrap_or_else(|| {
@@ -1315,7 +1320,15 @@ impl LspManager {
     /// Whether `sc` may serve `path` at all: below a root marker when it needs one
     /// (also when it only joins another language's server), and among its `files`.
     fn in_scope(&self, sc: &LanguageServerConfig, path: &Path) -> bool {
-        if (sc.require_root_marker || sc.joins.is_some())
+        // The build script uses C++ highlighting but is not a translation unit.
+        if matches!(sc.name.as_str(), "clangd" | "mcppls" | "sourcekit-lsp") && path.ends_with("build.mcpp") {
+            return false;
+        }
+        if sc.name == "mcppls" {
+            if LanguageRegistry::mcpp_root(path, Some(&self.project_root_for(path))).is_none() {
+                return false;
+            }
+        } else if (sc.require_root_marker || sc.joins.is_some())
             && launch::marked_root(&self.project_root_for(path), path, &sc.root_markers).is_none()
         {
             return false;
@@ -1923,6 +1936,9 @@ impl LspManager {
         });
         if server.name == arduino::SERVER {
             arduino::configure_client_capabilities(&mut params["capabilities"]);
+        }
+        if server.name == "mcppls" {
+            params["capabilities"]["experimental"]["cxxModules"] = json!({"version": 1, "status": true, "graph": true});
         }
         if server.name == "gopls" {
             params["capabilities"]["experimental"]["interactiveResolve"] =
@@ -6394,6 +6410,7 @@ impl LspManager {
                 .filter(|a| {
                     !wanted.iter().any(|w| w.id == a.server.id)
                         && (a.server.config.dynamic_documents
+                            || a.server.name == "mcppls"
                             || configs.iter().any(|c| (c.fallback || c.joins.is_some()) && c.name == a.server.name)
                             || configs.iter().any(|c| c.replaces.contains(&a.server.name))
                             || (a.server.name == "clangd" && wanted.iter().any(|s| s.name == arduino::SERVER)))

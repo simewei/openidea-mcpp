@@ -2290,6 +2290,65 @@ describe("Go Run with Fuzzing (GoLand)", () => {
   });
 });
 
+describe("MCPP file context", () => {
+  const owner = ROOT + "/lib";
+  const config = (action: string) =>
+    cfg({
+      id: "mcpp:" + action,
+      kind: "mcpp",
+      command: "mcpp",
+      args: [action],
+      cwd: owner,
+      params: { mcppRoot: owner, mcppAction: action },
+      isTest: action === "test",
+    });
+  const build = config("build");
+  const run = config("run");
+  const test = config("test");
+  const input = {
+    root: ROOT,
+    configs: [build, test],
+    path: owner + "/src/main.cpp",
+    content: "int main() {}",
+    line: 0,
+  };
+
+  it("reports the missing executable without compiling a library source independently", () => {
+    const choice = produceContext(input, OPTIMISTIC);
+    expect(choice?.missing?.title).toContain("MCPP");
+    expect(choice?.config).toBeUndefined();
+    expect(choice?.debug).toBeUndefined();
+  });
+
+  it("runs the member tests from its test file or folder", () => {
+    const tests = { ...input, configs: [build, run, test], path: owner + "/tests" };
+    expect(produceDirectory(tests)?.config).toEqual(test);
+    expect(produceContext({ ...tests, path: tests.path + "/smoke.cpp" }, OPTIMISTIC)?.config).toEqual(test);
+  });
+
+  it("keeps the original arguments for module files and linked workspace members", () => {
+    const saved = { ...run, args: ["run", "--", "two words"], detected: false };
+    const module = {
+      ...input,
+      root: "/elsewhere",
+      contentRoots: [owner],
+      path: owner + "/src/lib.cppm",
+      configs: [build, saved],
+    };
+    expect(produceContext(module, OPTIMISTIC)?.config).toEqual(saved);
+  });
+
+  it("allows a nested CMake member and standalone files in sibling directories", () => {
+    const path = owner + "/native/main.cpp";
+    const configure = cfg({ id: "configure", kind: "cmake", args: ["-S", "."], cwd: owner + "/native" });
+    const executable = cfg({ id: "app", kind: "cmake-application", params: { cmakeSources: path } });
+    expect(produceContext({ ...input, configs: [run, configure, executable], path }, OPTIMISTIC)?.config).toEqual(
+      executable,
+    );
+    expect(produceContext({ ...input, path: owner + "-other/main.cpp" }, OPTIMISTIC)?.config?.kind).toBe("cc");
+  });
+});
+
 describe("CMake file context", () => {
   const configure = cfg({
     id: "cmake:build:configure",

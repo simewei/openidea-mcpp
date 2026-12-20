@@ -550,6 +550,18 @@ export function launchConfigFor(
   const adapter = rc.debugAdapter;
   if (!adapter || debugUnsupportedReason(rc)) return null;
   const cwd = rc.cwd ? join(root, rc.cwd) : root;
+  if (rc.kind === "mcpp") {
+    if (rc.params?.mcppAction !== "run" || adapter !== "lldb-dap") return null;
+    const [args, programArgs] = splitAtDashDash(rc.args);
+    return {
+      ...base(rc, adapter, rc.params.mcppRoot || cwd),
+      args: programArgs,
+      extraJson: JSON.stringify({
+        mcpp: { args },
+        env: Object.entries(rc.env).map(([k, v]) => `${k}=${v}`),
+      }),
+    };
+  }
   if (adapter === "dart") {
     return rc.params?.request === "attach" ? flutterAttach(rc, cwd, adapter) : flutterLaunch(rc, cwd, adapter);
   }

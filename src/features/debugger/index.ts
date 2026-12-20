@@ -19,7 +19,6 @@ import {
   useDebugRunSessions,
 } from "@/workbench/contributions";
 import { registerDebugActions } from "./actions";
-import { registerDevToolsWindows } from "./flutter/devTools";
 import { registerDebugTabActions } from "./tabActions";
 import { loadBreakpoints, moveBreakpoints } from "./breakpoints/store";
 import { loadExceptionBreakpoints } from "./breakpoints/exceptions";
@@ -35,7 +34,6 @@ import { runToCursorInlay } from "./editor/runToCursor";
 import { installSmartStepPicking, smartStepTargets } from "./editor/smartStep";
 import { exceptionBreakpointIntention } from "./editor/exceptionBreakpointIntention";
 import { hotSwapMenuItems, installAnalyzerSaveHotSwap, installBuildHotSwap, onHotCodeReplace } from "./hotswap";
-import { installFlutterHotReloadOnSave } from "./flutterReload";
 import {
   activeSession,
   canTraceStream,
@@ -100,7 +98,6 @@ export function activate(): () => void {
     () => useDebugRunSessions.setState({ sessions: [], serviceSessions: [], Console: null, View: null }),
     registerDebugActions(),
     registerDebugTabActions(),
-    registerDevToolsWindows(),
     // Remote JVM Debug, Go Remote, …: Run/Debug Configurations › Add New Configuration.
     ...REMOTE_TYPES.map(registerRunConfigType),
     registerRunConfigType(jsBrowserType),
@@ -168,7 +165,6 @@ export function activate(): () => void {
       findPreviewExtensions: breakpointGutter,
     }),
     installSmartStepPicking(),
-    installFlutterHotReloadOnSave(),
     installBuildHotSwap(),
     installAnalyzerSaveHotSwap(),
     onFilesMoved((moves) => {

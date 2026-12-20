@@ -1,5 +1,4 @@
 /** Project view: the "project" tool window, its file operations and actions. */
-import type { ProjectInfo } from "@/bindings";
 import { onEditorEvent, openEditorPaths } from "@/editor/api";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
@@ -11,8 +10,6 @@ import {
   validateProjectStructure,
   type RootFolder,
 } from "@/platform/languageSettings";
-import { registerNativeFolderMenu } from "./nativeFolders";
-import { projectSession } from "@/platform/projectSession";
 import { useProject } from "@/platform/project";
 import { initProjectRoots, useProjectRoots } from "@/platform/projectRoots";
 import { onFilesMoved } from "@/platform/fileOps";
@@ -44,7 +41,6 @@ import { NewPopupHost } from "./NewPopup";
 import { RefactoringPreviewHost } from "./RefactoringPreview";
 import { ProjectHeaderActions, useProjectHeaderMenu, useProjectTitleMenu } from "./HeaderActions";
 import { FileNestingDialogHost } from "./FileNestingDialog";
-import { watchUnityTreeDecorations } from "./unityDecorations";
 import { loadHomeDir } from "./home";
 import { selectedNodes, undoLastFileOperation } from "./operations";
 import { ProjectView } from "./ProjectView";
@@ -64,8 +60,6 @@ import {
   setOpenFiles,
   setScopeFiles,
   setViewMode,
-  showSolutionOnFirstOpen,
-  solutionAvailable,
   solutionViewAvailable,
   startProjectViewPanes,
   useProjectTree,
@@ -76,23 +70,13 @@ const SCOPE_FILES_LIMIT = 20000;
 
 export function activate(): () => void {
   loadHomeDir();
-  let unityTimer: ReturnType<typeof setTimeout> | undefined;
-  let unityGeneration = 0;
   const sync = () => {
     const p = useProject.getState().project;
     const s = useProjectTree.getState();
     if ((p?.root ?? null) !== s.root || p?.workspace?.projects !== (s.members ?? undefined))
-      initProjectTree(
-        p?.root ?? null,
-        p?.name ?? "",
-        p?.workspace?.projects ?? null,
-        p?.unity ?? null,
-        p?.unreal ?? null,
-      );
+      initProjectTree(p?.root ?? null, p?.name ?? "", p?.workspace?.projects ?? null, null, p?.unreal ?? null);
     else if (p) {
-      useProjectTree.setState({ name: p.name, unity: p.unity ?? null, unreal: p.unreal ?? null });
-      if (p.unity && !s.unity && (s.mode === "project" || s.mode === "solution")) setViewMode("unity");
-      if (!p.unity && s.mode === "unity") setViewMode("project");
+      useProjectTree.setState({ name: p.name, unreal: p.unreal ?? null });
       if (p.unreal && !s.unreal && (s.mode === "project" || s.mode === "solution")) setViewMode("unreal");
       if (!p.unreal && s.mode === "unreal") setViewMode("project");
     }
@@ -100,55 +84,9 @@ export function activate(): () => void {
   sync();
   const unsubProject = useProject.subscribe((s, prev) => {
     if (s.project?.root !== prev.project?.root) {
-      unityGeneration++;
-      clearTimeout(unityTimer);
       clearLibraryProbeCache();
     }
     if (s.project !== prev.project) sync();
-  });
-  // Unity regenerates these files, and its packages change, while the IDE stays open. Refresh only metadata,
-  // retaining the current settings and ignoring replies from a previous project.
-  const refreshUnity = (project: ProjectInfo) => {
-    if (!isTauri()) return;
-    const session = projectSession();
-    const generation = ++unityGeneration;
-    clearTimeout(unityTimer);
-    unityTimer = setTimeout(async () => {
-      try {
-        const fresh = await commands.projectCurrent();
-        const current = useProject.getState().project;
-        if (
-          session !== projectSession() ||
-          generation !== unityGeneration ||
-          current?.root !== project.root ||
-          fresh?.root !== project.root
-        )
-          return;
-        useProject.setState({ project: { ...current, unity: fresh.unity } });
-      } catch {
-        // A project may have closed while the metadata request was in flight.
-      }
-    }, 150);
-  };
-  const unsubUnity = onIdeEvent("fsChanged", (e) => {
-    const project = useProject.getState().project;
-    if (!project) return;
-    const relevant = [...e.created, ...e.modified, ...e.removed].some((p) => {
-      if (!p.startsWith(project.root + "/")) return false;
-      const rel = p.slice(project.root.length + 1);
-      return (
-        /^(Assets|Packages|ProjectSettings)(\/ProjectVersion\.txt)?$/.test(rel) ||
-        /^Packages\/[^/]+(\/package\.json)?$/.test(rel) ||
-        /^[^/]+\.(csproj|sln|slnx)$/i.test(rel)
-      );
-    });
-    if (relevant) refreshUnity(project);
-  });
-  // Git-ignored project files stay out of `fsChanged`: only their folder is reported. Check the
-  // root while the files are missing, so other ignored files there cause no further refreshes.
-  const unsubUnityIgnored = onIdeEvent("excludedDirsChanged", (e) => {
-    const project = useProject.getState().project;
-    if (project?.unity && !project.unity.projects.length && e.dirs.includes(project.root)) refreshUnity(project);
   });
   // Excluded folders / exclude globs change which entries are `ignored`.
   const unsubExcludes = useProject.subscribe((s, prev) => {
@@ -256,19 +194,7 @@ export function activate(): () => void {
     useProjectTree.setState((s) => ({ listings: new Map(s.listings) }));
     expandSolutionRoots();
     const state = useProjectTree.getState();
-    // Scratches/Consoles can register before the .NET scan answers; only leave a remembered
-    // Solution pane once `dotnet` is known and the pane is unavailable.
-    if (state.mode === "solution" && state.dotnet !== null && !solutionViewAvailable()) setViewMode("project");
-  });
-
-  // The Solution pane: shown on the first open of a .NET project, left for "Project" when the
-  // project has no solution or project file (any more).
-  const unsubSolution = useProjectTree.subscribe((s, prev) => {
-    if (s.dotnet === prev.dotnet || s.dotnet === null) return;
-    if (solutionAvailable(s)) {
-      if (prev.dotnet === null) showSolutionOnFirstOpen();
-    } else if (s.mode === "solution" && !solutionViewAvailable(s.unity, undefined, s.dotnet, s.unreal))
-      setViewMode("project");
+    if (state.mode === "solution" && !solutionViewAvailable()) setViewMode("project");
   });
 
   // Open Files / All Changed Files panes: editor tabs and VCS changes, via the editor API and decorations.
@@ -354,15 +280,8 @@ export function activate(): () => void {
 
   const disposers = [
     () => provideProjectItemMenu(undefined),
-    registerNativeFolderMenu(),
     () => {
       if (typeof window !== "undefined") window.removeEventListener("focus", onWindowFocus);
-    },
-    () => {
-      clearTimeout(unityTimer);
-      unityGeneration++;
-      unsubUnity();
-      unsubUnityIgnored();
     },
     () => clearTimeout(openTimer),
     unsubEditor,
@@ -377,7 +296,6 @@ export function activate(): () => void {
     },
     unsubProject,
     unsubExtraRoots,
-    unsubSolution,
     unsubExcludes,
     unsubContentRoots,
     unsubGradleRoots,
@@ -425,7 +343,6 @@ export function activate(): () => void {
       if (opened.length) notifyProjectViewExpanded(opened);
     }),
     initProjectTypes(),
-    watchUnityTreeDecorations(),
     onIdeEvent("fsChanged", (e) => {
       clearLibraryProbeCache([...e.created, ...e.removed]);
       void applyFsChange(e);

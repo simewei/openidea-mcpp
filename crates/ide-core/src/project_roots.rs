@@ -5,6 +5,27 @@ use std::path::{Component, Path, PathBuf};
 
 pub const SEARCH_DEPTH: usize = 3;
 
+/// All entry points (including the editor gutter) must agree on a mixed project's owner.
+pub fn mcpp_choice(root: &Path) -> Option<&'static str> {
+    if !root.join("mcpp.toml").is_file() {
+        return None;
+    }
+    if !root.join("CMakeLists.txt").is_file() {
+        return Some("mcpp");
+    }
+    Some(
+        match std::fs::read_to_string(crate::project_dir::path(root, "build-system.local")).as_deref().map(str::trim) {
+            Ok("cmake") => "cmake",
+            Ok("mcpp") => "mcpp",
+            _ => "ask",
+        },
+    )
+}
+
+pub fn uses_mcpp(root: &Path) -> bool {
+    mcpp_choice(root) == Some("mcpp")
+}
+
 /// Folders that hold dependencies or build output rather than the project's own builds: hidden
 /// folders (`.build`, `.git`), package checkouts (`node_modules`, `SourcePackages`, `Pods`,
 /// `Carthage`) and build products (`target`, `build`, `DerivedData`, …).

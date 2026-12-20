@@ -31,6 +31,15 @@ const GRADLE: GradleModel = {
 };
 
 describe("selectedBuildTarget", () => {
+  it("builds the selected MCPP package, or the active file’s package in Current File mode", () => {
+    const root = cfg({ kind: "mcpp", params: { mcppRoot: "/repo" } });
+    const app = cfg({ kind: "mcpp", params: { mcppRoot: "/repo/tools" } });
+    const configs = [root, app];
+    const path = "/repo/tools/main.cpp";
+    expect(selectedBuildTarget(root, configs, "/repo", [], path).target).toBe("/repo");
+    expect(selectedBuildTarget(undefined, configs, "/repo", [], path).target).toBe("/repo/tools");
+  });
+
   it("resolves Java and Spring Boot application modules against the project root", () => {
     const sub = cfg({ name: "App", kind: "application", module: "fixtures/java-app" });
     expect(selectedBuildTarget(sub, [sub], "/repo")).toEqual({

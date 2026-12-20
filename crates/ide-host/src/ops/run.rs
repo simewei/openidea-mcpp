@@ -80,8 +80,13 @@ pub fn configs(host: &Host, window: &str) -> IdeResult<Vec<RunConfig>> {
             if let Some(plugins) = host.plugin_host() {
                 plugins.refresh_run_configurations(&project.root);
             }
-            let mut all = project_configs(&project.root, &project.settings.effective(), &host.config_dir)?;
-            android::add_configs(&project, &mut all)?;
+            let all = project_configs(&project.root, &project.settings.effective(), &host.config_dir)?;
+            #[cfg(feature = "full")]
+            let all = {
+                let mut all = all;
+                android::add_configs(&project, &mut all)?;
+                all
+            };
             Ok(all)
         },
     )
@@ -195,6 +200,30 @@ fn detected_and_saved(
     saved: &[RunConfig],
     suppressed: &[String],
 ) -> Vec<RunConfig> {
+    if !cfg!(feature = "full") || root.join("mcpp.toml").is_file() {
+        let excludes = crate::project::excluded_dir_matcher(root, settings);
+        let mut detected = ide_run::detect_cpp(root, &settings.cmake, &settings.toolchains, &|dir| {
+            dir.strip_prefix(root).is_ok_and(|rel| !rel.as_os_str().is_empty() && excludes.is_match(rel))
+        });
+        let mut saved = saved.to_vec();
+        let mut suppressed = suppressed.to_vec();
+        ide_run::upgrade_cmake_profile_ids(root, &settings.cmake, &mut saved, &mut suppressed);
+        ide_run::refresh_saved_cmake_profiles(&mut saved, &detected);
+        detected.retain(|c| !suppressed.contains(&c.id) && !saved.iter().any(|u| u.id == c.id));
+        for config in &mut saved {
+            let params = &mut config.extras.params;
+            if let Some(dir) = params.get("buildSystemRoot") {
+                let choice = ide_core::project_roots::mcpp_choice(Path::new(dir));
+                params.remove("buildSystemChoice");
+                if let Some(choice) = choice {
+                    params.insert("buildSystemChoice".into(), choice.into());
+                }
+            }
+        }
+        ide_sdk::apply::apply_to_run_configs(&mut saved, root, settings);
+        detected.extend(saved);
+        return detected;
+    }
     let excluded_poms = crate::project::unlinked_maven_poms(root, settings);
     let gradle = settings
         .languages
@@ -562,7 +591,12 @@ async fn start_inner(
     if config.kind == "tomcat" && config.extras.target.as_deref().is_some_and(|t| !t.is_empty()) {
         return Err(IdeError::invalid("Tomcat Local requires the local machine"));
     }
+    #[cfg(feature = "full")]
     android::require_local(&config)?;
+    #[cfg(not(feature = "full"))]
+    if config.kind == "android" {
+        return Err(IdeError::unavailable("Android App configurations are unavailable on this host"));
+    }
     if let Some(id) = config.extras.target.as_deref().filter(|t| !t.is_empty()) {
         let settings = project.settings.effective();
         if id.starts_with("plugin-target:") {
@@ -663,6 +697,7 @@ async fn start_inner(
             .await?;
     }
     let root = &root;
+    super::mcpp::prepare_run(&project, &mut config, cancel, &on_output).await?;
     // Configurations made in the UI name bare tools (`godot`) that may live outside PATH.
     // Maven re-applies too: a config listed before a settings change (daemon toggle,
     // Maven home) keeps the launcher that was current then; re-resolving at launch is
@@ -731,6 +766,7 @@ async fn start_inner(
     }
     // An Android App configuration builds with Gradle before its process starts: this reads the
     // console from here on, so whatever runs Gradle below reports its errors.
+    #[cfg(feature = "full")]
     let (on_output, flush_android_problems) = if matches!(config.kind.as_str(), "gradle" | "android") {
         let (p, dir, problems) = (project.clone(), run_dir.clone(), sink.clone());
         // The configuration's module may be in any of the linked builds.
@@ -761,6 +797,7 @@ async fn start_inner(
     let xcode_container = matches!(config.kind.as_str(), "xcode" | "xcode-test")
         .then(|| xcode_container(&config).map(|c| run_dir.join(c)))
         .flatten();
+    #[cfg(feature = "full")]
     if config.kind == ide_android::run::KIND {
         match android::prepare(host, &project, &mut config, on_output.clone(), cancel).await {
             Ok(stop) => direct_stop = stop,
@@ -954,6 +991,7 @@ fn split_build_log(
 
 /// The parser for a Gradle run in `dir` and the build script its errors without a file go to;
 /// `None` when the build there (or with `any`, every linked one) has no Android modules.
+#[cfg(feature = "full")]
 fn android_build(
     project: &crate::project::Project,
     dir: &Path,
@@ -1189,6 +1227,7 @@ pub async fn run_attach(host: &Host, window: &str, id: RunId, on_output: Channel
     )
 }
 
+#[cfg(feature = "full")]
 mod android;
 pub mod commands;
 pub(crate) mod container;

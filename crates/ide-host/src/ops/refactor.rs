@@ -520,57 +520,66 @@ pub async fn refactor_python_notebook_rename(
     new_name: String,
     edit: WorkspaceEdit,
 ) -> IdeResult<WorkspaceEdit> {
-    let project = host.project(window)?;
-    let syntax = host.syntax().clone();
-    let token = host.begin_request(request);
-    let cancel = token.clone();
-    let result = blocking(move || {
-        let mut edit = edit;
-        if old_name.is_empty()
-            || !edit.files.iter().any(|f| matches!(f, FileEdit::Edit { path, .. } if is_python(path)))
-        {
-            return Ok(edit);
-        }
-        let excludes = project.exclude_globs();
-        // A notebook whose edit the server already carries is left to the server: adding a second
-        // whole-file edit would overlap it and make the whole rename fail.
-        let covered: Vec<PathBuf> = edit
-            .files
-            .iter()
-            .filter_map(|f| match f {
-                FileEdit::Edit { path, .. } => Some(path.to_path_buf()),
-                _ => None,
-            })
-            .collect();
-        let notebooks: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-        ide_vfs::walk_files(&project.root, &excludes, |path| {
-            if !cancel.is_cancelled()
-                && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb"))
-                && !covered.iter().any(|c| c == path)
-            {
-                notebooks.lock().push(path.to_path_buf());
-            }
-        });
-        for path in notebooks.into_inner() {
-            if cancel.is_cancelled() {
-                return Err(ide_core::IdeError::cancelled());
-            }
-            if let Some(renamed) = notebook_rename(&syntax, &path, &old_name, &new_name) {
-                edit.files.push(renamed);
-            }
-        }
-        edit.deduplicate();
-        project.documents.prepare_workspace_edit(&mut edit)?;
+    #[cfg(not(feature = "full"))]
+    {
+        let _ = (host, window, request, old_name, new_name);
         Ok(edit)
-    })
-    .await;
-    host.end_request(request);
-    result
+    }
+    #[cfg(feature = "full")]
+    {
+        let project = host.project(window)?;
+        let syntax = host.syntax().clone();
+        let token = host.begin_request(request);
+        let cancel = token.clone();
+        let result = blocking(move || {
+            let mut edit = edit;
+            if old_name.is_empty()
+                || !edit.files.iter().any(|f| matches!(f, FileEdit::Edit { path, .. } if is_python(path)))
+            {
+                return Ok(edit);
+            }
+            let excludes = project.exclude_globs();
+            // A notebook whose edit the server already carries is left to the server: adding a second
+            // whole-file edit would overlap it and make the whole rename fail.
+            let covered: Vec<PathBuf> = edit
+                .files
+                .iter()
+                .filter_map(|f| match f {
+                    FileEdit::Edit { path, .. } => Some(path.to_path_buf()),
+                    _ => None,
+                })
+                .collect();
+            let notebooks: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+            ide_vfs::walk_files(&project.root, &excludes, |path| {
+                if !cancel.is_cancelled()
+                    && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb"))
+                    && !covered.iter().any(|c| c == path)
+                {
+                    notebooks.lock().push(path.to_path_buf());
+                }
+            });
+            for path in notebooks.into_inner() {
+                if cancel.is_cancelled() {
+                    return Err(ide_core::IdeError::cancelled());
+                }
+                if let Some(renamed) = notebook_rename(&syntax, &path, &old_name, &new_name) {
+                    edit.files.push(renamed);
+                }
+            }
+            edit.deduplicate();
+            project.documents.prepare_workspace_edit(&mut edit)?;
+            Ok(edit)
+        })
+        .await;
+        host.end_request(request);
+        result
+    }
 }
 
 /// One notebook with every reference to the module-level `old` renamed to `new`: a whole-file
 /// replacement, since a cell's ranges are not the file's JSON coordinates. `None` when no code
 /// cell imports the name, or the result would no longer parse as a notebook.
+#[cfg(feature = "full")]
 fn notebook_rename(syntax: &Syntax, path: &Path, old: &str, new: &str) -> Option<FileEdit> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut notebook = ide_notebook::NotebookDocument::from_text(path.to_owned(), text.clone()).ok()?;
@@ -682,6 +691,7 @@ mod tests {
     }
 
     /// A notebook whose code cells are `cells` (`id`, `source`).
+    #[cfg(feature = "full")]
     fn notebook(dir: &Path, cells: &[(&str, &str)]) -> PathBuf {
         let path = dir.join("nb.ipynb");
         let cells: Vec<serde_json::Value> = cells
@@ -698,6 +708,7 @@ mod tests {
         path
     }
 
+    #[cfg(feature = "full")]
     fn renamed_sources(edit: &FileEdit) -> Vec<String> {
         let FileEdit::Edit { edits, .. } = edit else { panic!("expected a whole-file edit") };
         assert_eq!(edits.len(), 1, "a notebook is replaced whole");
@@ -707,6 +718,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "full")]
     fn a_notebook_rename_rewrites_only_the_cells_that_import_the_name() {
         let dir = tempfile::tempdir().unwrap();
         let path = notebook(
@@ -724,6 +736,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "full")]
     fn a_notebook_without_the_name_is_left_out() {
         let dir = tempfile::tempdir().unwrap();
         let path = notebook(dir.path(), &[("a", "print('unrelated')")]);

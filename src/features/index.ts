@@ -11,22 +11,17 @@ import { activate as editorLsp } from "@/editor/lsp";
 import { activate as welcome } from "./welcome";
 import { activate as projectTree } from "./project-tree";
 import { activate as search } from "./search";
-import { activate as dependencies } from "./dependencies";
 import { activate as codeInsight } from "./code-insight";
 import { activate as vcs } from "./vcs";
 import { activate as terminal } from "./terminal";
 import { activate as run } from "./run";
-import { activate as dotnet } from "./dotnet";
-import { activate as unity } from "./unity";
+import { activate as mcpp } from "./mcpp";
 import { activate as runAnything } from "./run-anything";
 import { activate as macros } from "./macros";
 import { activate as debuggerFeature } from "./debugger";
 import { activate as coverage } from "./coverage";
 import { activate as colorPreview } from "./color-preview";
 import { activate as profiler } from "./profiler";
-import { activate as logcat } from "./logcat";
-import { activate as androidPreview } from "./android-preview";
-import { activate as buildTools } from "./build-tools";
 import { activate as build } from "./build";
 import { activate as templates } from "./templates";
 import { activate as todo } from "./todo";
@@ -39,26 +34,11 @@ import { activate as tools } from "./tools";
 import { activate as scratch } from "./scratch";
 import { activate as libraries } from "./libraries";
 import { activate as viewers } from "./viewers";
-import { activate as notebook } from "./notebook";
-import { activate as plots } from "./plots";
-import { activate as pythonConsole } from "./python-console";
-import { activate as django } from "./django";
-import { activate as jinja } from "./jinja";
-import { activate as pythonPackages } from "./python-packages";
 import { activate as web } from "./web";
 import { activate as analysis } from "./analysis";
 import { activate as services } from "./services";
 import { activate as github } from "./github";
 import { activate as httpClient } from "./http-client";
-import { activate as cucumber } from "./cucumber";
-import { activate as pytest } from "./pytest";
-import { activate as rails } from "./rails";
-import { activate as aspnet } from "./aspnet";
-import { activate as thymeleaf } from "./thymeleaf";
-import { activate as jni } from "./jni";
-import { activate as xmlJava } from "./xml-java";
-import { activate as database } from "./database";
-import { activate as graphql } from "./graphql";
 import { activate as deployment } from "./deployment";
 import { activate as agents } from "./agents";
 import { activate as vim } from "./vim";
@@ -81,21 +61,16 @@ const features: Array<[string, Activate]> = [
   ["project-tree", projectTree],
   ["search", search],
   ["code-insight", codeInsight],
-  ["dependencies", dependencies],
   ["vcs", vcs],
   ["terminal", terminal],
   ["run", run],
-  ["dotnet", dotnet],
-  ["unity", unity],
+  ["mcpp", mcpp],
   ["run-anything", runAnything],
   ["macros", macros],
   ["debugger", debuggerFeature],
   ["coverage", coverage],
   ["color-preview", colorPreview],
   ["profiler", profiler],
-  ["logcat", logcat],
-  ["android-preview", androidPreview],
-  ["build-tools", buildTools],
   ["build", build],
   ["templates", templates],
   ["todo", todo],
@@ -106,27 +81,12 @@ const features: Array<[string, Activate]> = [
   ["tools", tools],
   ["scratch", scratch],
   ["libraries", libraries],
-  ["notebook", notebook],
-  ["plots", plots],
-  ["python-console", pythonConsole],
-  ["django", django],
-  ["jinja", jinja],
-  ["python-packages", pythonPackages],
   ["viewers", viewers],
   ["web", web],
   ["analysis", analysis],
   ["services", services],
   ["github", github],
   ["http-client", httpClient],
-  ["cucumber", cucumber],
-  ["pytest", pytest],
-  ["rails", rails],
-  ["aspnet", aspnet],
-  ["thymeleaf", thymeleaf],
-  ["jni", jni],
-  ["xml-java", xmlJava],
-  ["database", database],
-  ["graphql", graphql],
   ["deployment", deployment],
   ["agents", agents],
   ["vim", vim],
@@ -150,7 +110,7 @@ function activateAll(what: string, list: Array<[string, Activate]>): () => void 
 }
 
 /**
- * What the phone's fixed pages (Agents, Editor, Git, Database) and its header need. The rest
+ * What the phone's fixed pages (Agents, Editor, Git) and its header need. The rest
  * start when the user first reaches for them, so opening a project asks the desktop only for
  * what is on screen.
  */
@@ -167,7 +127,6 @@ const PHONE_STARTUP = new Set([
   "vcs",
   "settings",
   ...deferredSettingsPages.map(([name]) => name),
-  "database",
   "agents",
 ]);
 

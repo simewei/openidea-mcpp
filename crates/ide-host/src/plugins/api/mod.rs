@@ -2282,6 +2282,7 @@ impl PluginApi {
     }
 }
 
+#[cfg(feature = "full")]
 impl PluginApi {
     fn database_for_client(
         &self,
@@ -2309,6 +2310,7 @@ impl PluginApi {
 }
 
 impl HostApi for PluginApi {
+    #[cfg(feature = "full")]
     fn database_table_schema(
         &self,
         root: &Path,
@@ -2321,6 +2323,7 @@ impl HostApi for PluginApi {
         let (host, db) = self.database_for_client(root, client, Some(&table.source_id))?;
         host.runtime.block_on(super::database::table_schema(&db, table, cancel, timeout))
     }
+    #[cfg(feature = "full")]
     fn database_connected_sources(
         &self,
         root: &Path,
@@ -2343,6 +2346,7 @@ impl HostApi for PluginApi {
             .collect();
         super::database::connected_sources_across(&dbs)
     }
+    #[cfg(feature = "full")]
     fn database_list_schemas(
         &self,
         root: &Path,
@@ -2355,6 +2359,7 @@ impl HostApi for PluginApi {
         let (host, db) = self.database_for_client(root, client, Some(source_id))?;
         host.runtime.block_on(super::database::list_schemas(&db, source_id, cancel, timeout))
     }
+    #[cfg(feature = "full")]
     fn database_list_tables(
         &self,
         root: &Path,
@@ -2368,6 +2373,7 @@ impl HostApi for PluginApi {
         let (host, db) = self.database_for_client(root, client, Some(source_id))?;
         host.runtime.block_on(super::database::list_tables(&db, source_id, schema, cancel, timeout))
     }
+    #[cfg(feature = "full")]
     fn database_execute_query(
         &self,
         root: &Path,
@@ -2382,6 +2388,7 @@ impl HostApi for PluginApi {
         let (host, db) = self.database_for_client(root, client, Some(source_id))?;
         host.runtime.block_on(super::database::execute_query(&db, source_id, sql, max_rows, cancel, timeout))
     }
+    #[cfg(feature = "full")]
     fn database_open_console(
         &self,
         root: &Path,
@@ -2415,6 +2422,7 @@ impl HostApi for PluginApi {
         );
         Ok(())
     }
+    #[cfg(feature = "full")]
     fn database_open_table_data(
         &self,
         root: &Path,
@@ -2448,6 +2456,7 @@ impl HostApi for PluginApi {
         );
         Ok(())
     }
+    #[cfg(feature = "full")]
     fn database_upsert(&self, root: &Path, source: ide_plugin::PluginDataSource) -> Result<(), HostError> {
         let (host, db) = self.database_host(root)?;
         let id = source.id.clone();
@@ -2461,6 +2470,7 @@ impl HostApi for PluginApi {
         super::database::changed(&host, root);
         Ok(())
     }
+    #[cfg(feature = "full")]
     fn database_remove(&self, root: &Path, id: &str) -> Result<(), HostError> {
         let (host, db) = self.database_host(root)?;
         host.runtime.block_on(db.remove_plugin_source(self.pkg.id(), id)).map_err(super::database::error)?;
@@ -2471,10 +2481,12 @@ impl HostApi for PluginApi {
         super::database::changed(&host, root);
         Ok(())
     }
+    #[cfg(feature = "full")]
     fn database_sources(&self, root: &Path) -> Result<Vec<String>, HostError> {
         let (_, db) = self.database_host(root)?;
         db.plugin_sources(self.pkg.id()).map_err(super::database::error)
     }
+    #[cfg(feature = "full")]
     fn database_credential(&self, root: &Path, id: &str, password: String) -> Result<(), HostError> {
         let (host, db) = self.database_host(root)?;
         let source = db.plugin_source(self.pkg.id(), id).map_err(super::database::error)?;
@@ -2484,6 +2496,7 @@ impl HostApi for PluginApi {
         }
         Ok(())
     }
+    #[cfg(feature = "full")]
     fn database_connect(
         &self,
         root: &Path,

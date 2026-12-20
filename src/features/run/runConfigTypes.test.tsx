@@ -1073,7 +1073,11 @@ describe("Run/Debug Configurations tree", () => {
     render(<EditConfigsOverlay />);
     expect(screen.getByText("No run configurations added.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add New Configuration" }));
-    fireEvent.click(await screen.findByText("Program"));
+    expect(await screen.findByText("Program")).toBeInTheDocument();
+    expect(screen.queryByText("Android App")).toBeNull();
+    expect(screen.queryByText("Flutter")).toBeNull();
+    expect(screen.queryByText("Unity Editor")).toBeNull();
+    fireEvent.click(screen.getByText("Program"));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Unnamed");
     fireEvent.change(screen.getByLabelText("Executable"), { target: { value: "./server" } });
     fireEvent.change(screen.getByLabelText("Program arguments"), { target: { value: "--port 1" } });
@@ -1098,7 +1102,7 @@ describe("Run/Debug Configurations tree", () => {
 
 describe("debug-only types (Remote JVM Debug)", () => {
   const remote: RunConfigTypeContribution = {
-    id: "test-remote",
+    id: "plugin:test:remote",
     label: "Test Remote",
     icon: "debug",
     defaults: { port: "5005" },

@@ -1,15 +1,7 @@
 /** Bounded, read-only detection for project roots, including collapsed workspace members. */
-import { initAndroidModules, useAndroidModules } from "@/platform/android";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
-import { isSameOrInside } from "@/platform/paths";
-import { detectProjectTypes, hasDotnetMarker, isProjectMarker, type ProjectType } from "@/ui/projectType";
+import { detectProjectTypes, isProjectMarker, type ProjectType } from "@/ui/projectType";
 import { useProjectTree } from "./store";
-
-/** A Gradle root holding an Android module of the last sync is an Android project. */
-function refine(root: string, type: ProjectType | null): ProjectType | null {
-  if (type !== "gradle") return type;
-  return useAndroidModules.getState().modules.some((m) => isSameOrInside(m.dir, root)) ? "android" : type;
-}
 
 async function detect(root: string) {
   const entries = await call(commands.fsReadDir(root));
@@ -19,8 +11,7 @@ async function detect(root: string) {
       return kind === "file" ? [e.name] : kind === "dir" ? [`${e.name}/`] : [];
     }),
   );
-  const types = detectProjectTypes(files);
-  return { type: refine(root, types[0] ?? null), types, dotnet: hasDotnetMarker(files) };
+  return detectProjectTypes(files);
 }
 
 /**
@@ -80,7 +71,7 @@ export async function ensureMenuProjectType(path: string): Promise<void> {
       if (!menuTypes.has(p)) {
         try {
           // oxlint-disable-next-line no-await-in-loop -- each level is read only when the level below carried no markers
-          menuTypes.set(p, (await detect(p)).types);
+          menuTypes.set(p, await detect(p));
         } catch {
           // An unreadable root stays unknown; the menu falls back to the store's first hit.
         }
@@ -91,7 +82,7 @@ export async function ensureMenuProjectType(path: string): Promise<void> {
     if (!cached) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- each level is read only when the level below carried no markers
-        cached = (await detect(p)).types;
+        cached = await detect(p);
       } catch {
         cached = [];
       }
@@ -112,8 +103,6 @@ export function initProjectTypes(): () => void {
     const roots = members ?? [root];
     const pending = new Set(roots);
     const versions = new Map<string, number>();
-    /** Per root: holds a .NET solution or project. Known for every root once each was read. */
-    const dotnetRoots = new Map<string, boolean>();
     let active = 0;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,22 +113,17 @@ export function initProjectTypes(): () => void {
         const version = versions.get(path) ?? 0;
         active++;
         void detect(path)
-          .catch(() => ({ type: null, types: [] as ProjectType[], dotnet: false }))
-          .then(({ type, types, dotnet }) => {
+          .catch(() => [] as ProjectType[])
+          .then((types) => {
             if (disposed || (versions.get(path) ?? 0) !== version) return;
-            dotnetRoots.set(path, dotnet);
             menuTypes.set(path, types);
-            const anyDotnet = dotnetRoots.size === roots.length ? [...dotnetRoots.values()].some(Boolean) : null;
+            const type = types[0];
             useProjectTree.setState((s) => {
-              const patch: Partial<typeof s> = {};
-              if (s.projectTypes.get(path) !== (type ?? undefined)) {
-                const projectTypes = new Map(s.projectTypes);
-                if (type) projectTypes.set(path, type);
-                else projectTypes.delete(path);
-                patch.projectTypes = projectTypes;
-              }
-              if (anyDotnet !== null && anyDotnet !== s.dotnet) patch.dotnet = anyDotnet;
-              return Object.keys(patch).length ? patch : s;
+              if (s.projectTypes.get(path) === type) return s;
+              const projectTypes = new Map(s.projectTypes);
+              if (type) projectTypes.set(path, type);
+              else projectTypes.delete(path);
+              return { projectTypes };
             });
           })
           .finally(() => {
@@ -175,15 +159,9 @@ export function initProjectTypes(): () => void {
   const project = useProjectTree.subscribe((s, prev) => {
     if (s.root !== prev.root || s.members !== prev.members) load();
   });
-  const android = initAndroidModules();
-  const synced = useAndroidModules.subscribe((s, prev) => {
-    if (s.modules !== prev.modules) load();
-  });
   load();
   return () => {
     project();
-    synced();
-    android();
     reset?.();
   };
 }

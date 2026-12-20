@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { activateSettingsPages as agentsPages } from "./features/agents/settingsPages";
 import { installLocaleSync } from "./features/app/locale";
-import { activateSettingsPages as databasePages } from "./features/database/settingsPages";
 import { deferredSettingsPages } from "./features/deferredSettingsPages";
 import { activateSettingsPages as pluginsPages } from "./features/plugins/settingsPages";
 import { activate as projectTrust } from "./features/project-trust";
@@ -36,7 +35,6 @@ export function bootSettingsWindow(parent: string): ComponentType {
     ["agents", agentsPages],
     ["terminal", embeddedTerminal],
     ["vcs", vcsPages],
-    ["database", databasePages],
     // Test Connection may ask for an SSH key's passphrase here.
     ["askpass", activateAskpassPrompts],
   ]);

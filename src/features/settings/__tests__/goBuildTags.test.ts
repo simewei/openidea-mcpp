@@ -33,8 +33,6 @@ describe("Go build tags", () => {
       custom: "integration debug",
       experiments: "loopvar",
     });
-    const page = LANGUAGE_PAGES.find((p) => p.id === "languages.go.buildTags")!;
-    expect(page.defaultScope).toBe("project");
-    expect(page.ownScopeSwitch).toBe(true);
+    expect(LANGUAGE_PAGES.some((p) => p.id === "languages.go.buildTags")).toBe(false);
   });
 });

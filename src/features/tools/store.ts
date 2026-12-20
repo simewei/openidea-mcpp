@@ -234,6 +234,18 @@ export function toolByName(name: string): ToolInfo | undefined {
   return useTools.getState().tools.find((t) => t.name === name);
 }
 
+/** A plugin or a server may ask for a tool outside the default project toolchain. */
+export async function resolveTool(name: string): Promise<ToolInfo | undefined> {
+  if (!useTools.getState().loaded && !toolsBackend().info) await refreshTools();
+  const known = toolByName(name);
+  if (known) return known;
+  const tool = await toolsBackend()
+    .info?.(name)
+    .catch(() => undefined);
+  if (tool && !toolByName(name)) useTools.setState((state) => ({ tools: [...state.tools, tool] }));
+  return tool;
+}
+
 /**
  * Installs `name` (or reinstalls it). Resolves with the new info, or null on
  * failure / cancellation (already reported). Restarts language servers of that

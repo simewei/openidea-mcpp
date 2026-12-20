@@ -154,7 +154,8 @@ impl Syntax {
     /// queries, language definitions, tree-sitter crate versions; see
     /// `build.rs`); persistent caches of [`Syntax::tags`] key on it.
     pub fn fingerprint(&self) -> String {
-        env!("SYNTAX_SOURCE_HASH").to_owned()
+        // Both editions share sources and a lockfile, but index different grammars.
+        format!("{}-{}", env!("SYNTAX_SOURCE_HASH"), SPECS.len())
     }
 
     /// Whether a tree-sitter grammar is bundled for this language.

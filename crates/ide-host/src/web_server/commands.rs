@@ -396,6 +396,7 @@ pub fn register(dispatcher: &mut Dispatcher, shell: Arc<WebShellState>) {
         ("plugin_catalog", Always),
         ("plugin_installed_intellij_themes", Always),
         ("git_credentials", Always),
+        #[cfg(feature = "full")]
         ("android_devices", Trusted),
         ("clipboard_file_list", Always),
     ] {

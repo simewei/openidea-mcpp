@@ -9,6 +9,15 @@ license.workspace = true
 name = "openidea-server"
 path = "src/bin/server.rs"
 
+[features]
+full = [
+    "ide-language/full",
+    "dep:ide-notebook", "ide-lsp/notebook",
+    "dep:ide-db",
+    "dep:ide-android", "dep:ide-android-preview", "ide-build/android", "ide-sdk/android-preview",
+    "dep:ide-flutter",
+]
+
 [dependencies]
 aho-corasick = "1"
 encoding_rs.workspace = true
@@ -39,8 +48,8 @@ ide-heap.workspace = true
 ide-jvm-attach.workspace = true
 ide-jvm-inspect.workspace = true
 ide-streams.workspace = true
-ide-android.workspace = true
-ide-android-preview = { path = "../ide-android-preview" }
+ide-android = { workspace = true, optional = true }
+ide-android-preview = { path = "../ide-android-preview", optional = true }
 ide-build.workspace = true
 ide-analysis.workspace = true
 ide-coverage.workspace = true
@@ -54,20 +63,20 @@ ignore.workspace = true
 base64.workspace = true
 getrandom = "0.3"
 globset.workspace = true
-ide-db.workspace = true
+ide-db = { workspace = true, optional = true }
 ide-ssh.workspace = true
 ide-remote.workspace = true
 ide-web.workspace = true
 ide-jsonrpc.workspace = true
 ide-ai.workspace = true
 ide-agent.workspace = true
-ide-notebook.workspace = true
+ide-notebook = { workspace = true, optional = true }
 ide-extension.workspace = true
 ide-plugin.workspace = true
 ide-tools = { path = "../ide-tools" }
 ide-scaffold.workspace = true
 ide-docker = { path = "../ide-docker" }
-ide-flutter = { path = "../ide-flutter" }
+ide-flutter = { path = "../ide-flutter", optional = true }
 semver = "1"
 serde.workspace = true
 jsonschema = { version = "0.33", default-features = false }

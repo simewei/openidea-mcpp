@@ -35,8 +35,7 @@ const close = () => useNewFile.setState({ request: null });
 export function NewFileDialogHost() {
   const { request, seq } = useNewFile();
   const templates = useFileTemplates((s) => s.templates);
-  const unity = useProject((s) => !!s.project?.unity);
-  const enabled = useMemo(() => availableFileTemplates(templates, unity), [templates, unity]);
+  const enabled = useMemo(() => availableFileTemplates(templates), [templates]);
   const [picked, setPicked] = useState<{ seq: number; id: string } | null>(null);
   if (!request) return null;
   const id = request.templateId ?? (picked?.seq === seq ? picked.id : undefined);

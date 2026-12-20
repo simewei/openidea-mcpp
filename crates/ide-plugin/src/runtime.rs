@@ -174,22 +174,32 @@ pub trait HostApi: Send + Sync {
         Err(HostError::Invalid("Database table grid opening is unavailable on this host".into()))
     }
     /// Creates/replaces this plugin's non-secret project connection settings.
-    fn database_upsert(&self, root: &Path, source: crate::PluginDataSource) -> Result<(), HostError>;
+    fn database_upsert(&self, _root: &Path, _source: crate::PluginDataSource) -> Result<(), HostError> {
+        Err(HostError::Invalid("Database subsystem is unavailable on this host".into()))
+    }
     /// Removes only an owned data source and its credentials.
-    fn database_remove(&self, root: &Path, id: &str) -> Result<(), HostError>;
+    fn database_remove(&self, _root: &Path, _id: &str) -> Result<(), HostError> {
+        Err(HostError::Invalid("Database subsystem is unavailable on this host".into()))
+    }
     /// Private ids of only this plugin's sources.
-    fn database_sources(&self, root: &Path) -> Result<Vec<String>, HostError>;
+    fn database_sources(&self, _root: &Path) -> Result<Vec<String>, HostError> {
+        Err(HostError::Invalid("Database subsystem is unavailable on this host".into()))
+    }
     /// Writes a password to the Database credential store, without a read path.
-    fn database_credential(&self, root: &Path, id: &str, password: String) -> Result<(), HostError>;
+    fn database_credential(&self, _root: &Path, _id: &str, _password: String) -> Result<(), HostError> {
+        Err(HostError::Invalid("Database subsystem is unavailable on this host".into()))
+    }
     /// Requests normal connection/introspection in the invoking project's window.
     fn database_connect(
         &self,
-        root: &Path,
-        client: &str,
-        id: &str,
-        cancel: &CancellationToken,
-        timeout: Duration,
-    ) -> Result<(), HostError>;
+        _root: &Path,
+        _client: &str,
+        _id: &str,
+        _cancel: &CancellationToken,
+        _timeout: Duration,
+    ) -> Result<(), HostError> {
+        Err(HostError::Invalid("Database subsystem is unavailable on this host".into()))
+    }
     /// Sends `method` to the running language server named `server` of the project at
     /// `root`: a request (the result as JSON), or with `notify` a notification (`null`).
     /// `params` is JSON. Never starts a server.

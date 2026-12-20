@@ -939,8 +939,32 @@ pub async fn android_preview_render(
     result
 }
 
+/// The Android modules of the last Gradle sync with their build variants, for the Build Variant
+/// chooser and the Android run / test configurations. Reading the sync's cache runs nothing.
+#[command(trust = always)]
+pub async fn android_modules(host: &Host, window: &str) -> IdeResult<Vec<ide_build::android::AndroidModule>> {
+    let project = host.project(window)?;
+    let (root, cache, settings) = (project.root.clone(), project.build_cache_dir(), project.settings.effective());
+    blocking(move || Ok(ide_build::android_modules(&root, &cache, &settings))).await
+}
+
+/// The project's Android SDK and what it lacks (Settings › Languages & Frameworks › Android).
+/// Only reads files.
+#[command(trust = always)]
+pub async fn android_sdk_status(host: &Host, window: &str) -> IdeResult<crate::android_env::AndroidSdkStatus> {
+    let project = host.project(window)?;
+    blocking(move || {
+        // An `.envrc` still loading may name the SDK.
+        ide_core::project_env::wait(&project.root, &ide_core::CancellationToken::new());
+        Ok(crate::android_env::status(&project))
+    })
+    .await
+}
+
 ide_command::domain!(
     android_preview:
+    android_modules,
+    android_sdk_status,
     android_preview_clear_cache,
     android_preview_download_jdk,
     android_preview_install_engine,

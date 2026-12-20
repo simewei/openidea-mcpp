@@ -1,5 +1,6 @@
 id = "cpp"
 name = "C++"
+filenames = ["build.mcpp"]
 extensions = ["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "ipp", "tpp", "inl", "ixx", "cppm"]
 first-line = "^\\s*(?:(?://|/\\*).*-\\*-\\s*(?:[Mm][Oo][Dd][Ee]\\s*:\\s*)?[Cc]\\+\\+\\s*(?:;.*)?-\\*-|//\\s*\\w+\\s+standard\\s+header(?:\\s*\\(core\\))?\\s*$)"
 line-comment = "//"
@@ -29,8 +30,17 @@ name = "sourcekit-lsp"
 command = "sourcekit-lsp"
 root-markers = ["buildServer.json"]
 require-root-marker = true
-replaces = ["clangd"]
+replaces = ["mcppls", "clangd"]
 install-hint = "Ships with the Swift toolchain / Xcode (xcrun sourcekit-lsp); https://www.swift.org/install"
+
+[[language-servers]]
+name = "mcppls"
+command = "mcppls"
+args = ["serve"]
+root-markers = ["mcpp.toml"]
+require-root-marker = true
+replaces = ["clangd"]
+initialization-options = { completion = { triggerOnSpace = true }, buildTool = "offline", buildProgram = { apply = "manual" } }
 
 [[language-servers]]
 name = "clangd"

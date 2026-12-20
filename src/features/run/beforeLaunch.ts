@@ -28,6 +28,7 @@ export const BUILD_ACTION = "build.buildProject";
  * location of its own, or the location is outside every attached project.
  */
 export function configBuildRoot(config: RunConfig, project = useProject.getState().project): string | null {
+  if (config.kind === "mcpp" && config.params?.mcppRoot) return config.params.mcppRoot;
   if (!project?.workspace) return null;
   const base = config.module ?? config.cwd ?? "";
   if (!base) return null;

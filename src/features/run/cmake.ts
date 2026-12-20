@@ -1,3 +1,5 @@
+import { mcppRootFor } from "./mcpp";
+import { joinPath } from "./links";
 import { buildTask } from "./buildTask";
 import type { RunConfig } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
@@ -105,6 +107,8 @@ export function reloadCMakeProjects(
   for (const config of configs) {
     if (config.params?.[NEEDS_CONFIGURE] !== "true") continue;
     if (config.module) continue;
+    const source = joinPath(root, config.cwd || ".");
+    if (mcppRootFor(source, configs, root) === source) continue;
     const key = JSON.stringify([root, config.id, config.command, config.args, config.env]);
     if (reloaded.has(key)) continue;
     reloaded.add(key);

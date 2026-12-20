@@ -1499,7 +1499,7 @@ async fn kotlin() {
     smoke("kotlin", KOTLIN).await;
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "full"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs fwcd kotlin-language-server, Android SDK 36, Gradle and JDKs 17 and 21"]
 async fn kotlin_android_classpath() {

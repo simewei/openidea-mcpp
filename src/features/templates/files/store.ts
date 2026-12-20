@@ -38,7 +38,10 @@ const isBase = (id: string) => BUILTIN_IDS.has(id) || contributed().some((t) => 
 
 export function mergeFileTemplates(c: Pick<Customizations, "templates" | "deleted">): FileTemplate[] {
   const deleted = new Set(c.deleted);
-  const base = [...BUILTIN_FILE_TEMPLATES, ...contributed()];
+  const base = [
+    ...BUILTIN_FILE_TEMPLATES.filter((t) => !["jupyter", "csharp", "razor", "asmdef", "asmref"].includes(t.id)),
+    ...contributed(),
+  ];
   const out = base
     .filter((t) => !deleted.has(t.id))
     .map((t) => {
@@ -139,9 +142,8 @@ function commit(custom: Customizations, scheme = useFileTemplates.getState().sch
 
 const custom = () => useFileTemplates.getState().custom;
 
-/** Settings keeps every template. Creation commands and the chooser follow the open project. */
-export function availableFileTemplates(templates: FileTemplate[], unity = !!useProject.getState().project?.unity) {
-  return templates.filter((t) => t.enabled !== false && (unity || (t.id !== "asmdef" && t.id !== "asmref")));
+export function availableFileTemplates(templates: FileTemplate[]) {
+  return templates.filter((t) => t.enabled !== false);
 }
 
 export const fileTemplates = () => useFileTemplates.getState().templates;
@@ -244,6 +246,6 @@ export function reloadFileTemplates() {
 /** Follows the open project (its scheme and Project templates). */
 export function watchTemplateProject(): () => void {
   return useProject.subscribe((s, prev) => {
-    if (s.project?.root !== prev.project?.root || !!s.project?.unity !== !!prev.project?.unity) reloadFileTemplates();
+    if (s.project?.root !== prev.project?.root) reloadFileTemplates();
   });
 }

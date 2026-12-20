@@ -510,6 +510,19 @@ pub(crate) fn create_with_owner(
         return Err(IdeError::invalid(e));
     }
     let mut values = with_defaults(def, name, &req.values);
+    if def.id == "mcpp" {
+        if !matches!(values.get("kind").map(String::as_str), Some("bin" | "lib")) {
+            return Err(IdeError::invalid("Unknown MCPP template"));
+        }
+        if name.starts_with('-')
+            || name.split('.').any(|part| {
+                part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            })
+        {
+            return Err(IdeError::invalid("Invalid MCPP package name"));
+        }
+        values.insert("name".into(), name.to_owned());
+    }
     if def.service.as_ref().is_some_and(|s| s.provider == Provider::DotnetNew) {
         providers::without_default_options(&mut values, cancel);
     }

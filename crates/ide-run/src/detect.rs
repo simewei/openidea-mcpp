@@ -144,6 +144,69 @@ pub(crate) fn detect_cmake_only(
     out
 }
 
+/// Desktop C++ discovery. Only inspect build markers here. The build tool resolves
+/// executable names and dependencies when a command actually needs them.
+pub(crate) fn detect_cpp(
+    root: &Path,
+    settings: &ide_core::settings::CMakeSettings,
+    toolchains: &[ide_core::settings::Toolchain],
+    skip_dir: &dyn Fn(&Path) -> bool,
+) -> Vec<RunConfig> {
+    use ide_core::project_roots::{SEARCH_DEPTH, discover_matching_skipping, mcpp_choice};
+    let mut out = Vec::new();
+    let mut packages =
+        discover_matching_skipping(root, SEARCH_DEPTH, false, &ide_core::CancellationToken::new(), skip_dir, |dir| {
+            dir.join("mcpp.toml").is_file()
+        });
+    // Workspaces can group members under src/, which general project discovery skips.
+    let src = root.join("src");
+    if root.join("mcpp.toml").is_file() && src.is_dir() && !src.is_symlink() && !skip_dir(&src) {
+        packages.extend(ide_core::project_roots::discover_skipping(&src, &["mcpp.toml"], skip_dir));
+        packages.sort();
+        packages.dedup();
+    }
+    for dir in &packages {
+        let Some(choice) = mcpp_choice(dir) else { continue };
+        if choice == "cmake" {
+            continue;
+        }
+        let path = ide_core::ipc_path::to_ipc(dir);
+        let scope = Scope::new(root, dir);
+        for action in ["run", "build", "test"] {
+            let mut item = config(
+                scope.id(&format!("mcpp:{action}")),
+                scope.name(&format!("MCPP · {action}")),
+                "mcpp",
+                "mcpp",
+                &[action],
+            )
+            .in_dir(Some(dir.clone()));
+            item.is_test = action == "test";
+            if action == "run" {
+                item.debug_adapter = Some("lldb-dap".into());
+            }
+            item.extras.params.insert("mcppRoot".into(), path.to_string());
+            item.extras.params.insert("mcppAction".into(), action.into());
+            if dir.join("CMakeLists.txt").is_file() {
+                item.extras.params.insert("buildSystemRoot".into(), path.to_string());
+                item.extras.params.insert("buildSystemChoice".into(), choice.into());
+            }
+            out.push(item);
+        }
+    }
+    let preferred = |dir: &Path| matches!(mcpp_choice(dir), Some("mcpp" | "ask"));
+    if preferred(root) {
+        detect_cmake_projects(root, None, Some((settings, toolchains)), skip_dir, &mut out);
+    } else {
+        let skip = |dir: &Path| skip_dir(dir) || preferred(dir);
+        out.extend(detect_cmake_only(root, settings, toolchains, skip_dir));
+        detect_projects(root, &["Makefile", "makefile", "GNUmakefile"], detect_make, &skip, &mut out);
+        detect_projects(root, &["justfile", "Justfile", ".justfile"], detect_just, &skip, &mut out);
+    }
+    crate::external::detect(root, &mut out);
+    out
+}
+
 fn detect_cmake_projects(
     root: &Path,
     profiles: Option<&[ide_core::settings::CMakeProfile]>,
@@ -151,7 +214,17 @@ fn detect_cmake_projects(
     skip_dir: &dyn Fn(&Path) -> bool,
     out: &mut Vec<RunConfig>,
 ) {
-    for dir in ide_core::project_roots::discover_skipping(root, &["CMakeLists.txt"], skip_dir) {
+    for dir in ide_core::project_roots::discover_matching_skipping(
+        root,
+        ide_core::project_roots::SEARCH_DEPTH,
+        true,
+        &ide_core::CancellationToken::new(),
+        skip_dir,
+        |dir| {
+            dir.join("CMakeLists.txt").is_file()
+                && !matches!(ide_core::project_roots::mcpp_choice(dir), Some("mcpp" | "ask"))
+        },
+    ) {
         let start = out.len();
         if dir == root {
             cmake::detect(&dir, profiles, out);
@@ -162,6 +235,12 @@ fn detect_cmake_projects(
                 cmake::presets::profiles(&dir, &presets_only, toolchains)
             });
             cmake::detect(&dir, nested.as_deref(), out);
+        }
+        if ide_core::project_roots::mcpp_choice(&dir) == Some("cmake") {
+            for item in &mut out[start..] {
+                item.extras.params.insert("buildSystemRoot".into(), ide_core::ipc_path::to_ipc(&dir));
+                item.extras.params.insert("buildSystemChoice".into(), "cmake".into());
+            }
         }
         if dir != root {
             let scope = Scope::new(root, &dir);
@@ -2043,5 +2122,57 @@ mod tests {
         // A Dart package has no `lib/main.dart` entry point, so it is not a Flutter app.
         fs::write(dir.path().join("pubspec.yaml"), "dependencies:\n  flutter:\n    sdk: flutter\n").unwrap();
         assert!(!hides_detected_kind(dir.path(), "make"));
+    }
+}
+
+#[cfg(test)]
+mod mcpp_tests {
+    use super::*;
+
+    #[test]
+    fn mcpp_routes_members_without_importing_sibling_toolchains() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in [
+            "mcpp.toml",
+            "package.json",
+            "Cargo.toml",
+            "Makefile",
+            "pubspec.yaml",
+            "CMakeLists.txt",
+            "src/intro/mcpp.toml",
+            "examples/independent/CMakeLists.txt",
+            "target/generated/mcpp.toml",
+        ] {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        let detect = || detect_cpp(root, &Default::default(), &[], &|_| false);
+        let configs = detect();
+        assert!(configs.iter().all(|c| matches!(c.kind.as_str(), "mcpp" | "cmake")));
+        assert_eq!(configs.iter().filter(|c| c.kind == "mcpp" && c.is_test).count(), 2);
+        assert!(
+            configs
+                .iter()
+                .filter(|c| c.kind == "cmake")
+                .all(|c| crate::scope::owner(root, c) == root.join("examples/independent"))
+        );
+        assert!(configs.iter().any(|c| c.kind == "cmake"));
+        fs::create_dir(root.join(".openidea")).unwrap();
+        let choice = root.join(".openidea/build-system.local");
+        fs::write(&choice, "mcpp").unwrap();
+        assert!(
+            detect().iter().any(|c| c.kind == "mcpp" && c.debug_adapter.is_some() && c.cwd.as_deref() == Some(root))
+        );
+        fs::write(&choice, "cmake").unwrap();
+        let cmake = detect();
+        assert!(
+            cmake
+                .iter()
+                .any(|c| c.kind == "cmake" && c.extras.params.get("buildSystemChoice").is_some_and(|v| v == "cmake"))
+        );
+        assert!(!cmake.iter().any(|c| c.kind == "mcpp" && c.cwd.as_deref() == Some(root)));
+        assert!(cmake.iter().any(|c| c.kind == "mcpp" && c.cwd.as_deref() == Some(root.join("src/intro").as_path())));
     }
 }

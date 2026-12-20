@@ -21,14 +21,8 @@ import { useRowHeight } from "@/ui/density";
 import type { RunConfig } from "@/platform/ipc";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
 import { useDebugRunSessions } from "@/workbench/contributions";
-import { commandLine, configIcon, groupConfigs } from "./configs";
-import {
-  cmakeChooserConfigs,
-  cmakeConfigName,
-  cmakeDebugUnavailable,
-  isCMakeCTest,
-  isCMakeProjectConfig,
-} from "./cmake";
+import { commandLine, configIcon, projectDebugUnavailable, groupConfigs } from "./configs";
+import { cmakeChooserConfigs, cmakeConfigName, isCMakeCTest, isCMakeProjectConfig } from "./cmake";
 import { targetName } from "./remote";
 import {
   canDeleteConfig,
@@ -293,7 +287,7 @@ function ConfigChooser() {
       toggleAllConfigurations();
       return;
     }
-    if (row.type === "config" && how === "debug" && cmakeDebugUnavailable(row.config)) return;
+    if (row.type === "config" && how === "debug" && projectDebugUnavailable(row.config)) return;
     close();
     if (row.type === "edit") {
       void executeAction("run.editConfigs");
@@ -378,7 +372,7 @@ function ConfigChooser() {
     const row: Row = { type: "config", key: `c:${c.id}`, config: c, indices: null };
     return [
       { label: "Run", icon: "run", run: () => activate(row, "run") },
-      ...(cmakeDebugUnavailable(c) ? [] : [{ label: "Debug", icon: "debug", run: () => activate(row, "debug") }]),
+      ...(projectDebugUnavailable(c) ? [] : [{ label: "Debug", icon: "debug", run: () => activate(row, "debug") }]),
       { kind: "header", label: "Configuration" },
       { label: "Edit…", icon: "edit", run: () => activate(row, "edit") },
       { label: pinned.includes(c.id) ? "Unpin" : "Pin", icon: "pin", run: () => togglePinned(c.id) },
@@ -599,7 +593,7 @@ function ConfigChooser() {
                         activate(r, "run");
                       }}
                     />
-                    {!cmakeDebugUnavailable(c) && (
+                    {!projectDebugUnavailable(c) && (
                       <IconButton
                         icon="debug"
                         size="small"

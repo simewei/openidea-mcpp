@@ -190,11 +190,6 @@ describe("languages settings", () => {
     expect(PHP_LANGUAGE_LEVELS.at(-1)).toBe("5.6");
   });
 
-  it("finds the PHP page by its language level", () => {
-    const php = LANGUAGE_PAGES.find((p) => p.id === "languages.php")!;
-    expect(php.keywords).toContain("language level");
-  });
-
   it("keeps Prettier opt-in on save and normalizes its enabled languages", () => {
     expect(validateLanguages({}).prettier).toMatchObject({ prefer: false, runOnSave: false, path: "" });
     expect(
@@ -448,53 +443,15 @@ describe("language pages", () => {
     expect(tree.map((n) => n.title)).toEqual(["Languages & Frameworks"]);
     const langs = tree.find((n) => n.title === "Languages & Frameworks")!;
     expect(langs.children.map((n) => n.title)).toEqual([
-      ".NET",
-      "Android",
-      "Flutter",
-      "Go",
-      "Java",
-      "JavaScript Runtime",
+      "Xcode",
       "Markdown",
       "JSON Schema Mappings",
       "Python",
-      "PHP",
       "Prettier",
       "oxfmt",
       "Biome",
       "dprint",
-      "Ruby",
-      "Rust",
-      "Swift",
-      "TypeScript",
-      "Unity",
-      "Zig",
     ]);
-  });
-
-  it("puts the Python pages in a Python folder, in PyCharm's order", () => {
-    const tree = buildPageTree(LANGUAGE_PAGES.map((p) => ({ ...p, component: p.component! })));
-    const langs = tree.find((n) => n.title === "Languages & Frameworks")!;
-    const python = langs.children.find((n) => n.title === "Python")!;
-    expect(python.children.map((n) => n.title)).toEqual([
-      "All Interpreters",
-      "Dependencies",
-      "Docstrings",
-      "Testing",
-      "Profiler",
-      "Ruff",
-      "Black formatter",
-    ]);
-    expect(python.children.map((n) => n.key)).toEqual([
-      "python.interpreters",
-      "python.interpreter",
-      "python.docstrings",
-      "python.testing",
-      "python.profiler",
-      "python.ruff",
-      "python.black",
-    ]);
-    // The folder itself has no page body: it links to the pages below it.
-    expect(python.page?.component).toBeUndefined();
   });
 
   it("filters packages and shortens home paths", () => {

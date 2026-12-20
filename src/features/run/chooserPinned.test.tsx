@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const ipc = vi.hoisted(() => ({ runConfigs: vi.fn() }));
+const ipc = vi.hoisted(() => ({ runConfigs: vi.fn(), mcppSelectBuildSystem: vi.fn() }));
 vi.mock("@/platform/ipc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/ipc")>()),
   isTauri: () => true,
@@ -10,6 +10,10 @@ vi.mock("@/platform/ipc", async (importOriginal) => ({
 
 import type { RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { executeAction } from "@/platform/actions";
+import { setContext } from "@/platform/context";
+import { MessagesHost } from "@/workbench/messages";
+import { registerBuildSystemChooser } from "./buildSystem";
 import { cmakeConfigName } from "./cmake";
 import { buildRows, ConfigChooserOverlay } from "./ConfigChooser";
 import { loadConfigs, resetRuns, selectConfig, toggleAllConfigurations, togglePinned, useRun } from "./store";
@@ -52,6 +56,55 @@ const names = (rows: ReturnType<typeof buildRows>) =>
           : r.type,
   );
 
+it("offers the MCPP or CMake choice once per root, then lets the user switch explicitly", async () => {
+  const buildSystemRoot = "/pinned/score";
+  const mcpp = {
+    ...config("mcpp:run", "mcpp"),
+    params: { mcppRoot: buildSystemRoot, mcppAction: "run", buildSystemRoot, buildSystemChoice: "ask" },
+  };
+  const cmake = {
+    ...config("cmake:app", "cmake-application"),
+    params: { buildSystemRoot, buildSystemChoice: "cmake" },
+  };
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [mcpp] });
+  ipc.mcppSelectBuildSystem.mockResolvedValue({ status: "ok", data: null });
+  setContext("projectOpen", true);
+  const dispose = registerBuildSystemChooser();
+  try {
+    render(<MessagesHost />);
+    await act(async () => loadConfigs());
+    expect(screen.getByRole("dialog")).toHaveTextContent(buildSystemRoot);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
+    await act(async () => loadConfigs());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ipc.mcppSelectBuildSystem).not.toHaveBeenCalled();
+
+    const saved = { ...mcpp, detected: false, params: { ...mcpp.params, buildSystemChoice: "cmake" } };
+    ipc.runConfigs.mockResolvedValue({ status: "ok", data: [cmake, saved] });
+    act(() => void executeAction("run.chooseBuildSystem"));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Use CMake" })));
+    expect(ipc.mcppSelectBuildSystem).toHaveBeenCalledWith(buildSystemRoot, "cmake");
+    expect(useRun.getState().selectedId).toBe(cmake.id);
+    expect(useRun.getState().configs).toContainEqual(saved);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    dispose();
+    setContext("projectOpen", false);
+  }
+});
+
+it("discards a stale single-file launch inside MCPP and preserves manual configurations", async () => {
+  const mcpp = { ...config("mcpp:run", "mcpp"), params: { mcppRoot: "/pinned", mcppAction: "run" } };
+  const temp = config("context:file:src/main.cpp", "cc");
+  const manual = { ...config("manual", "cc"), detected: false };
+  localStorage.setItem("openidea.run.temporary.v2:/pinned", JSON.stringify([temp]));
+  useRun.setState({ selectedId: temp.id });
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [manual, mcpp] });
+  await loadConfigs();
+  expect(useRun.getState().configs).toEqual([manual, mcpp]);
+  expect(useRun.getState().selectedId).toBe(mcpp.id);
+});
+
 it("lists pinned configurations first, in pin order, and not again in their group", () => {
   expect(names(buildRows(configs, "", null, [], ["serve", "App", "gone"]))).toEqual([
     "[Pinned]",
@@ -68,16 +121,18 @@ it("lists pinned configurations first, in pin order, and not again in their grou
   expect(names(buildRows(configs, "s", null, [], ["serve"]))).toEqual(["[Pinned]", "serve", "---", "edit"]);
 });
 
-it("moves a selection the IDE made to an Android app the Gradle sync found, never a chosen one", async () => {
+it("keeps the current selection and a manual choice when an Android configuration is loaded", async () => {
   await loadConfigs();
   expect(useRun.getState().selectedId).toBe("serve");
-  // The Gradle sync found an Android app.
-  ipc.runConfigs.mockImplementation(async () => ({ status: "ok", data: [...configs, config("app", "android")] }));
+  const android = { ...config("app", "android"), detected: false, params: { module: ":app" } };
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [...configs, android] });
   await loadConfigs();
-  expect(useRun.getState().selectedId).toBe("app");
-  selectConfig("serve");
-  await loadConfigs();
+  expect(useRun.getState().configs).toEqual([...configs, android]);
   expect(useRun.getState().selectedId).toBe("serve");
+  selectConfig("App");
+  await loadConfigs();
+  expect(useRun.getState().selectedId).toBe("App");
+  expect(useRun.getState().configs).toEqual([...configs, android]);
 });
 
 it("keeps the selection the IDE made when a better configuration of another kind appears", async () => {
@@ -88,43 +143,32 @@ it("keeps the selection the IDE made when a better configuration of another kind
   expect(useRun.getState().selectedId).toBe("serve");
 });
 
-it("adds and selects a Unity attach configuration without hiding other configurations", async () => {
+it("does not inject Unity or Android configurations when reloading a project with Unity metadata", async () => {
   useProject.setState({ project: { root: "/pinned", unity: {} } as never });
   await loadConfigs();
-  expect(useRun.getState().configs.map((c) => c.id)).toEqual([
-    "build",
-    "serve",
-    "App",
-    "unity-editor",
-    "unity-console",
-    "unity-test:editMode",
-    "unity-test:playMode",
-  ]);
-  expect(useRun.getState().selectedId).toBe("unity-editor");
+  expect(useRun.getState().configs).toEqual(configs);
+  expect(useRun.getState().selectedId).toBe("serve");
   await loadConfigs();
-  expect(useRun.getState().configs.filter((c) => c.kind === "unity-editor")).toHaveLength(1);
+  expect(useRun.getState().configs).toEqual(configs);
+  expect(useRun.getState().selectedId).toBe("serve");
 });
 
-it("keeps a configuration whose id collides with the Unity default", async () => {
+it("keeps a saved program named unity-editor without injecting an attach configuration", async () => {
   useProject.setState({ project: { root: "/pinned", unity: {} } as never });
-  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [config("unity-editor")] });
+  const program = { ...config("unity-editor", "program"), detected: false, command: "./app", args: ["--verbose"] };
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [program] });
   await loadConfigs();
-  expect(useRun.getState().configs.map((c) => c.id)).toEqual([
-    "unity-editor",
-    "unity-editor-attach",
-    "unity-console",
-    "unity-test:editMode",
-    "unity-test:playMode",
-  ]);
-  expect(useRun.getState().selectedId).toBe("unity-editor-attach");
+  expect(useRun.getState().configs).toEqual([program]);
+  expect(useRun.getState().selectedId).toBe(program.id);
 });
 
 it("retains a saved Unity configuration and selected configuration", async () => {
   useProject.setState({ project: { root: "/pinned", unity: {} } as never });
-  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [...configs, config("my-unity", "unity-editor")] });
+  const unity = { ...config("my-unity", "unity-editor"), detected: false };
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [...configs, unity] });
   useRun.setState({ selectedId: "serve" });
   await loadConfigs();
-  expect(useRun.getState().configs.filter((c) => c.kind === "unity-editor")).toHaveLength(1);
+  expect(useRun.getState().configs).toEqual([...configs, unity]);
   expect(useRun.getState().selectedId).toBe("serve");
 });
 

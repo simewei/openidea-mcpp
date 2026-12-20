@@ -1,7 +1,9 @@
 use super::*;
-use crate::catalog::{def, defs, parse};
+use crate::catalog::{defs, parse};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+
+mod dotnet_new;
 
 fn request(generator: &str, location: &Path, name: &str, values: &[(&str, &str)]) -> CreateRequest {
     CreateRequest {
@@ -32,7 +34,8 @@ fn tree(dir: &Path) -> Vec<String> {
 }
 
 fn source_def(id: &str) -> Def {
-    parse(id, crate::catalog::SOURCES.iter().find(|(i, _)| *i == id).unwrap().1).unwrap()
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../generators/{id}.toml"));
+    parse(id, &std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// Creates a template project, without the optional `after` steps (a Gradle wrapper) and the
@@ -123,7 +126,7 @@ fn command_lines() {
 
 #[test]
 fn package_steps_use_the_chosen_runner() {
-    let def = def("vite").unwrap();
+    let def = source_def("vite");
     let step = &def.steps[0];
     let mut values = with_defaults(&def, "web", &Values::new());
     assert_eq!(argv(step, &values)[..3], ["npx", "--yes", "create-vite@latest"]);
@@ -135,7 +138,7 @@ fn package_steps_use_the_chosen_runner() {
 
 #[test]
 fn create_vue_runs_without_prompting() {
-    let def = def("vue").unwrap();
+    let def = source_def("vue");
     let mut values = with_defaults(&def, "My App", &Values::new());
     // A valid package name, or create-vue asks for one.
     assert_eq!(argv(&def.steps[0], &values)[2..], ["create-vue@latest", "my-app", "--ts"]);
@@ -149,7 +152,7 @@ fn create_vue_runs_without_prompting() {
 
 #[test]
 fn hono_and_elysia_run_without_prompting() {
-    let hono = def("hono").unwrap();
+    let hono = source_def("hono");
     let mut values = with_defaults(&hono, "api", &Values::new());
     assert_eq!(
         argv(&hono.steps[0], &values),
@@ -162,7 +165,7 @@ fn hono_and_elysia_run_without_prompting() {
         ["pnpm", "dlx", "create-hono@latest", "api", "--template", "cloudflare-workers", "--pm", "pnpm", "--install"]
     );
 
-    let elysia = def("elysia").unwrap();
+    let elysia = source_def("elysia");
     let mut values = with_defaults(&elysia, "api", &Values::new());
     assert_eq!(argv(&elysia.steps[0], &values), ["bun", "create", "--no-install", "--no-git", "elysia", "api"]);
     assert!(elysia.after[0].applies(&values));
@@ -172,7 +175,7 @@ fn hono_and_elysia_run_without_prompting() {
 
 #[test]
 fn conditional_arguments() {
-    let def = def("python").unwrap();
+    let def = source_def("python");
     let mut values = with_defaults(&def, "app", &Values::new());
     assert!(!argv(&def.steps[0], &values).contains(&"--python".to_owned()));
     values.insert("python".into(), "3.13".into());
@@ -181,7 +184,7 @@ fn conditional_arguments() {
 
 #[test]
 fn dotnet_pins_the_sdk_and_creates_a_solution() {
-    let def = def("dotnet").unwrap();
+    let def = source_def("dotnet");
     assert!(def.steps.is_empty(), "dotnet commands must run after writing global.json");
     let render = |pairs: &[(&str, &str)]| {
         let given = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
@@ -689,11 +692,13 @@ fn fake_goroot(dir: &Path) -> PathBuf {
 fn the_go_chosen_in_settings_is_found_and_runs_the_steps() {
     let tmp = tempfile::tempdir().unwrap();
     let goroot = fake_goroot(tmp.path());
-    let reqs = requirements("go", &Values::new(), Some(&goroot)).unwrap();
-    assert_eq!(reqs[0].found.as_deref(), Some("1.99.0"));
+    let go = source_def("go");
+    let tools = Toolchain::new(&go, &Values::new(), Some(&goroot));
+    let (req, _) = check_requirement(&go.requires[0], &Values::new(), &tools, None);
+    assert_eq!(req.found.as_deref(), Some("1.99.0"));
     // A Go on `PATH` would write a `go` line too.
     let req = request("go", tmp.path(), "hello", &[]);
-    let project = create(&req, Some(&goroot), &CancellationToken::new(), &|_| {}).unwrap();
+    let project = create_with(&go, &req, Some(&goroot), &CancellationToken::new(), &|_| {}).unwrap();
     assert_eq!(std::fs::read_to_string(project.join("go.mod")).unwrap(), "module example.com/hello\n");
 }
 
@@ -725,10 +730,26 @@ fn an_unusable_go_chosen_in_settings_is_ignored() {
     assert_eq!((tools.search, tools.goroot), (search_path(), None));
 }
 
-/// New Project asks for a discovered Go only for the generators that run `go`.
 #[test]
-fn only_go_generators_need_go() {
-    assert!(needs_program("go", &Values::new(), "go"));
-    assert!(!needs_program("node", &Values::new(), "go"));
-    assert!(!needs_program("no-such-generator", &Values::new(), "go"));
+fn mcpp_templates_run_in_the_parent_with_the_project_name() {
+    let def = source_def("mcpp");
+    let step = &def.steps[0];
+    assert_eq!(step.cwd, Cwd::Parent);
+    for kind in ["bin", "lib"] {
+        let req = request("mcpp", Path::new("."), "score-lib", &[("kind", kind)]);
+        let values = with_defaults(&def, &req.name, &req.values);
+        assert_eq!(argv(step, &values), ["mcpp", "new", "score-lib", "--template", kind, "--vcs", "none"]);
+        assert!(needs_program("mcpp", &values, "mcpp"));
+        assert!(!needs_program("mcpp", &values, "go"));
+    }
+}
+
+#[test]
+fn rejects_external_mcpp_templates_and_invalid_package_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (name, kind) in [("app", "external"), ("--help", "bin"), ("a..b", "lib")] {
+        let req = request("mcpp", tmp.path(), name, &[("kind", kind)]);
+        let err = create(&req, None, &CancellationToken::new(), &|_| {}).unwrap_err();
+        assert!(err.message.contains("MCPP"));
+    }
 }

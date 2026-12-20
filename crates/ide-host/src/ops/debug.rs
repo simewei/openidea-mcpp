@@ -23,6 +23,7 @@ pub async fn debug_start(host: &Host, window: &str, mut config: LaunchConfig) ->
         verify_plugin_run(host, window, run, Some(&config.adapter)).await?;
     }
     let cancel = project.closed.child_token();
+    super::mcpp::prepare_debug(host, window, &mut config, &cancel).await?;
     let unity_pid = if config.adapter == "unity" {
         if config.request != "attach" {
             return Err(ide_core::IdeError::invalid("Unity debugging only supports attachment to a running Editor"));

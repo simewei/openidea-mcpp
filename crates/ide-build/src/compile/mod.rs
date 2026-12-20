@@ -73,6 +73,7 @@ pub enum BuildSystem {
     Sbt,
     /// A Java project without a build tool, compiled from its Project Structure.
     Javac,
+    Mcpp,
 }
 
 /// One command of a build.
@@ -219,6 +220,9 @@ fn has(dir: &Path, names: &[&str]) -> bool {
 
 fn detect_dir(dir: &Path, model: &BuildModel, root: &Path, auto_discover_maven: bool) -> Option<BuildSystem> {
     let rel = rel_str(root, dir);
+    if ide_core::project_roots::uses_mcpp(dir) {
+        return Some(BuildSystem::Mcpp);
+    }
     if model.maven.as_ref().is_some_and(|m| m.projects.iter().any(|p| p.dir == rel))
         || (auto_discover_maven && has(dir, &["pom.xml"]))
     {
@@ -357,6 +361,12 @@ pub fn plan(
                 go_steps(pkg, kind)?
             }
             BuildSystem::TypeScript => ts_steps(&dir, kind),
+            BuildSystem::Mcpp if kind == BuildKind::Build => {
+                vec![BuildStep::new("mcpp", &["build"], &dir, Format::Gcc)]
+            }
+            BuildSystem::Mcpp => {
+                return Err(IdeError::invalid("Use Build Project for MCPP. Clean and package are separate actions."));
+            }
             BuildSystem::CMake => cmake_steps(&dir, kind, cmake.as_ref()),
             BuildSystem::Dotnet => dotnet_steps(&dir, kind, file)?,
             // Never detected from a folder: it comes from the Project Structure (`structure_plan`).

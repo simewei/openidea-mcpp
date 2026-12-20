@@ -1,5 +1,5 @@
 id = "cpp"
-name = "C/C++"
+name = "CMake"
 group = "C/C++"
 icon = "project-cpp"
 description = "A CMake executable or library in C or C++."

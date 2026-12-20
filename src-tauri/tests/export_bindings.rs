@@ -1,6 +1,8 @@
-//! `cargo test -p openidea --test export_bindings` regenerates `src/bindings.ts` and
+//! `cargo test -p openidea --features full --test export_bindings` regenerates `src/bindings.ts` and
 //! `src-tauri/tests/commands.snap` without launching the app (used by `pnpm gen:bindings`
 //! and CI drift checks).
+
+#![cfg(feature = "full")]
 
 use ide_host::catalogue::{Mode, Placement, TrustClass};
 use std::path::Path;

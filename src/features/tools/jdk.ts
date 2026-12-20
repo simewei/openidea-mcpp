@@ -25,7 +25,7 @@ import { queueTask, upsertTask } from "@/workbench/tasks";
 import { DOWNLOAD_QUEUE } from "./store";
 import { tx } from "@/platform/i18n";
 
-const JAVA_SETTINGS = "languages.java";
+const JAVA_SETTINGS = "languages.servers#jdtls";
 const running = new Map<number, Promise<Sdk | null>>();
 
 /** Makes `home` the language server JDK if one that can't run jdtls is chosen (Auto finds the new JDK by itself). */
@@ -76,7 +76,7 @@ export function downloadJdkFor(args: DownloadJdkArgs): Promise<Sdk | null> {
         key,
         title: `Failed to download JDK ${args.version}`,
         body: e instanceof Error ? e.message : String(e),
-        actions: [{ label: "Java Settings…", run: () => void executeAction("file.settings", JAVA_SETTINGS) }],
+        actions: [{ label: "Language Servers…", run: () => void executeAction("file.settings", JAVA_SETTINGS) }],
       });
       return null;
     } finally {
@@ -107,7 +107,7 @@ export function installJdkPrompts(): () => void {
       body: e.message ?? undefined,
       actions: [
         ...downloadJdkActions(e.message),
-        { label: "Java Settings…", run: () => void executeAction("file.settings", JAVA_SETTINGS) },
+        { label: "Language Servers…", run: () => void executeAction("file.settings", JAVA_SETTINGS) },
       ],
     });
   });
@@ -120,7 +120,6 @@ export function registerJdkActions(): () => void {
       title: "Download JDK…",
       category: "Java",
       hidden: true,
-      // Without a version: the Java settings, whose JDK pickers offer Download JDK….
       run: async ({ arg }) => {
         if (isDownloadJdkArgs(arg) && isTauri()) await downloadJdkFor(arg);
         else await executeAction("file.settings", JAVA_SETTINGS);

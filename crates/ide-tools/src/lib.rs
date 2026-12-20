@@ -158,7 +158,18 @@ pub fn python_lib_dir(tools_root: &Path, name: &str) -> PathBuf {
 /// Every directory a managed tool's executables can live in (existing or not,
 /// so a `PATH` computed at startup also covers tools installed later).
 pub fn tools_bin_dirs(app_data: &Path) -> Vec<PathBuf> {
-    bin_dirs_in(&tools_dir(app_data), Platform::current())
+    let dirs = bin_dirs_in(&tools_dir(app_data), Platform::current());
+    #[cfg(target_os = "macos")]
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(macos) = exe.parent().filter(|dir| dir.ends_with("MacOS"))
+        && let Some(contents) = macos.parent()
+    {
+        let bundled = contents.join("Resources/mcpp/bin");
+        if bundled.is_dir() {
+            return std::iter::once(bundled).chain(dirs).collect();
+        }
+    }
+    dirs
 }
 
 fn bin_dirs_in(root: &Path, platform: Platform) -> Vec<PathBuf> {
@@ -363,6 +374,20 @@ struct Usage {
     companion: bool,
     requires_env: Vec<String>,
     env: BTreeMap<String, String>,
+}
+
+fn cpp_usage(name: &str) -> Option<Usage> {
+    let (language, kind) = match name {
+        "mcpp" | "mcpp-ide" | "clang++" | "g++" | "cl" | "clang-tidy" | "xcrun" => ("C++", ToolKind::Cli),
+        "mcppls" => ("C++", ToolKind::LanguageServer),
+        "clang-format" => ("C++", ToolKind::Formatter),
+        "gdb" | "lldb-dap" | "codelldb" => ("C++", ToolKind::Debugger),
+        "cmake" | "ninja" => ("CMake", ToolKind::Cli),
+        "make" => ("Make", ToolKind::Cli),
+        "git" => ("Git", ToolKind::Cli),
+        _ => return None,
+    };
+    Some(Usage { languages: vec![language.into()], command: Some(name.into()), kind: Some(kind), ..Default::default() })
 }
 
 fn usages(langs: &[LanguageConfig]) -> BTreeMap<String, Usage> {
@@ -1084,6 +1109,49 @@ impl Tools {
                 names.push(name.clone());
             }
         }
+        self.list_names(&names, &usage)
+    }
+
+    /// Probe the project toolchain before opening Settings. Other tools are queried by name.
+    pub fn list_cpp(&self, langs: &[LanguageConfig]) -> Vec<ToolInfo> {
+        let mut usage = usages(langs);
+        let mut names = vec![
+            "mcpp",
+            "mcpp-ide",
+            "mcppls",
+            "clangd",
+            "clang-format",
+            "clang-tidy",
+            "lldb-dap",
+            "codelldb",
+            "gdb",
+            "git",
+            "gh",
+        ];
+        if cfg!(windows) {
+            names.push("cl");
+        }
+        if cfg!(target_os = "macos") {
+            names.extend(["sourcekit-lsp", "xcrun"]);
+        }
+        names.extend(["clang++", "g++"]);
+        if let Some(root) = &self.work_dir {
+            if root.join("CMakeLists.txt").is_file() && !ide_core::project_roots::uses_mcpp(root) {
+                names.extend(["cmake", "ninja", "neocmakelsp", "cmake-language-server"]);
+            }
+            if ["Makefile", "makefile", "GNUmakefile"].iter().any(|f| root.join(f).is_file()) {
+                names.push("make");
+            }
+        }
+        for name in &names {
+            if let Some(extra) = cpp_usage(name) {
+                usage.entry((*name).into()).or_insert(extra);
+            }
+        }
+        self.list_names(&names, &usage)
+    }
+
+    fn list_names(&self, names: &[impl AsRef<str> + Sync], usage: &BTreeMap<String, Usage>) -> Vec<ToolInfo> {
         let next = AtomicUsize::new(0);
         let results: Mutex<Vec<ToolInfo>> = Mutex::new(Vec::with_capacity(names.len()));
         std::thread::scope(|s| {
@@ -1092,6 +1160,7 @@ impl Tools {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(name) = names.get(i) else { break };
+                        let name = name.as_ref();
                         if let Some(info) = self.info_for(name, usage.get(name)) {
                             results.lock().push(info);
                         }
@@ -1106,7 +1175,9 @@ impl Tools {
 
     pub fn info(&self, name: &str, langs: &[LanguageConfig]) -> IdeResult<ToolInfo> {
         let usage = usages(langs);
-        self.info_for(name, usage.get(name)).ok_or_else(|| IdeError::not_found(format!("unknown tool `{name}`")))
+        let extra = cpp_usage(name);
+        self.info_for(name, usage.get(name).or(extra.as_ref()))
+            .ok_or_else(|| IdeError::not_found(format!("unknown tool `{name}`")))
     }
 
     /// Installs (or reinstalls / updates) `name`, streaming output to `emit`.

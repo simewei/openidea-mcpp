@@ -8,7 +8,6 @@ import { withRunTarget } from "@/platform/runTargetSelection";
 import { onFlutterDevice, sameRunInstance } from "@/workbench/flutterDevices";
 import { notifyCwdError, withExpandedCwd } from "./cwdMacros";
 import { chosenDevice, onDevice } from "./devices";
-import { ANDROID_KIND, androidRecovery, offerLogcat } from "./androidType";
 import { create } from "zustand";
 import { Channel } from "@tauri-apps/api/core";
 import {
@@ -50,7 +49,8 @@ import {
 import { expireAspireDashboard, watchAspireDashboard } from "@/workbench/aspireDashboard";
 import { applyBuildPolicyToCommand } from "./buildCommand";
 import { ConsoleModel } from "./console";
-import { jvmFrameTarget } from "./links";
+import { mcppRootFor } from "./mcpp";
+import { joinPath, jvmFrameTarget } from "./links";
 import { confirmRerun, confirmTerminate } from "./dialogs";
 import {
   createTestParser,
@@ -76,7 +76,6 @@ import { recordTestStates } from "./testing/states";
 import { packageScript, watchLaunch } from "./testing/watch";
 import { failedTestPaths, leafTestPaths, rerunFailedConfigs, testsConfigs } from "./testing/rerun";
 import { testsBySubproject } from "./testing/gradleSubprojects";
-import { followsVariant, withChosenVariant } from "./androidVariantRun";
 import {
   snapshotFailures,
   snapshotRunner,
@@ -114,17 +113,7 @@ import { tx, txPart } from "@/platform/i18n";
 import { followLaunchBuild } from "@/workbench/contributions";
 import { UnityTestRunEvents } from "./testing/unity";
 import { unityConsoleLines } from "./unityConsole";
-import {
-  UNITY_CONFIG_KIND,
-  UNITY_CONSOLE_ID,
-  UNITY_CONSOLE_KIND,
-  UNITY_TEST_KIND,
-  unityConsoleConfig,
-  unityTestConfig,
-  unityTestConfigId,
-  unityTestFilter,
-  unityTestMode,
-} from "./unity";
+import { UNITY_CONSOLE_KIND, UNITY_TEST_KIND, unityTestFilter, unityTestMode } from "./unity";
 
 /** The permanent "Current File" pseudo-configuration of the chooser (runs the active file's context). */
 export const CURRENT_FILE = "current-file";
@@ -287,9 +276,6 @@ export function runtime(sessionId: string): SessionRuntime | undefined {
 
 const SELECTED_KEY = "openidea.run.selected:";
 
-/** The configuration the IDE selected because none was chosen; null once one is. */
-let autoSelected: string | null = null;
-
 function readSelected(root: string): string | null {
   try {
     return localStorage.getItem(SELECTED_KEY + root);
@@ -326,64 +312,33 @@ export async function loadConfigs(): Promise<void> {
     if (seq !== loadConfigsSeq || useProject.getState().project?.root !== root) return;
     // Temporary configs survive reloads (and restarts) until saved or evicted; a saved one wins.
     // They are kept without what settings derived: today's toolchains apply to them, as to the others.
-    const kept = readTemporary(root).filter((t) => !saved.some((c) => c.id === t.id));
+    const kept = readTemporary(root).filter((t) => {
+      if (saved.some((c) => c.id === t.id)) return false;
+      const source = t.kind === "cc" && /^context:file:(.+)$/.exec(t.id)?.[1];
+      return !source || !mcppRootFor(joinPath(root, source), saved, root);
+    });
     const temps = kept.length ? await call(commands.runApplySettings(kept)).catch(() => kept) : kept;
     if (seq !== loadConfigsSeq || useProject.getState().project?.root !== root) return;
     const configs = [...saved, ...temps];
-    if (useProject.getState().project?.unity) {
-      if (!configs.some((config) => config.kind === UNITY_CONFIG_KIND)) {
-        let id = "unity-editor";
-        while (configs.some((config) => config.id === id)) id += "-attach";
-        configs.push({
-          id,
-          name: "Unity Editor",
-          kind: UNITY_CONFIG_KIND,
-          command: "",
-          args: [],
-          cwd: null,
-          env: {},
-          detected: true,
-          isTest: false,
-          debugAdapter: null,
-        });
-      }
-      if (!configs.some((config) => config.kind === UNITY_CONSOLE_KIND)) {
-        let id = UNITY_CONSOLE_ID;
-        while (configs.some((config) => config.id === id)) id += "-console";
-        configs.push({ ...unityConsoleConfig(), id });
-      }
-      for (const mode of ["editMode", "playMode"] as const) {
-        if (configs.some((config) => config.kind === UNITY_TEST_KIND && unityTestMode(config) === mode)) continue;
-        let id = unityTestConfigId(mode);
-        while (configs.some((config) => config.id === id)) id += "-unity";
-        configs.push({ ...unityTestConfig(mode), id });
-      }
-    }
     const cmake = configs.some(isCMakeProjectConfig);
     const available = cmake ? cmakeChooserConfigs(configs) : configs;
     const companions = cmakeCompanionBuilds(configs);
-    // A selection the IDE made itself moves to an Android app the first Gradle sync found.
-    const { selectedId: current, configs: before } = useRun.getState();
-    const appAppeared =
-      current === autoSelected &&
-      configs.some((c) => c.kind === ANDROID_KIND) &&
-      !before.some((c) => c.kind === ANDROID_KIND);
-    const savedSelection = (appAppeared ? null : current) ?? readSelected(root);
+    const savedSelection = useRun.getState().selectedId ?? readSelected(root);
     const stored = savedSelection === null ? null : (companions.get(savedSelection) ?? savedSelection);
     const history = (key: string) => {
       const ids = readIds(key, root);
       return companions.size ? [...new Set(ids.map((id) => companions.get(id) ?? id))] : ids;
     };
-    const defaults = cmake ? cmakeChooserConfigs(saved) : saved;
-    const keep = stored === CURRENT_FILE || available.some((c) => c.id === stored);
-    const selectedId = keep
-      ? stored
-      : (configs.find((config) => config.kind === UNITY_CONFIG_KIND)?.id ??
-        defaultSelection(defaults)?.id ??
-        CURRENT_FILE);
-    // Still the IDE's pick while it stays selected.
-    if (!keep) autoSelected = selectedId;
-    else if (stored !== autoSelected) autoSelected = null;
+    // A saved configuration of the other build system stays available for manual launches.
+    const activeSystem = (c: RunConfig) => {
+      const choice = c.params?.buildSystemChoice;
+      if (!choice) return true;
+      if (c.kind === "mcpp") return choice !== "cmake";
+      return (c.kind !== "cmake" && c.kind !== "cmake-application") || choice === "cmake";
+    };
+    const defaults = (cmake ? cmakeChooserConfigs(saved) : saved).filter(activeSystem);
+    const keep = stored === CURRENT_FILE || available.some((c) => c.id === stored && activeSystem(c));
+    const selectedId = keep ? stored : (defaultSelection(defaults)?.id ?? CURRENT_FILE);
     useRun.setState({
       configs,
       temporary: temps.map((t) => t.id),
@@ -462,11 +417,12 @@ async function reattachRemoteRuns(root: string, knownConfigs: readonly RunConfig
  */
 export function defaultSelection(configs: readonly RunConfig[]): RunConfig | undefined {
   const score = (c: RunConfig) => {
+    if (c.kind === "mcpp" && c.params?.mcppAction === "run") return 5;
     if (c.isTest) return 1;
     if (isCMakeTargetBuild(c)) return 0;
     if (c.kind === "cmake-application" && isCMakeProjectConfig(c)) return 3;
     // A root Xcode scheme has no cwd; one in a subfolder runs there.
-    if (c.kind === "spring-boot" || c.kind === ANDROID_KIND || (c.kind === "xcode" && !c.cwd)) return 4;
+    if (c.kind === "spring-boot" || (c.kind === "xcode" && !c.cwd)) return 4;
     const s = `${c.id} ${c.name}`.toLowerCase();
     if (/bootrun|spring-boot:run|:run\b|run:|\bdev\b|\bstart\b|\bserve\b|runserver/.test(s)) return 3;
     if (/build|package|lint|check|format|clean/.test(s)) return 0;
@@ -1308,7 +1264,6 @@ async function startRunIn(
   const check = options.check;
   check?.signal.throwIfAborted();
   config = onFlutterDevice(withGradleTestRun(withMavenRunnerToggles(withRunTarget(config))));
-  if (!options.launch && followsVariant(config)) config = await withChosenVariant(config);
   try {
     config = await withExpandedCwd(config);
   } catch (e) {
@@ -1644,7 +1599,6 @@ async function startRunIn(
     const exited = pendingExits.get(info.id);
     // "Redirect input from": stdin is the file, the console takes no input.
     patchSession(sessionId, { runId: info.id, status: "running", stdinClosed: !!launch.stdinFile });
-    offerLogcat(started);
     if (exited !== undefined) {
       pendingExits.delete(info.id);
       finishSession(sessionId, exited);
@@ -1664,7 +1618,7 @@ async function startRunIn(
         group: "run",
         level: "error",
         title: `Error running '${remoteLabel(config)}'`,
-        ...(config.kind === ANDROID_KIND ? androidRecovery(message, config) : buildToolRecovery(message)),
+        ...buildToolRecovery(message),
       });
   }
   return getSession(sessionId) ?? null;

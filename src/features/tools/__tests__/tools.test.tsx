@@ -17,6 +17,7 @@ import {
   loadToolUpdates,
   publishToolUpdates,
   refreshTools,
+  resolveTool,
   syncToolsAcrossWindows,
   uninstallTool,
   UPDATES_EVERY_MS,
@@ -53,6 +54,30 @@ beforeEach(() => {
 });
 
 afterEach(() => setToolsBackend(null));
+
+it("checks a requested tool by name without probing the whole list", async () => {
+  const server = sampleTools().find((t) => t.name === "gopls")!;
+  const info = vi.fn(async () => server);
+  setToolsBackend(Object.assign(backend, { info }));
+  const list = vi.spyOn(backend, "list");
+  expect(await resolveTool("gopls")).toEqual(server);
+  expect(await resolveTool("gopls")).toEqual(server);
+  expect(info).toHaveBeenCalledExactlyOnceWith("gopls");
+  expect(list).not.toHaveBeenCalled();
+});
+
+it("lists MCPP tools together and catches a missing service even with clangd installed", () => {
+  const sample = sampleTools()[0]!;
+  const tools = ["clangd", "mcpp", "mcpp-ide", "mcppls"].map((name) => ({
+    ...sample,
+    name,
+    languages: ["C++"],
+    status: name === "mcppls" ? ("missing" as const) : ("onPath" as const),
+  }));
+  const [mcpp, cpp] = groupByLanguage(tools);
+  expect(mcpp).toMatchObject({ name: "MCPP", state: "partial", missing: [{ name: "mcppls" }] });
+  expect(cpp).toMatchObject({ name: "C++", state: "ready" });
+});
 
 describe("tool updates (#7365)", () => {
   afterEach(() => localStorage.removeItem("openidea.tools.updates.v1"));

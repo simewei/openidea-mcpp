@@ -3,6 +3,7 @@ use crate::common;
 use ide_core::{
     CancellationToken, ChangeSet, Diagnostic, IdeEvent, Pos, Range, Severity, TextChange, event::McpUiRequest,
 };
+#[cfg(feature = "full")]
 use ide_db::{DataSource, DbDriver};
 use ide_host::mcp::{BackgroundProjects, FileProblems, FocusedEditor, Registry};
 use ide_host::{Host, HostConfig};
@@ -4051,6 +4052,7 @@ async fn automation_tools_enforce_trust_mandatory_confirm_even_in_brave_mode_and
 
 /// The project's SQLite data source `db`: `users` with 150 rows and a foreign key to itself,
 /// the `users_name` unique index and the `named` view.
+#[cfg(feature = "full")]
 async fn sqlite_fixture(h: &Harness) {
     std::fs::File::create(h.root.join("data.sqlite")).unwrap();
     let db = h.host.project("main").unwrap().db.clone();
@@ -4077,6 +4079,7 @@ async fn sqlite_fixture(h: &Harness) {
 
 /// Writes `.openidea/data-sources.toml` as a crafted repository might: `save_sources` rejects
 /// duplicate ids, so a test of the tool boundary needs the file itself.
+#[cfg(feature = "full")]
 fn write_sources_file(root: &Path, sources: &[DataSource]) {
     let tables: Vec<toml::Value> = sources
         .iter()
@@ -4093,6 +4096,7 @@ fn write_sources_file(root: &Path, sources: &[DataSource]) {
 
 /// Runs `name` in the project's window and allows the confirmation it asks there; the window
 /// must be ready (`h.host.mcp_requests.set_ready("main", true)`).
+#[cfg(feature = "full")]
 async fn confirmed(h: &Harness, name: &str, args: Value) -> String {
     h.events.lock().unwrap().clear();
     let call = h.call(name, args);
@@ -4105,6 +4109,7 @@ async fn confirmed(h: &Harness, name: &str, args: Value) -> String {
 }
 
 /// Like [`confirmed`], for a call that must fail after the confirmation.
+#[cfg(feature = "full")]
 async fn confirmed_error(h: &Harness, name: &str, args: Value) -> String {
     h.events.lock().unwrap().clear();
     let call = h.error(name, args);
@@ -4116,6 +4121,7 @@ async fn confirmed_error(h: &Harness, name: &str, args: Value) -> String {
     result
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_connections_are_listed_without_urls_hosts_or_credentials() {
     let h = Harness::new();
@@ -4153,6 +4159,7 @@ async fn database_connections_are_listed_without_urls_hosts_or_credentials() {
 }
 
 /// Global data sources are stored app-wide and listed in every project; the list marks them.
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn global_data_sources_are_listed_with_a_global_flag() {
     let h = Harness::new();
@@ -4177,6 +4184,7 @@ async fn global_data_sources_are_listed_with_a_global_flag() {
     assert_eq!(global["global"], true, "{listed}");
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_schemas_and_objects_are_listed_in_a_trusted_project() {
     let h = Harness::new();
@@ -4211,6 +4219,7 @@ async fn database_schemas_and_objects_are_listed_in_a_trusted_project() {
     assert_eq!(views["objects"], json!([{"kind": "view", "name": "named"}]), "{views}");
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_object_description_reads_columns_indexes_and_foreign_keys() {
     let h = Harness::new();
@@ -4241,6 +4250,7 @@ async fn database_object_description_reads_columns_indexes_and_foreign_keys() {
     assert_eq!(keys[0]["refColumns"], json!(["id"]));
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_is_a_write_tool_that_needs_trust() {
     let h = Harness::new();
@@ -4279,6 +4289,7 @@ async fn execute_sql_query_is_a_write_tool_that_needs_trust() {
     assert!(!tool.read_only);
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_pages_rows_and_cuts_long_cells() {
     let h = Harness::new();
@@ -4339,6 +4350,7 @@ async fn execute_sql_query_pages_rows_and_cuts_long_cells() {
     assert_eq!((&truncated[0]["row"], &truncated[0]["column"]), (&json!(0), &json!(0)));
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_refuses_several_statements_and_writes_before_asking() {
     let h = Harness::new();
@@ -4360,6 +4372,7 @@ async fn execute_sql_query_refuses_several_statements_and_writes_before_asking()
     assert_eq!(count.rows, vec![vec![Some("150".into())]]);
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_refuses_a_driver_without_a_read_only_session_before_asking() {
     let h = Harness::new();
@@ -4387,6 +4400,7 @@ async fn execute_sql_query_refuses_a_driver_without_a_read_only_session_before_a
 /// A statement that passes the `SELECT`/`WITH` allowlist but writes through a CTE is refused by the
 /// driver-enforced read-only session (`PRAGMA query_only`), not by the keyword check. Unlike the
 /// gated PostgreSQL test, this runs everywhere SQLite does.
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_refuses_a_cte_write_through_the_read_only_session() {
     let h = Harness::new();
@@ -4411,6 +4425,7 @@ async fn execute_sql_query_refuses_a_cte_write_through_the_read_only_session() {
     assert_eq!(count.rows, vec![vec![Some("150".into())]], "the session refused the write before it ran");
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_can_be_denied_without_changing_the_database() {
     let h = Harness::new();
@@ -4438,6 +4453,7 @@ async fn execute_sql_query_can_be_denied_without_changing_the_database() {
 
 /// A crafted project file cannot route a tool to a plugin-owned source: its id is refused when
 /// plugin-owned, a `:database` suffix is refused, and two entries with one id are refused.
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_tools_refuse_plugin_and_ambiguous_connection_ids() {
     let h = Harness::new();
@@ -4484,6 +4500,7 @@ async fn database_tools_refuse_plugin_and_ambiguous_connection_ids() {
 }
 
 /// Driver and tunnel errors can name the user or the host; no database tool may pass them on.
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn database_tool_errors_hide_the_user_host_and_url() {
     let h = Harness::new();
@@ -4515,6 +4532,7 @@ async fn database_tool_errors_hide_the_user_host_and_url() {
     assert_hidden(&query);
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread")]
 async fn execute_sql_query_still_answers_a_select_on_a_read_only_data_source() {
     let h = Harness::new();

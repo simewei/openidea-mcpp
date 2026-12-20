@@ -10,7 +10,7 @@ import { notifications } from "@/workbench/contributions";
 import { expiredKey } from "./expired";
 import { VUE_LANGUAGE_SERVER } from "./serverChoice";
 import { jdkRequiredKey } from "./jdk";
-import { installTool, refreshTools, SETTINGS_PAGE_ID, toolByName, useTools } from "./store";
+import { installTool, resolveTool, SETTINGS_PAGE_ID, useTools } from "./store";
 import { tx, txTemplate } from "@/platform/i18n";
 
 export const missingKey = (name: string) => `lsp-missing-${name}`;
@@ -30,8 +30,7 @@ export async function promptInstall(
   offered: ReadonlySet<string> = new Set(),
   purpose: InstallPurpose = "codeInsight",
 ): Promise<boolean> {
-  if (!useTools.getState().loaded) await refreshTools();
-  const tool = toolByName(name);
+  const tool = await resolveTool(name);
   const refactoring = typeof purpose === "object" ? purpose.refactoring : null;
   if (!tool || tool.status !== "missing" || (tool.companion && !refactoring)) return false;
   const key = missingKey(name);
@@ -124,8 +123,7 @@ export function installServerWarningPrompts(): () => void {
     if (prompted.has(key)) return;
     prompted.add(key);
     void (async () => {
-      if (!useTools.getState().loaded) await refreshTools();
-      const tool = toolByName(e.installTool);
+      const tool = e.installTool ? await resolveTool(e.installTool) : undefined;
       notifications().notify({
         group: "lsp",
         level: "warning",

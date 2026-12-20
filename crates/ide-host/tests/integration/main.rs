@@ -7,9 +7,9 @@ mod agent_env_secrets;
 mod agent_mcp;
 #[cfg(unix)]
 mod agent_model_refresh;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "full"))]
 mod android_problems;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "full"))]
 mod android_resources;
 mod attached_excludes;
 mod binary_args;
@@ -20,6 +20,7 @@ mod container_php_real;
 mod container_python_real;
 mod csharpier;
 mod data_dirs;
+#[cfg(feature = "full")]
 mod db_consoles;
 mod debug_jvm_memory_ipc;
 mod directory_sync;
@@ -50,6 +51,7 @@ mod plugin_commit;
 mod plugin_completion_list;
 mod plugin_completion_resolve;
 mod plugin_data_tools;
+#[cfg(feature = "full")]
 mod plugin_database_open;
 mod plugin_dependencies;
 mod plugin_diagnostics;

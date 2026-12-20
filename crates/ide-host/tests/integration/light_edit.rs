@@ -208,6 +208,7 @@ async fn light_windows_stay_restricted_when_folder_trust_changes() {
     host.shutdown().await;
 }
 
+#[cfg(feature = "full")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn light_notebooks_open_without_interpreter_detection_or_execution() {
     let tmp = tempfile::tempdir().unwrap();

@@ -49,6 +49,7 @@ import {
   checkToolUpdates,
   installTool,
   refreshTools,
+  resolveTool,
   STATUS_LABEL,
   uninstallTool,
   useTools,
@@ -75,6 +76,7 @@ const KINDS: ReadonlyArray<[ToolInfo["kind"], string]> = [
 
 /** Tools that serve no language (e.g. the Dev Containers CLI) are listed under this name. */
 const OTHER = "Other Tools";
+const MCPP_TOOLS = new Set(["mcpp", "mcpp-ide", "mcppls"]);
 
 export interface LanguageEntry {
   name: string;
@@ -91,6 +93,15 @@ function firstToInstall(tools: readonly ToolInfo[]): ToolInfo | undefined {
 }
 
 function languageEntry(name: string, tools: ToolInfo[]): LanguageEntry {
+  if (name === "MCPP") {
+    const missing = tools.filter((t) => !available(t));
+    return {
+      name,
+      tools,
+      missing,
+      state: !missing.length ? "ready" : missing.length === tools.length ? "none" : "partial",
+    };
+  }
   const servers = tools.filter((t) => t.kind === "languageServer");
   // When there is a primary server with fallbacks for this language, an additional
   // server (e.g. Ruff) does not satisfy that chain. Require >1 chain member in this
@@ -154,13 +165,15 @@ function popularity(name: string): number {
 export function groupByLanguage(tools: readonly ToolInfo[], locale?: string): LanguageEntry[] {
   const byName = new Map<string, ToolInfo[]>();
   for (const t of tools)
-    for (const lang of t.languages.length ? t.languages : [OTHER]) {
+    for (const lang of MCPP_TOOLS.has(t.name) ? ["MCPP"] : t.languages.length ? t.languages : [OTHER]) {
       const list = byName.get(lang) ?? [];
       list.push(t);
       byName.set(lang, list);
     }
   return [...byName]
-    .sort(([a], [b]) => (a === OTHER ? 1 : b === OTHER ? -1 : a.localeCompare(b, locale)))
+    .sort(([a], [b]) =>
+      a === "MCPP" || b === OTHER ? -1 : b === "MCPP" || a === OTHER ? 1 : a.localeCompare(b, locale),
+    )
     .map(([name, list]) => languageEntry(name, list));
 }
 
@@ -736,6 +749,7 @@ export function LanguageServersPage() {
       setNeedsSetup(false);
       setQuery("");
       setSelectedLanguage(null);
+      void resolveTool(focus);
       setSelectedTool(focus);
       setShowDetails(true);
       consume();

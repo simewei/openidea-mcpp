@@ -57,6 +57,10 @@ fn workspace_vue_release(
 
 /// The installer, reporting the executables chosen in the window's settings.
 fn tools(host: &Host, window: &str) -> IdeResult<Tools> {
+    tools_for(host, window, true)
+}
+
+fn tools_for(host: &Host, window: &str, all_runtimes: bool) -> IdeResult<Tools> {
     host.require_trust_if_project(window)?;
     let data = host.local_data_dir.clone();
     let (settings, root) = match host.project(window) {
@@ -64,7 +68,7 @@ fn tools(host: &Host, window: &str) -> IdeResult<Tools> {
         Err(_) => (host.global_settings.effective(), Default::default()),
     };
     let mut downloads = settings.tool_downloads.clone();
-    if let Some(release) = workspace_vue_release(&host.config_dir, &data, &root, &settings) {
+    if all_runtimes && let Some(release) = workspace_vue_release(&host.config_dir, &data, &root, &settings) {
         downloads.vue_language_server_version = release;
     }
     let mut custom: std::collections::BTreeMap<_, _> = settings
@@ -79,12 +83,15 @@ fn tools(host: &Host, window: &str) -> IdeResult<Tools> {
         &settings,
     ));
     // Godot and GitHub CLI can live in app bundles / MSI / Snap folders outside the search path.
-    let mut found: std::collections::BTreeMap<_, _> =
-        ide_sdk::godot::find(None).map(|p| (ide_sdk::godot::COMMAND.to_owned(), p)).into_iter().collect();
+    let mut found: std::collections::BTreeMap<_, _> = std::collections::BTreeMap::new();
+    if all_runtimes && let Some(path) = ide_sdk::godot::find(None) {
+        found.insert(ide_sdk::godot::COMMAND.to_owned(), path);
+    }
     if let Some(gh) = ide_core::tool_path::find_gh_outside_search_path() {
         found.insert("gh".to_owned(), gh);
     }
-    let runtime = ide_sdk::apply::tool_install_environment(&root, &settings);
+    let runtime =
+        if all_runtimes { ide_sdk::apply::tool_install_environment(&root, &settings) } else { Default::default() };
     // Debugging finds lldb-dap in Xcode's toolchain and as Debian's `lldb-dap-18`, off the PATH.
     let lookup_dir = if root.as_os_str().is_empty() { std::env::temp_dir() } else { root.clone() };
     let work_dir = (!root.as_os_str().is_empty()).then_some(root);
@@ -122,12 +129,20 @@ fn reconfigure_servers(host: &Host) {
     }
 }
 
-/// Status of every known language server / debug adapter and the languages using it.
+/// Tools shown by default in this edition.
 #[command(trust = outside_restricted)]
 pub async fn tools_list(host: &Host, window: &str) -> IdeResult<Vec<ToolInfo>> {
+    let tools = tools_for(host, window, cfg!(feature = "full"))?;
+    let langs = languages(host, window);
+    blocking_value(move || if cfg!(feature = "full") { tools.list(&langs) } else { tools.list_cpp(&langs) }).await
+}
+
+/// An explicit request can name a tool outside the default list.
+#[command(trust = outside_restricted)]
+pub async fn tools_info(host: &Host, window: &str, name: String) -> IdeResult<ToolInfo> {
     let tools = tools(host, window)?;
     let langs = languages(host, window);
-    blocking_value(move || tools.list(&langs)).await
+    blocking(move || tools.info(&name, &langs)).await
 }
 
 /// A language server stopped for a tool install, in the project manager that runs it.
@@ -364,6 +379,7 @@ ide_command::domain!(
     tools_download_update,
     tools_install,
     tools_install_downloaded_updates,
+    tools_info,
     tools_list,
     tools_uninstall,
     tools_updates,

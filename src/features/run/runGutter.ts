@@ -31,13 +31,14 @@ import { watchCargoTargets } from "./cargoTargets";
 import { loadGoModules } from "./goModules";
 import { onServerSettled } from "@/editor/lsp/availability";
 import { resolveCandidates, retryNegativeInheritedMain, unresolvedCandidates } from "./inheritedMain";
-import { fileTargets, OPTIMISTIC, produceContextChoices, type ContextInput } from "./producers";
+import { CPP_SOURCE, fileTargets, OPTIMISTIC, produceContextChoices, type ContextInput } from "./producers";
 import { loadConfigs, snapshotFailuresAt, updateSnapshots, useRun } from "./store";
 import { targetLanguage, type RunTarget } from "./targets";
 import { onTestStatesChanged, testState, testStatesVersion, type StateQuery, type TestState } from "./testing/states";
 
 /** Languages with gutter run targets (C / C++ `main` included). */
-const hasGutterTargets = (path: string) => !!targetLanguage(path) || /\.(c|cpp|cc|cxx|zig|swift)$/.test(path);
+const hasGutterTargets = (path: string) =>
+  !!targetLanguage(path) || CPP_SOURCE.test(path) || /\.(zig|swift)$/.test(path);
 import styles from "./Run.module.css";
 import { tx } from "@/platform/i18n";
 

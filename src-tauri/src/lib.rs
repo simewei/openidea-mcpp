@@ -146,7 +146,7 @@ pub fn run() {
     }
 
     let builder = specta_builder();
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "full"))]
     export_bindings(&builder);
 
     let app = tauri::Builder::default().manage(WindowsState::default());
@@ -439,6 +439,7 @@ pub fn run() {
                 } else {
                     ide_agent::AgentShutdownReason::Quit
                 };
+                #[cfg(feature = "full")]
                 ide_db::stop_external_tunnels_on_exit();
                 state.web_server.stop_within(&state.host.runtime, std::time::Duration::from_secs(3));
                 state.host.stop_processes_on_exit();
@@ -556,7 +557,7 @@ fn run_headless_scheduler(identifier: &str) -> i32 {
     let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&local_data_dir);
     ide_tools::extend_process_path(&local_data_dir);
-    let Ok(languages) = ide_language::LanguageRegistry::load(Some(&config_dir.join("languages"))) else {
+    let Ok(languages) = ide_language::LanguageRegistry::load_cpp(Some(&config_dir.join("languages"))) else {
         return 1;
     };
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");

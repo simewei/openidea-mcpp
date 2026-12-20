@@ -126,14 +126,18 @@ async fn completion_answer(
 
     let lsp = project.lsp.clone();
     let (target, cancel) = begin_position_request(host, window, request, doc, pos).await?;
+    #[cfg(feature = "full")]
     let resources = super::android_resources::completions(host, window, doc, pos, cancel.clone()).await;
-    let mut result = lsp.completion(target, pos, trigger.clone(), cancel).await;
+    let result = lsp.completion(target, pos, trigger.clone(), cancel).await;
     host.end_request(request);
-    if !resources.is_empty() {
+    #[cfg(feature = "full")]
+    let result = if resources.is_empty() {
+        result
+    } else {
         let mut list = result.unwrap_or(CompletionList { is_incomplete: false, items: Vec::new() });
         list.items.extend(resources);
-        result = Ok(list);
-    }
+        Ok(list)
+    };
     // Plugin providers (`[[contributes.providers]]`) add theirs.
     let Some((plugins, d)) = plugin_providers(host, window, doc, ProviderKind::Completion) else { return result };
     let answer = plugin_call(move || plugins.provide_completion_for_editor(&d, pos, trigger.as_deref(), None))
@@ -1094,6 +1098,7 @@ pub async fn lsp_goto(
         return revision_targets(host, window, &uri, pos, exact).await;
     }
     // `R.string.x` and `@string/x` are declared in `res/`, not in a generated class.
+    #[cfg(feature = "full")]
     if kind == GotoKind::Definition
         && let Some(found) = super::android_resources::definition(host, window, doc, pos).await
     {
@@ -1924,6 +1929,7 @@ pub async fn lsp_references(
         return result;
     }
     // An Android resource: its uses in code and XML, which no language server sees together.
+    #[cfg(feature = "full")]
     if let Some(locations) =
         super::android_resources::references(host, window, request, doc, pos, include_declaration).await?
     {
@@ -3165,13 +3171,22 @@ pub async fn lsp_snapshot_completion(
 #[command(trust = trusted)]
 pub async fn lsp_inlay_hints(host: &Host, window: &str, doc: DocId, range: Range) -> IdeResult<Vec<InlayHint>> {
     let lsp = host.project(window)?.lsp.clone();
-    let android = super::android_resources::inlay_hints(host, window, doc, range);
     let providers = plugin_providers(host, window, doc, ProviderKind::InlayHints);
     let plugin = async {
         let Some((plugins, d)) = providers else { return Vec::new() };
         plugin_call(move || plugins.provide_inlay_hints(&d, range)).await.unwrap_or_default()
     };
-    let (result, hints, android) = tokio::join!(lsp.inlay_hints(doc, range), plugin, android);
+    #[cfg(feature = "full")]
+    let (result, hints, android) = tokio::join!(
+        lsp.inlay_hints(doc, range),
+        plugin,
+        super::android_resources::inlay_hints(host, window, doc, range)
+    );
+    #[cfg(not(feature = "full"))]
+    let (result, hints, android) = {
+        let (result, hints) = tokio::join!(lsp.inlay_hints(doc, range), plugin);
+        (result, hints, Vec::<InlayHint>::new())
+    };
     if hints.is_empty() && android.is_empty() {
         return result;
     }
@@ -3272,14 +3287,21 @@ pub async fn lsp_document_links(host: &Host, window: &str, doc: DocId) -> IdeRes
 #[command(trust = trusted)]
 pub async fn lsp_document_colors(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<DocumentColor>> {
     let lsp = host.project(window)?.lsp.clone();
-    let (result, resources) =
-        tokio::join!(lsp.document_colors(doc), super::android_resources::colors(host, window, doc));
-    if resources.is_empty() {
-        return result;
+    #[cfg(not(feature = "full"))]
+    {
+        lsp.document_colors(doc).await
     }
-    let mut colors = result.unwrap_or_default();
-    colors.extend(resources);
-    Ok(colors)
+    #[cfg(feature = "full")]
+    {
+        let (result, resources) =
+            tokio::join!(lsp.document_colors(doc), super::android_resources::colors(host, window, doc));
+        if resources.is_empty() {
+            return result;
+        }
+        let mut colors = result.unwrap_or_default();
+        colors.extend(resources);
+        Ok(colors)
+    }
 }
 
 /// How the server that reported `color` writes it with new components.

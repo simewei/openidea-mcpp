@@ -383,6 +383,7 @@ describe("build feature", () => {
     setBuildBackend(null);
     useProject.setState({ project: null, settings: null });
     setContext("projectOpen", false);
+    setContext("run.mcppBuild", null);
     setContext("run.cmakeBuild", null);
     setContext("run.buildTarget", null);
     setContext("run.buildTargetName", null);
@@ -549,6 +550,26 @@ describe("build feature", () => {
     };
     expect(await finish("clean")).toBe("dotnet clean completed");
     expect(await finish("restore")).toBe("dotnet restore completed");
+  });
+
+  it("uses the same MCPP member for the toolbar and Build Project shortcut", async () => {
+    setContext("run.mcppBuild", "/p/tools");
+    setContext("run.buildTarget", "/p/tools");
+    setContext("run.selectedKind", "mcpp");
+    render(<BuildTitleItem />);
+    fireEvent.click(screen.getByRole("button", { name: "Build Project" }));
+    await act(async () => {});
+    expect(fake.calls.at(-1)).toMatchObject({ kind: "build", file: "/p/tools" });
+    await act(async () => {
+      fake.resolve(result([], true));
+    });
+    const build = executeAction("build.buildProject");
+    await act(async () => {});
+    expect(fake.calls.at(-1)).toMatchObject({ kind: "build", file: "/p/tools" });
+    await act(async () => {
+      fake.resolve(result([], true));
+      await build;
+    });
   });
 
   it("shows the CMake hammer and builds the selected target through the shared action", async () => {

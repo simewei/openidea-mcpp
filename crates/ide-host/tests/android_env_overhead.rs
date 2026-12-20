@@ -143,7 +143,7 @@ fn projects_without_android_keep_their_environment() {
                     expected.sort();
                     let name = format!("{kind}, system SDK {system:?}, {source}");
                     // An `.envrc` SDK is left to the `.envrc` in an Android project too.
-                    let same = kind != "android" || source == ".envrc";
+                    let same = !cfg!(feature = "full") || kind != "android" || source == ".envrc";
                     let check = |what: &str, vars: Vec<String>| {
                         assert_eq!(vars == expected, same, "{what}: {name}\n{vars:#?}\nexpected {expected:#?}");
                     };
@@ -202,7 +202,7 @@ fn projects_without_android_keep_their_environment() {
                     assert_eq!(sdk(&vars) == sdk(&expected), same, "language server: {name}");
                     let worktrees: PathBuf = project.agents.worktrees_dir().to_path_buf();
                     let touched = !ide_core::project_env::for_dir(&worktrees).is_empty();
-                    assert_eq!(touched, kind == "android", "agent worktrees: {name}");
+                    assert_eq!(touched, cfg!(feature = "full") && kind == "android", "agent worktrees: {name}");
                     host.close_project("main");
                 }
             }

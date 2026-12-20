@@ -187,6 +187,9 @@ fn server_environment_from_login_shell_and_devcontainer() {
 
     runtime.block_on(host.shutdown());
 
+    if !cfg!(feature = "full") {
+        return;
+    }
     // Another window's Android project: its SDK and `PATH` follow a reload from this one, which has
     // no project of its own to reload.
     let (sdk_a, sdk_b) = (tmp.join("sdk-a"), tmp.join("sdk-b"));

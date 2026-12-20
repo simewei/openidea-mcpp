@@ -22,6 +22,7 @@ mod build_graph;
 pub mod commands;
 pub mod commit;
 mod console_rules;
+#[cfg(feature = "full")]
 mod database;
 mod dependencies;
 pub mod devices;
@@ -1914,6 +1915,7 @@ impl PluginHost {
         }
         self.stop(&plugin);
         let cleanup = || -> std::io::Result<()> {
+            #[cfg(feature = "full")]
             self.remove_database_sources(id).map_err(|e| std::io::Error::other(e.message))?;
             install::check_cleanup_parent(&self.plugins_dir, &self.shared.data_dir.join(id))?;
             install::check_cleanup_parent(&self.plugins_dir, plugin.dir())?;

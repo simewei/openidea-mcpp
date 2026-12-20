@@ -61,6 +61,7 @@ pub struct Project {
     pub(crate) files_events_active: Arc<AtomicBool>,
     /// Cancelled synchronously when this project incarnation begins closing.
     pub(crate) closed: CancellationToken,
+    pub(crate) mcpp: crate::ops::mcpp::Backend,
     /// Stops the background unwatched-document sync loop; cancelled with `closed`.
     unwatched_sync: CancellationToken,
     pub root: PathBuf,
@@ -76,6 +77,7 @@ pub struct Project {
     pub(crate) plugin_diagnostics: Arc<crate::plugins::diagnostics::Diagnostics>,
     pub history: Arc<LocalHistory>,
     /// Android resource files parsed by earlier queries; empty without Android modules.
+    #[cfg(feature = "full")]
     pub(crate) android_resources: Mutex<ide_build::android_resources::ResourceIndex>,
     /// Entries of the External Libraries archives, for Files with non-project items.
     pub(crate) library_files: crate::ops::library_files::Cache,
@@ -139,6 +141,7 @@ pub struct Project {
     pub(crate) completion_session: Mutex<Option<crate::ops::lsp::CompletionSession>>,
     pub(crate) starter_session: Mutex<Option<crate::ops::build::StarterSession>>,
     /// Database tool window: data sources and their connections.
+    #[cfg(feature = "full")]
     pub db: Arc<ide_db::DbManager>,
     /// HTTP Client responses (IDEA's `.idea/httpRequests`), in the app data dir.
     pub http_history: Arc<ide_http::History>,
@@ -147,18 +150,23 @@ pub struct Project {
     /// Coding agent tasks (Agents tool window).
     pub agents: Arc<ide_agent::AgentManager>,
     /// Native notebooks and owned kernels, scoped to this project incarnation.
+    #[cfg(feature = "full")]
     pub notebooks: Arc<crate::notebook::NotebookService>,
     /// The connection to the Unity Editor; polled once the UI first asks for its state.
     pub(crate) unity_editor: Arc<UnityEditor>,
     /// The Unity Editor's com.unity.pipeline service; polled once the UI first asks for its state.
     pub(crate) unity_pipeline: Arc<UnityPipeline>,
     /// Flutter's devices; its daemon starts when the UI first asks for them.
+    #[cfg(feature = "full")]
     pub(crate) flutter: ide_flutter::FlutterDaemon,
     /// Flutter DevTools; its server starts when the UI first asks for it.
+    #[cfg(feature = "full")]
     pub(crate) devtools: ide_flutter::ToolServer,
     /// Flutter Widget Preview; its server starts when its tool window first opens.
+    #[cfg(feature = "full")]
     pub(crate) widget_preview: ide_flutter::ToolServer,
     /// Resident JVM worker for Android XML / Compose layout preview; lazily started on first render.
+    #[cfg(feature = "full")]
     pub(crate) android_preview: Arc<ide_android_preview::worker::PreviewWorker>,
     pub(crate) kotlin_bridge: Option<Arc<crate::kotlin_bridge::KotlinBridge>>,
     pub(crate) phpstan: Option<Arc<crate::phpstan::Phpstan>>,
@@ -177,6 +185,7 @@ pub struct Project {
     /// Git metadata of repositories whose git directory lies outside the project folder.
     pub(crate) git_metadata: Option<Arc<ide_vcs::MetadataWatch>>,
     /// Picks up data sources edited on disk outside the Database tool window.
+    #[cfg(feature = "full")]
     _db_sources_watch: Option<ide_db::SourcesWatch>,
     /// The Plots tool window's folder watch, started by the first Python run ([`crate::ops::plots`]).
     pub(crate) plots_watch: Mutex<Option<notify::RecommendedWatcher>>,
@@ -683,7 +692,7 @@ impl Host {
                     set_groovy_classpath(cfg, classpath, &effective);
                 }
                 ide_sdk::apply::server_protocol_overrides(cfg, &effective);
-                #[cfg(unix)]
+                #[cfg(all(unix, feature = "full"))]
                 crate::android_env::kotlin::configure(cfg, root, server_root, &build_cache, &effective);
                 // After the overrides: the PHP version they may set decides the storage.
                 ide_sdk::php::configure_intelephense_storage(cfg, &data_dir);
@@ -787,31 +796,39 @@ impl Host {
         let closed = CancellationToken::new();
         let unity_editor = UnityEditor::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
         let unity_pipeline = UnityPipeline::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
-        documents.add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
+        let (kotlin_bridge, phpstan, swiftlint, tsc_watch) = if cfg!(feature = "full") {
+            documents
+                .add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
 
-        let kotlin_bridge = crate::kotlin_bridge::KotlinBridge::new(
-            root.clone(),
-            build_cache.clone(),
-            &self.local_data_dir,
-            settings.clone(),
-            lsp.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(kotlin_bridge.clone());
-        let phpstan = crate::phpstan::Phpstan::new(
-            root.clone(),
-            self.config_dir.clone(),
-            self.data_dir.clone(),
-            settings.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(phpstan.clone());
-        let swiftlint = crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
-        documents.add_observer(swiftlint.clone());
-        let tsc_watch = crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
-        documents.add_observer(tsc_watch.clone());
+            let kotlin_bridge = crate::kotlin_bridge::KotlinBridge::new(
+                root.clone(),
+                build_cache.clone(),
+                &self.local_data_dir,
+                settings.clone(),
+                lsp.clone(),
+                sink.clone(),
+                trusted.clone(),
+            );
+            documents.add_observer(kotlin_bridge.clone());
+            let phpstan = crate::phpstan::Phpstan::new(
+                root.clone(),
+                self.config_dir.clone(),
+                self.data_dir.clone(),
+                settings.clone(),
+                sink.clone(),
+                trusted.clone(),
+            );
+            documents.add_observer(phpstan.clone());
+            let swiftlint =
+                crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
+            documents.add_observer(swiftlint.clone());
+            let tsc_watch =
+                crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
+            documents.add_observer(tsc_watch.clone());
+            (Some(kotlin_bridge), Some(phpstan), Some(swiftlint), Some(tsc_watch))
+        } else {
+            (None, None, None, None)
+        };
         let repos = Arc::new(RwLock::new(Repos::enclosing(&root)?));
         let backends: Arc<RwLock<Vec<Arc<dyn Backend>>>> = Arc::default();
         // Subversion's settings and prompts belong to this project (and its window).
@@ -911,9 +928,15 @@ impl Host {
                     let (ignored, ignored_gone) = ignored_changes(batch);
                     index.ignore_rules_changed(&batch.ignore_rules);
                     index.update(&[&changed[..], &ignored].concat(), &[&batch.removed[..], &ignored_gone].concat());
-                    kotlin_bridge.files_changed(changed.iter().chain(&batch.removed));
-                    phpstan.files_removed(batch.removed.iter());
-                    swiftlint.files_removed(batch.removed.iter());
+                    if let Some(bridge) = &kotlin_bridge {
+                        bridge.files_changed(changed.iter().chain(&batch.removed));
+                    }
+                    if let Some(check) = &phpstan {
+                        check.files_removed(batch.removed.iter());
+                    }
+                    if let Some(check) = &swiftlint {
+                        check.files_removed(batch.removed.iter());
+                    }
                     lsp.project_files_changed(batch.created.iter().chain(&batch.removed));
                     watched_files_changed(&lsp, batch);
                     if composer_changed(&root, changed.iter().chain(&batch.removed))
@@ -1219,8 +1242,8 @@ impl Host {
                     &documents,
                     &history,
                     &lsp,
-                    Some(&kotlin_bridge),
-                    Some(&phpstan),
+                    kotlin_bridge.as_ref(),
+                    phpstan.as_ref(),
                     &repos,
                 )?;
                 Some((r.clone(), w))
@@ -1267,12 +1290,17 @@ impl Host {
         mark("git");
         tracing::info!("opened {} in window {window} in {} ms {laps:?}", root.display(), started.elapsed().as_millis());
 
-        let (db, http_history, agents) = self.project_services(&root, &project_key, &settings, &sink);
+        let (http_history, agents) = self.project_services(&root, &project_key, &settings, &sink);
+        #[cfg(feature = "full")]
+        let db = self.project_database(&root, &settings);
+        #[cfg(feature = "full")]
         let db_sources_watch = db_sources_watch(&db, &sink, &self.runtime);
+        #[cfg(feature = "full")]
         let notebooks = crate::notebook::NotebookService::new(
             self.local_data_dir.join("notebook-runtime").join(uuid::Uuid::new_v4().to_string()),
             sink.clone(),
         );
+        #[cfg(feature = "full")]
         notebooks.set_observer(Arc::new(NotebookLspObserver(lsp.clone())));
         ide_agent::registry::maintain(crate::ops::agent::registry_paths(self));
         let plugin_diagnostics =
@@ -1285,16 +1313,21 @@ impl Host {
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
+            mcpp: Default::default(),
+            #[cfg(feature = "full")]
             flutter: ide_flutter::FlutterDaemon::new(
                 root.clone(),
                 sink.clone(),
                 flutter_tool(&root, &settings, "flutter"),
             ),
+            #[cfg(feature = "full")]
             devtools: ide_flutter::ToolServer::devtools(root.clone(), flutter_tool(&root, &settings, "dart")),
+            #[cfg(feature = "full")]
             widget_preview: ide_flutter::ToolServer::widget_preview(
                 root.clone(),
                 flutter_tool(&root, &settings, "flutter"),
             ),
+            #[cfg(feature = "full")]
             android_preview: Arc::new(ide_android_preview::worker::PreviewWorker::new()),
             root,
             sink,
@@ -1303,6 +1336,7 @@ impl Host {
             settings,
             documents,
             history,
+            #[cfg(feature = "full")]
             android_resources: Mutex::default(),
             library_files: Mutex::default(),
             moves: FileMoves::new(),
@@ -1331,20 +1365,23 @@ impl Host {
             build_problems: Arc::default(),
             completion_session: Mutex::default(),
             starter_session: Mutex::default(),
+            #[cfg(feature = "full")]
             db,
             http_history,
             http_globals: Arc::default(),
             agents,
+            #[cfg(feature = "full")]
             notebooks,
-            kotlin_bridge: Some(kotlin_bridge),
-            phpstan: Some(phpstan),
-            swiftlint: Some(swiftlint),
-            tsc_watch: Some(tsc_watch),
+            kotlin_bridge,
+            phpstan,
+            swiftlint,
+            tsc_watch,
             watcher,
             content_watchers: Mutex::new(content_watchers),
             lsp_watchers: Mutex::default(),
             _scratch_watcher: scratch_watcher,
             git_metadata,
+            #[cfg(feature = "full")]
             _db_sources_watch: db_sources_watch,
             plots_watch: Mutex::default(),
             run_configs_flight,
@@ -1416,6 +1453,7 @@ impl Host {
         ));
         // Before anything starts a language server or a tool in the project; a trusted project only.
         crate::xcode_env::apply(&project);
+        #[cfg(feature = "full")]
         crate::android_env::apply(&project);
         self.insert_project(window, project.clone());
         let carried_untitled = Some(restore_untitled(&project, carried));
@@ -1430,7 +1468,9 @@ impl Host {
             });
         }
         project.start_unwatched_document_sync(&self.runtime);
-        project.lsp.prewarm_java_configuration();
+        if cfg!(feature = "full") {
+            project.lsp.prewarm_java_configuration();
+        }
         if let Some(bridge) = &project.kotlin_bridge {
             bridge.start(&self.runtime);
         }
@@ -1452,23 +1492,19 @@ impl Host {
                 crate::github_auth::apply_to_project(&p);
             });
         }
-        crate::ops::sdk::container_python::ensure(self, &project);
+        if cfg!(feature = "full") {
+            crate::ops::sdk::container_python::ensure(self, &project);
+        }
         Ok(OpenedProject { project, carried_untitled })
     }
 
-    /// Database connections, HTTP Client history and coding agents of the project at `root`.
-    pub(crate) fn project_services(
-        &self,
-        root: &Path,
-        project_key: &str,
-        settings: &Arc<SettingsStore>,
-        sink: &SharedSink,
-    ) -> (Arc<ide_db::DbManager>, Arc<ide_http::History>, Arc<ide_agent::AgentManager>) {
+    #[cfg(feature = "full")]
+    fn project_database(&self, root: &Path, settings: &Arc<SettingsStore>) -> Arc<ide_db::DbManager> {
         let jdbc_jdks = {
             let (root, settings, data_dir) = (root.to_path_buf(), settings.clone(), self.data_dir.clone());
             move || ide_sdk::apply::jdbc_jdks(&root, &settings.effective(), &data_dir)
         };
-        let db = Arc::new(
+        Arc::new(
             ide_db::DbManager::new(
                 root.to_path_buf(),
                 self.data_dir.join("db-passwords.json"),
@@ -1478,10 +1514,19 @@ impl Host {
             .with_global_sources(self.data_dir.clone())
             .with_jdbc_jdks(jdbc_jdks)
             .with_local_external_tunnels(self.local_database_tunnels),
-        );
+        )
+    }
+
+    fn project_services(
+        &self,
+        root: &Path,
+        project_key: &str,
+        settings: &Arc<SettingsStore>,
+        sink: &SharedSink,
+    ) -> (Arc<ide_http::History>, Arc<ide_agent::AgentManager>) {
         let http_history = Arc::new(ide_http::History::new(self.data_dir.join("http-history").join(project_key)));
         let agents = self.automations.take_or_build_project_agents(self, root, project_key, settings, sink);
-        (db, http_history, agents)
+        (http_history, agents)
     }
 
     pub(crate) fn create_agent_manager(
@@ -1796,7 +1841,10 @@ impl Host {
             }
         };
         let project_key = project_key(&dir);
-        let (db, http_history, agents) = self.project_services(&dir, &project_key, &settings, &sink);
+        let (http_history, agents) = self.project_services(&dir, &project_key, &settings, &sink);
+        #[cfg(feature = "full")]
+        let db = self.project_database(&dir, &settings);
+        #[cfg(feature = "full")]
         let notebooks = crate::notebook::NotebookService::new(
             self.local_data_dir.join("notebook-runtime").join(uuid::Uuid::new_v4().to_string()),
             sink.clone(),
@@ -1813,16 +1861,21 @@ impl Host {
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
+            mcpp: Default::default(),
+            #[cfg(feature = "full")]
             flutter: ide_flutter::FlutterDaemon::new(
                 dir.clone(),
                 sink.clone(),
                 flutter_tool(&dir, &settings, "flutter"),
             ),
+            #[cfg(feature = "full")]
             devtools: ide_flutter::ToolServer::devtools(dir.clone(), flutter_tool(&dir, &settings, "dart")),
+            #[cfg(feature = "full")]
             widget_preview: ide_flutter::ToolServer::widget_preview(
                 dir.clone(),
                 flutter_tool(&dir, &settings, "flutter"),
             ),
+            #[cfg(feature = "full")]
             android_preview: Arc::new(ide_android_preview::worker::PreviewWorker::new()),
             sink,
             views,
@@ -1830,6 +1883,7 @@ impl Host {
             settings,
             documents,
             history,
+            #[cfg(feature = "full")]
             android_resources: Mutex::default(),
             library_files: Mutex::default(),
             moves: FileMoves::new(),
@@ -1858,10 +1912,12 @@ impl Host {
             build_problems: Arc::default(),
             completion_session: Mutex::default(),
             starter_session: Mutex::default(),
+            #[cfg(feature = "full")]
             db,
             http_history,
             http_globals: Arc::default(),
             agents,
+            #[cfg(feature = "full")]
             notebooks,
             kotlin_bridge: None,
             phpstan: None,
@@ -1872,6 +1928,7 @@ impl Host {
             lsp_watchers: Mutex::default(),
             _scratch_watcher: None,
             git_metadata: None,
+            #[cfg(feature = "full")]
             _db_sources_watch: None,
             plots_watch: Mutex::default(),
             run_configs_flight: Arc::default(),
@@ -1905,6 +1962,21 @@ impl Host {
 pub(crate) const RESTRICTED_MODE: &str = "Project is in Restricted Mode. Trust the project to enable execution.";
 
 impl Project {
+    #[cfg(feature = "full")]
+    pub(crate) fn stop_mobile_tools(&self) {
+        self.flutter.stop();
+        self.devtools.stop();
+        self.widget_preview.stop();
+        self.android_preview.stop();
+    }
+
+    #[cfg(feature = "full")]
+    pub(crate) fn kill_flutter_tools(&self) {
+        self.flutter.kill();
+        self.devtools.kill();
+        self.widget_preview.kill();
+    }
+
     pub fn is_trusted(&self) -> bool {
         self.trusted.load(Ordering::Acquire)
     }
@@ -2054,6 +2126,7 @@ fn framework_root(root: &Path, roots: &[PathBuf], path: &Path) -> PathBuf {
 /// Data sources edited on disk outside the Database tool window (by hand, by a coding
 /// agent): connections made with the old settings close and the tree re-reads them,
 /// without reopening the project.
+#[cfg(feature = "full")]
 fn db_sources_watch(
     db: &Arc<ide_db::DbManager>,
     sink: &SharedSink,
@@ -2096,6 +2169,7 @@ fn light_watcher(
 }
 
 /// `flutter` / `dart` as Settings › Flutter chooses them, read each time the daemon or DevTools starts.
+#[cfg(feature = "full")]
 fn flutter_tool(root: &Path, settings: &Arc<SettingsStore>, command: &'static str) -> ide_flutter::Configured {
     let (root, settings) = (root.to_path_buf(), settings.clone());
     Box::new(move || ide_sdk::apply::tool_command(&root, &settings.effective(), command))
@@ -4179,8 +4253,10 @@ impl DocumentObserver for LspObserver {
 }
 
 /// Feeds the code cells of open notebooks to the Python language servers that sync notebooks.
+#[cfg(feature = "full")]
 struct NotebookLspObserver(Arc<LspManager>);
 
+#[cfg(feature = "full")]
 impl crate::notebook::NotebookObserver for NotebookLspObserver {
     fn changed(&self, path: &Path, cells: &[ide_notebook::NotebookCellText]) {
         let cells: Vec<ide_lsp::NotebookCell> = cells

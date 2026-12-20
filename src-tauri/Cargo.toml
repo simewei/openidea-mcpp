@@ -9,6 +9,9 @@ license.workspace = true
 name = "openidea_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+full = ["ide-host/full", "dep:ide-db", "dep:ide-android"]
+
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
 dunce.workspace = true
@@ -56,7 +59,7 @@ ide-sdk.workspace = true
 ide-profiler.workspace = true
 ide-http.workspace = true
 ide-agent.workspace = true
-ide-db.workspace = true
+ide-db = { workspace = true, optional = true }
 ide-web.workspace = true
 ide-ssh.workspace = true
 ide-remote.workspace = true
@@ -71,7 +74,7 @@ ide-tools = { path = "../crates/ide-tools" }
 ide-plugin = { path = "../crates/ide-plugin" }
 ide-extension = { path = "../crates/ide-extension" }
 ide-docker = { path = "../crates/ide-docker" }
-ide-android = { path = "../crates/ide-android" }
+ide-android = { workspace = true, optional = true }
 
 # The RPM update package is written to a private temporary folder before `pkexec rpm` installs it.
 tempfile.workspace = true

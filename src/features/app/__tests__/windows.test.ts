@@ -988,13 +988,13 @@ describe("installHibernationGuard", () => {
       expect(blockedCalls()).toEqual([false, true]);
       // More blockers, and unrelated context changes, do not reach the backend again.
       setContext("editorFocus", true);
-      setContext("databaseSessionState", true);
+      setContext("unsentAgentImages", true);
       document.dispatchEvent(new Event("visibilitychange"));
       expect(blockedCalls()).toEqual([false, true]);
 
       clearContext("pullRequestDraft");
       expect(blockedCalls()).toEqual([false, true]);
-      clearContext("databaseSessionState");
+      clearContext("unsentAgentImages");
       expect(blockedCalls()).toEqual([false, true, false]);
 
       // After disposal the backend is not told any more.
@@ -1004,7 +1004,7 @@ describe("installHibernationGuard", () => {
     } finally {
       dispose();
       clearContext("pullRequestDraft");
-      clearContext("databaseSessionState");
+      clearContext("unsentAgentImages");
       clearContext("editorFocus");
     }
   });

@@ -59,7 +59,7 @@ impl LspManager {
             servers.extend(
                 self.language_servers(language)
                     .iter()
-                    .filter(|cfg| cfg.name != "clangd" && cfg.name != SERVER)
+                    .filter(|cfg| cfg.name != "clangd" && cfg.name != "mcppls" && cfg.name != SERVER)
                     .filter(|cfg| {
                         !cfg.require_root_marker
                             || crate::launch::marked_root(&project, path, &cfg.root_markers).is_some()

@@ -17,6 +17,7 @@ export interface LanguageChoice {
 
 export interface ToolsBackend {
   list(): Promise<ToolInfo[]>;
+  info?(name: string): Promise<ToolInfo>;
   install(name: string, request: RequestId, onEvent: (e: InstallEvent) => void): Promise<ToolInfo>;
   uninstall(name: string): Promise<ToolInfo>;
   /** Newer versions of the tools the IDE installed (release downloads and npm packages). */
@@ -36,6 +37,7 @@ export interface ToolsBackend {
 
 export const tauriToolsBackend: ToolsBackend = {
   list: () => call(commands.toolsList()),
+  info: (name) => call(commands.toolsInfo(name)),
   install: (name, request, onEvent) => {
     const channel = new Channel<InstallEvent>();
     channel.onmessage = onEvent;

@@ -94,10 +94,9 @@ const GROUP_DESCRIPTIONS: Record<string, string> = {
   Editor: "Configure code editing: completion, folding, tabs, fonts, colors, code style and inspections.",
   "Build, Execution, Deployment": "Configure build tools, run configurations, debugger and deployment.",
   "Languages & Frameworks": "Configure language servers, interpreters, SDKs and framework support.",
-  Python: "Configure the project interpreter and its packages, every interpreter the IDE knows, and Ruff.",
   Agents: "Install coding agents and configure how they launch, chat and connect to the IDE.",
   MCP: "Configure external MCP servers for agents and OpenIDEA's built-in IDE MCP server.",
-  Tools: "Configure external tools, terminal, database and other integrations.",
+  Tools: "Configure external tools, terminal and other integrations.",
   "Version Control": "Configure the settings related to version control used in your project",
 };
 

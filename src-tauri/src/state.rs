@@ -106,7 +106,7 @@ impl AppState {
             coalescing_sink(Arc::new(TauriSink { app: app.clone(), window: None }), runtime.clone()),
             tray_refresh.clone(),
         );
-        let languages = Arc::new(LanguageRegistry::load(Some(&config_dir.join("languages")))?);
+        let languages = Arc::new(LanguageRegistry::load_cpp(Some(&config_dir.join("languages")))?);
         let sink_app = app.clone();
         let sink_runtime = runtime.clone();
         let mobile = Arc::new(crate::mobile::Mobile::new(&config_dir, &data_dir));
@@ -135,11 +135,12 @@ impl AppState {
             project_environment: false,
         })
         .with_local_desktop()
-        .with_local_database_tunnels()
         .with_subversion(true)
         .with_vcs_provider(ide_host::ops::vcs::p4::provider())
-        .with_global_sink(global_sink.clone())
-        .shared();
+        .with_global_sink(global_sink.clone());
+        #[cfg(feature = "full")]
+        let host = host.with_local_database_tunnels();
+        let host = host.shared();
         let announce = global_sink.clone();
         host.set_background_projects_observer(Arc::new(move || announce.emit(IdeEvent::McpBackgroundProjectsChanged)));
         host.start_background_sweeper();

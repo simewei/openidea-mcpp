@@ -48,8 +48,6 @@ import { activateSettingsWindow, relaunchSettings } from "./settingsWindow";
 import { installSettingsHost } from "./window/bridge";
 import { showAssignShortcut, useAssignShortcut } from "./keymap/assignShortcutStore";
 import { settingsSearchEntries } from "./searchIndex";
-import { activatePythonStatus } from "./languages/PythonStatus";
-import { activatePhpStatus } from "./languages/PhpStatus";
 import { trackIconThemePages } from "./iconThemePages";
 
 export { activateSettingsWindow };
@@ -80,8 +78,6 @@ export function activate(): () => void {
     trackRuntimeSettings({ probeSystemHotkeys: true }),
     startSettingsWarnings(),
     trackIconThemePages(),
-    activatePythonStatus(),
-    activatePhpStatus(),
     unloadBuiltinPages,
     registerOverlay({ id: "settings.dialog", component: LazySettingsDialog }),
     registerOverlay({ id: "settings.projectStructure", component: LazyProjectStructureDialog }),

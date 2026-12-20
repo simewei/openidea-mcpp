@@ -309,6 +309,21 @@ fn a_located_debug_adapter_off_the_path_is_available() {
 }
 
 #[test]
+fn cpp_tools_follow_project_markers_and_keep_named_lookup() {
+    let env = Env::new();
+    let tools = env.tools().with_work_dir(Some(env.sys.clone()));
+    let langs = langs();
+    let list = tools.list_cpp(&langs);
+    for name in ["mcpp", "mcppls", "mcpp-ide", "clangd", "lldb-dap", "git", "gh"] {
+        assert!(list.iter().any(|t| t.name == name), "{name}");
+    }
+    assert!(!list.iter().any(|t| matches!(t.name.as_str(), "gopls" | "ninja" | "cmake")));
+    assert!(tools.info("gopls", &langs).is_ok());
+    fs::write(env.sys.join("CMakeLists.txt"), "").unwrap();
+    assert!(tools.list_cpp(&langs).iter().any(|t| t.name == "ninja"));
+}
+
+#[test]
 fn bin_dirs_cover_every_managed_layout() {
     let root = Path::new("/data/tools");
     let dirs = bin_dirs_in(root, Platform { os: Os::Mac, arch: platform::Arch::Arm64 });

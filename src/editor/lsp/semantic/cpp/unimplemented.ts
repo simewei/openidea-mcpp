@@ -401,7 +401,7 @@ registerLanguageSemantics(C_FAMILY, {
 
 const MAX_PROTOTYPES = 300;
 /** The servers answering for C-family files: another language's busy server does not hold the results. */
-const SERVERS = ["clangd", "sourcekit-lsp"];
+const SERVERS = ["mcppls", "clangd", "sourcekit-lsp"];
 
 const enabled = () => inspectionProfile()[CPP_UNIMPLEMENTED_INSPECTION]?.enabled !== false;
 

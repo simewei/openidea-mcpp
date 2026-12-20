@@ -745,6 +745,7 @@ type NotebookEdits = BTreeMap<PathBuf, BTreeMap<NotebookCell, Vec<lsp::TextEdit>
 /// Turns a server's cell edits into one edit that rewrites the notebook's JSON: each cell's ranges
 /// are in that cell's source, so they are applied to the cell (validated to still parse as a
 /// notebook), never to the raw JSON coordinates the lossy `uri_to_path` would otherwise give.
+#[cfg(feature = "notebook")]
 fn notebook_file_edit(
     enc: Encoding,
     path: &Path,
@@ -873,6 +874,7 @@ pub fn workspace_edit(conv: &Conv, e: lsp::WorkspaceEdit) -> WorkspaceEdit {
             }
         }
     }
+    #[cfg(feature = "notebook")]
     for (path, cells) in notebooks {
         match notebook_file_edit(conv.enc, &path, cells) {
             Ok(edit) => files.push(edit),
@@ -1828,6 +1830,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "notebook")]
     fn workspace_edit_renames_a_closed_notebook_code_cell_as_notebook_json() {
         let conv = Conv::utf16();
         let dir = tempfile::tempdir().unwrap();
@@ -1866,6 +1869,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "notebook")]
     fn workspace_edit_rejects_an_out_of_range_notebook_cell_edit() {
         let conv = Conv::utf16();
         let dir = tempfile::tempdir().unwrap();

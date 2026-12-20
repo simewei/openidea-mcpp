@@ -76,6 +76,7 @@ const OFF_MAIN_THREAD: &[&str] = &[
     "settings_get",
     "settings_get_global",
     "settings_set",
+    #[cfg(feature = "full")]
     "db_statements",
     "agent_mcp_list",
     "agent_mcp_save",

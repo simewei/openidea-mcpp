@@ -144,6 +144,8 @@ struct State {
 /// per-file overrides (Override File Type), resolved for one project.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FileTypes {
+    /// Search for project-specific file associations only inside the opened project.
+    pub project_root: Option<PathBuf>,
     /// Language id → patterns added to / removed from its definition.
     pub associations: BTreeMap<String, FileTypeAssociation>,
     /// Absolute path → language id.
@@ -163,7 +165,7 @@ impl FileTypes {
                 Some((abs, LanguageId::new(lang.trim())))
             })
             .collect();
-        Self { associations: files.file_types.clone(), overrides }
+        Self { project_root: root.map(Path::to_path_buf), associations: files.file_types.clone(), overrides }
     }
 }
 
@@ -268,9 +270,57 @@ impl LanguageRegistry {
     /// Loads the built-in definitions plus `*.toml` overrides from `user_dir`
     /// (a user file with the same `id` replaces the built-in one).
     pub fn load(user_dir: Option<&Path>) -> IdeResult<Self> {
+        Self::load_builtins(user_dir, false)
+    }
+
+    /// Keep build scripts and documentation editable without probing their SDKs.
+    pub fn load_cpp(user_dir: Option<&Path>) -> IdeResult<Self> {
+        Self::load_builtins(user_dir, true)
+    }
+
+    fn load_builtins(user_dir: Option<&Path>, cpp: bool) -> IdeResult<Self> {
         let mut configs = Vec::new();
-        for (name, src) in BUILTIN {
-            configs.push(parse(src).map_err(|e| IdeError::internal(format!("languages/{name}.toml: {e}")))?);
+        for &(name, src) in BUILTIN {
+            let native = matches!(name, "c" | "cpp" | "objective-c" | "objective-cpp" | "cmake");
+            if cpp
+                && !native
+                && !matches!(
+                    name,
+                    "plaintext"
+                        | "asm"
+                        | "makefile"
+                        | "toml"
+                        | "ini"
+                        | "json"
+                        | "jsonc"
+                        | "yaml"
+                        | "xml"
+                        | "markdown"
+                        | "diff"
+                        | "gitattributes"
+                        | "ignore"
+                        | "log"
+                        | "shellscript"
+                        | "bat"
+                        | "powershell"
+                        | "python"
+                        | "lua"
+                        | "proto"
+                        | "textproto"
+                        | "dockerfile"
+                        | "dotenv"
+                        | "xcconfig"
+                )
+            {
+                continue;
+            }
+            let mut config = parse(src).map_err(|e| IdeError::internal(format!("languages/{name}.toml: {e}")))?;
+            if cpp && !native {
+                config.language_servers.clear();
+                config.debugger = None;
+                config.formatter = None;
+            }
+            configs.push(config);
         }
         if let Some(dir) = user_dir.filter(|d| d.is_dir()) {
             for entry in std::fs::read_dir(dir)?.flatten() {
@@ -453,6 +503,9 @@ impl LanguageRegistry {
     /// Creating or removing `path` can change a file's `framework_ui_mode` or its
     /// language (`framework-files`): it is a framework's root marker.
     pub fn is_framework_marker(&self, path: &Path) -> bool {
+        if path.ends_with("mcpp.toml") || path.ends_with("CMakeLists.txt") {
+            return true;
+        }
         let state = self.state();
         let modes = state.languages.iter().flat_map(|l| &l.framework_ui_modes).map(|f| &f.root_markers);
         let files = state.languages.iter().flat_map(|l| &l.framework_files);
@@ -468,6 +521,15 @@ impl LanguageRegistry {
         files
             .flat_map(|f| f.root_markers.iter().chain(&f.exclude_markers))
             .any(|m| m.contains("::") && crate::markers::is_marker_path(path, m))
+    }
+
+    /// The closest C++ project determines whether an enclosing MCPP workspace owns this file.
+    pub fn mcpp_root<'a>(path: &'a Path, project: Option<&Path>) -> Option<&'a Path> {
+        path.ancestors()
+            .skip(1)
+            .take_while(|dir| project.is_none_or(|root| dir.starts_with(root)))
+            .find(|dir| dir.join("mcpp.toml").is_file() || dir.join("CMakeLists.txt").is_file())
+            .filter(|dir| ide_core::project_roots::uses_mcpp(dir))
     }
 
     /// Detects by Override File Type, exact file name, then file-name pattern
@@ -509,6 +571,14 @@ impl LanguageRegistry {
         while let Some(dot) = rest.find('.') {
             rest = &rest[dot + 1..];
             if let Some(&i) = t.by_ext.get(rest) {
+                if rest == "h"
+                    && !user_ext
+                    && languages[i].id.as_str() == "c"
+                    && Self::mcpp_root(path, self.file_types.read().project_root.as_deref()).is_some()
+                    && let Some(cpp) = languages.iter().find(|l| l.id.as_str() == "cpp")
+                {
+                    return cpp.id.clone();
+                }
                 return languages[i].id.clone();
             }
         }
@@ -895,6 +965,28 @@ mod tests {
         assert_eq!(json.block_comment, Some(("/*".to_owned(), "*/".to_owned())));
         let rust = reg.get(&LanguageId::new("rust")).unwrap();
         assert_eq!(rust.language_servers[0].name, "rust-analyzer");
+    }
+
+    #[test]
+    fn mcpp_header_context_respects_the_project_boundary_and_user_associations() {
+        let reg = LanguageRegistry::load_cpp(None).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let header = root.join("include/score.h");
+        std::fs::create_dir(root.join("include")).unwrap();
+        assert_eq!(reg.detect(&header, None).as_str(), "c");
+        std::fs::write(root.join("mcpp.toml"), "").unwrap();
+        assert_eq!(reg.detect(&header, None).as_str(), "cpp");
+        assert_eq!(reg.detect(&root.join("build.mcpp"), None).as_str(), "cpp");
+        assert_eq!(reg.detect(&root.join("other.mcpp"), None).as_str(), "plaintext");
+        assert_eq!(reg.detect(&root.join("helper.c"), None).as_str(), "c");
+        assert_eq!(reg.detect(&root.join("mcpp.toml"), None).as_str(), "toml");
+        reg.set_file_types(FileTypes::from_settings(&FileSettings::default(), Some(&root.join("include"))));
+        assert_eq!(reg.detect(&header, None).as_str(), "c");
+        let mut types = FileTypes::default();
+        types.associations.insert("c".into(), assoc(&["*.h"], &[], &[]));
+        reg.set_file_types(types);
+        assert_eq!(reg.detect(&header, None).as_str(), "c");
     }
 
     #[test]

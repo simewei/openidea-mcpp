@@ -4,7 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 const ipc = vi.hoisted(() => ({
   runSaveConfigs: vi.fn(),
   runConfigs: vi.fn(),
-  runTemplates: vi.fn(async () => ({ status: "ok", data: [] })),
+  runTemplates: vi.fn(async () => ({ status: "ok", data: [] as RunConfig[] })),
+  runSaveTemplates: vi.fn(async (templates: RunConfig[]) => {
+    ipc.runTemplates.mockResolvedValue({ status: "ok", data: templates });
+    return { status: "ok", data: null };
+  }),
   runImportSources: vi.fn(async () => ({ status: "ok", data: [] })),
   runWithoutDerived: vi.fn(async (configs: unknown) => ({ status: "ok", data: configs })),
   runApplySettings: vi.fn(async (configs: unknown) => ({ status: "ok", data: configs })),
@@ -31,6 +35,7 @@ import {
   useRun,
 } from "./store";
 import { registerBuiltinTypes } from "./types";
+import { runTemplate } from "./runTemplates";
 
 const config = (kind = "npm"): RunConfig => ({
   id: `${kind}:app`,
@@ -53,9 +58,14 @@ beforeEach(() => {
   backend = [config()];
   useProject.setState({ project: { root: "/test-removal" } as never });
   ipc.runConfigs.mockImplementation(async () => ({ status: "ok", data: backend }));
+  ipc.runTemplates.mockResolvedValue({ status: "ok", data: [] });
+  ipc.runSaveTemplates.mockClear();
   ipc.runSaveConfigs.mockReset();
   ipc.runSaveConfigs.mockImplementation(async (saved: RunConfig[], removed: string[]) => {
-    backend = [...backend.filter((c) => c.detected && !removed.includes(c.id)), ...saved];
+    backend = [
+      ...backend.filter((c) => c.detected && !removed.includes(c.id) && !saved.some((user) => user.id === c.id)),
+      ...saved,
+    ];
     return { status: "ok", data: null };
   });
   useRun.setState({ configs: backend, loaded: true, selectedId: backend[0]!.id, editorOpen: true });
@@ -291,4 +301,70 @@ it("blocks saving on a form's own errors only while that unedited configuration 
   fireEvent.click(screen.getByRole("treeitem", { name: "Detected app" }));
   expect(screen.getByRole("button", { name: "OK" })).toBeEnabled();
   unregister();
+});
+
+it("retains saved and local configurations and unlisted templates when editing MCPP arguments and program defaults", async () => {
+  const mcpp = {
+    ...config("mcpp"),
+    debugAdapter: "lldb-dap",
+    module: "score",
+    name: "Score",
+    command: "mcpp",
+    args: ["run"],
+    params: {
+      mcppRoot: "/test-removal/score",
+      mcppAction: "run",
+      buildSystemRoot: "/test-removal/score",
+      buildSystemChoice: "mcpp",
+    },
+  };
+  const android = { ...config("android"), name: "Old app", detected: false, local: true, params: { module: ":app" } };
+  const java = { ...config("application"), name: "Existing JVM", detected: false, module: "app", args: ["Main"] };
+  const unity = { ...config("unity-editor"), name: "Game", detected: false, command: "" };
+  const hidden = [android, java, unity].map((c) => ({ ...c, id: "template:" + c.kind }));
+  ipc.runTemplates.mockResolvedValue({ status: "ok", data: hidden });
+  backend = [mcpp, android, java, unity];
+  useRun.setState({ configs: backend, selectedId: mcpp.id });
+  render(<EditConfigsOverlay />);
+  const templates = screen.getByRole("button", { name: "Edit configuration templates…" });
+  await waitFor(() => expect(templates).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("Arguments"), { target: { value: "run -- --score" } });
+  fireEvent.click(templates);
+  const list = within(screen.getByRole("listbox", { name: "Configuration templates" }));
+  expect(list.queryByRole("option", { name: "Android App" })).toBeNull();
+  expect(list.queryByRole("option", { name: "Unity Editor" })).toBeNull();
+  expect(list.queryByRole("option", { name: "Application" })).toBeNull();
+  fireEvent.click(list.getByRole("option", { name: "Program" }));
+  fireEvent.change(screen.getByLabelText("Executable"), { target: { value: "./score" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => expect(ipc.runSaveTemplates).toHaveBeenCalledOnce());
+  expect(ipc.runSaveConfigs).toHaveBeenCalledWith(
+    [{ ...mcpp, detected: false, args: ["run", "--", "--score"] }, android, java, unity],
+    [],
+  );
+  expect(ipc.runSaveTemplates).toHaveBeenCalledWith([
+    ...hidden,
+    expect.objectContaining({ kind: "program", command: "./score" }),
+  ]);
+  await act(() => loadConfigs());
+  for (const template of hidden) expect(runTemplate(template.kind)).toEqual(template);
+  expect(runTemplate("program")?.command).toBe("./score");
+  expect(useRun.getState().configs).toEqual([
+    { ...mcpp, detected: false, args: ["run", "--", "--score"] },
+    android,
+    java,
+    unity,
+  ]);
+});
+
+it("cannot replace unreadable templates with an empty set", async () => {
+  ipc.runTemplates.mockRejectedValueOnce(new Error("read failed"));
+  await act(async () => {
+    render(<EditConfigsOverlay />);
+  });
+  const templates = screen.getByRole("button", { name: "Edit configuration templates…" });
+  expect(templates).toBeDisabled();
+  fireEvent.click(templates);
+  expect(screen.queryByRole("listbox", { name: "Configuration templates" })).toBeNull();
+  expect(ipc.runSaveTemplates).not.toHaveBeenCalled();
 });

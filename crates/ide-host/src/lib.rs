@@ -4,6 +4,7 @@
 //! runs one on a remote machine and serves it over JSON-RPC ([`rpc`]).
 
 pub mod agent_secrets;
+#[cfg(feature = "full")]
 pub mod android_env;
 pub mod automations;
 mod build_problems;
@@ -24,6 +25,7 @@ mod kotlin_bridge;
 pub mod mcp;
 pub mod menu;
 mod metals;
+#[cfg(feature = "full")]
 pub mod notebook;
 pub mod ops;
 #[cfg(unix)]
@@ -109,6 +111,7 @@ impl HostConfig {
 
 pub struct Host {
     pub(crate) local_desktop: bool,
+    #[cfg(feature = "full")]
     local_database_tunnels: bool,
     /// Finders of non-Git working copies ([`Host::with_vcs_provider`]); Git is built in.
     pub(crate) vcs_providers: Vec<Arc<dyn ide_vcs::BackendProvider>>,
@@ -180,6 +183,7 @@ pub struct Host {
     /// The WebDAV password when it could not be saved (no credential store).
     settings_sync_session_password: Mutex<Option<String>>,
     /// Tokens of the Jupyter servers notebooks run on, by server base URL.
+    #[cfg(feature = "full")]
     jupyter_tokens: ide_ssh::secrets::SecretFile,
     /// The proxy password when it could not be saved (no credential store).
     proxy_session_password: Mutex<Option<String>>,
@@ -212,6 +216,7 @@ struct DetachedClose {
 }
 
 struct ShutdownWork {
+    #[cfg(feature = "full")]
     notebooks: Vec<Arc<notebook::NotebookService>>,
     bridges: Vec<Arc<kotlin_bridge::KotlinBridge>>,
     lsp: Option<Arc<ide_lsp::LspManager>>,
@@ -282,6 +287,7 @@ impl Host {
     }
 
     /// Enables user-approved database helper processes on the local desktop.
+    #[cfg(feature = "full")]
     pub fn with_local_database_tunnels(mut self) -> Self {
         self.local_database_tunnels = true;
         self
@@ -349,6 +355,7 @@ impl Host {
             plugin_host: Arc::default(),
             this: std::sync::Weak::new(),
             local_desktop: false,
+            #[cfg(feature = "full")]
             local_database_tunnels: false,
             vcs_providers: Vec::new(),
             subversion: None,
@@ -368,6 +375,7 @@ impl Host {
             proxy_password: ide_ssh::secrets::SecretFile::new(data_dir.join("proxy-password.json")),
             settings_sync_password: ide_ssh::secrets::SecretFile::new(data_dir.join("settings-sync-password.json")),
             settings_sync_session_password: Mutex::default(),
+            #[cfg(feature = "full")]
             jupyter_tokens: ide_ssh::secrets::SecretFile::new(data_dir.join("jupyter-tokens.json")),
             proxy_session_password: Mutex::default(),
             agent_secrets: Arc::new(agent_secrets::AgentSecrets::new(&data_dir)),
@@ -635,6 +643,7 @@ impl Host {
             *carried = project.documents.untitled_buffers();
         }
         project.closed.cancel();
+        project.mcpp.stop();
         if let Some(plugins) = self.plugin_host() {
             if self.windows_for_root(&project.root).is_empty() {
                 plugins.project_closed(&project.root, window);
@@ -664,6 +673,7 @@ impl Host {
             self.environment.project_closed();
             if self.windows_for_root(&project.root).is_empty() {
                 self.environment.direnv_closed(&project.root);
+                #[cfg(feature = "full")]
                 crate::android_env::project_closed(&project);
                 crate::github_auth::clear_project_env(&project);
             }
@@ -680,10 +690,9 @@ impl Host {
         if let Some(watch) = &project.tsc_watch {
             watch.stop();
         }
-        project.flutter.stop();
-        project.devtools.stop();
-        project.widget_preview.stop();
-        project.android_preview.stop();
+        #[cfg(feature = "full")]
+        project.stop_mobile_tools();
+        #[cfg(feature = "full")]
         project.notebooks.stop_admission();
         // Detach runs and terminals synchronously so a new project opened in the same window
         // never collides with them, then terminate them and shut down agents on the background thread.
@@ -702,6 +711,7 @@ impl Host {
             vec![project.agents.clone()]
         };
         let handle = self.spawn_project_shutdown(ShutdownWork {
+            #[cfg(feature = "full")]
             notebooks: vec![project.notebooks.clone()],
             bridges: project.kotlin_bridge.iter().cloned().collect(),
             lsp: Some(project.lsp.clone()),
@@ -727,11 +737,14 @@ impl Host {
             plugins.set_active_file(window, None, None);
         }
         self.terminals.drop_viewer(window);
-        // A disappearing window may not have closed its individual notebook tabs.
-        let (notebooks, views, leaving) = (project.notebooks.clone(), project.views.clone(), window.to_owned());
-        self.runtime.spawn(async move {
-            notebooks.close_window(&leaving, &views).await;
-        });
+        #[cfg(feature = "full")]
+        {
+            // A disappearing window may not have closed its individual notebook tabs.
+            let (notebooks, views, leaving) = (project.notebooks.clone(), project.views.clone(), window.to_owned());
+            self.runtime.spawn(async move {
+                notebooks.close_window(&leaving, &views).await;
+            });
+        }
         // What the window started for itself (a plugin's PTYs) ends with its view.
         let own = self.terminals.detach_key(window);
         if !own.is_empty() {
@@ -758,6 +771,7 @@ impl Host {
         for bridge in &work.bridges {
             bridge.stop();
         }
+        #[cfg(feature = "full")]
         for service in &work.notebooks {
             service.stop_admission();
         }
@@ -793,6 +807,7 @@ impl Host {
                 for bridge in work.bridges {
                     bridge.shutdown().await;
                 }
+                #[cfg(feature = "full")]
                 for service in work.notebooks {
                     service.shutdown().await;
                 }
@@ -883,6 +898,7 @@ impl Host {
         let mut pending: Vec<_> = self.closing.lock().drain(..).map(|entry| entry.handle).collect();
         if !projects.is_empty() {
             pending.push(self.spawn_project_shutdown(ShutdownWork {
+                #[cfg(feature = "full")]
                 notebooks: projects.iter().map(|project| project.notebooks.clone()).collect(),
                 bridges: projects.iter().filter_map(|project| project.kotlin_bridge.clone()).collect(),
                 lsp: None,
@@ -949,10 +965,9 @@ impl Host {
         self.processes.kill_all();
         self.terminals.kill_all();
         self.java_build.servers.shutdown();
+        #[cfg(feature = "full")]
         for project in self.projects() {
-            project.flutter.kill();
-            project.devtools.kill();
-            project.widget_preview.kill();
+            project.kill_flutter_tools();
         }
     }
 
@@ -1007,10 +1022,10 @@ impl Host {
         let projects = unique(self.projects.write().drain().map(|(_, p)| p));
         for project in &projects {
             project.closed.cancel();
+            project.mcpp.stop();
             project.files_events_active.store(false, std::sync::atomic::Ordering::Release);
-            project.flutter.kill();
-            project.devtools.kill();
-            project.widget_preview.kill();
+            #[cfg(feature = "full")]
+            project.kill_flutter_tools();
         }
         for project in &projects {
             project.plugin_diagnostics.close();
@@ -1027,6 +1042,7 @@ impl Host {
                 watch.stop();
             }
             project.documents.clear_workspace_edit_history();
+            #[cfg(feature = "full")]
             project.notebooks.stop_admission();
             let reason = *self.agent_shutdown_reason.lock();
             project.agents.shutdown_with(reason);
@@ -1044,6 +1060,7 @@ impl Host {
                 if let Some(bridge) = &project.kotlin_bridge {
                     bridge.shutdown().await;
                 }
+                #[cfg(feature = "full")]
                 project.notebooks.shutdown().await;
             }
         };

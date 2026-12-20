@@ -16,6 +16,7 @@ import { currentRoots } from "@/platform/projectRoots";
 import { applicationConfig, jvmModuleDir } from "./application";
 import { gradleTestFolder, inGradleModule, androidTestUnavailable } from "./gradleModuleTests";
 import { formatArgs } from "./configs";
+import { mcppConfig, mcppRootFor } from "./mcpp";
 import { goGenerateConfig } from "./goGenerate";
 import { goTestParts } from "./goArguments";
 import {
@@ -160,7 +161,7 @@ function scopedInput<T extends Pick<ContextInput, "root" | "configs">>(input: T)
     ...input,
     configs: input.configs.map((c) => ({
       ...c,
-      cwd: c.cwd == null ? c.cwd : relative(c.cwd),
+      cwd: c.kind === "mcpp" || c.cwd == null ? c.cwd : relative(c.cwd),
       ...(c.module == null ? {} : { module: relative(c.module) }),
       ...(c.kind.startsWith("dotnet") && c.params?.project
         ? { params: { ...c.params, project: relative(c.params.project) } }
@@ -924,6 +925,22 @@ export function produceFile(input: ContextInput, env: ToolEnv): Produced | null 
       const config = dotnetProjectProduction(rel);
       return { name: config.name, scope: "file", config };
     }
+    if (CPP_SOURCE.test(input.path)) {
+      const root = mcppRootFor(input.path, configs, input.root!);
+      if (root) {
+        const tests = /^tests?\//.test(relTo(input.path, root));
+        const config = mcppConfig(configs, root, tests ? "test" : "run");
+        if (config) return { name: config.name, scope: "file", config };
+        return {
+          name: s.file,
+          scope: "file",
+          missing: {
+            title: tx("No MCPP executable target for this file"),
+            body: tx("Select an executable target or build the MCPP project."),
+          },
+        };
+      }
+    }
     if (lang === "c" || lang === "cpp") {
       const target = cmakeTargets(input)[0];
       if (target) return { name: target.name, scope: "file", config: target };
@@ -1235,6 +1252,8 @@ export function innermostTarget(
   return best;
 }
 
+export const CPP_SOURCE = /\.(c|cpp|cc|cxx|c\+\+|cppm|ixx)$/i;
+
 /** Standalone (outside a build project) files: Rust `fn main` / tests anywhere, C / C++ `main`. */
 export function standaloneTargets(content: string, path: string): RunTarget[] {
   const lines = content.split("\n");
@@ -1243,7 +1262,7 @@ export function standaloneTargets(content: string, path: string): RunTarget[] {
     // Detect as if it were a crate root (`src/main.rs`): main and test paths without a module prefix.
     return detectRunTargets(content, "src/main.rs");
   }
-  if (/\.(c|cpp|cc|cxx)$/.test(path)) {
+  if (CPP_SOURCE.test(path)) {
     lines.forEach((l, i) => {
       if (/^\s*(?:int|void)\s+main\s*\(/.test(l)) out.push({ line: i, kind: "main", name: "main", path: [] });
     });
@@ -1264,7 +1283,10 @@ export function fileTargets(
       ...(/\.java$/.test(input.path) ? inheritedRunTargets(input.path, content).filter((t) => t.kind === "main") : []),
     ];
   const rust = /\.rs$/.test(input.path);
-  if (/\.(c|cpp|cc|cxx)$/.test(input.path)) {
+  if (CPP_SOURCE.test(input.path)) {
+    if (s.inProject && mcppRootFor(input.path, input.configs, input.root!))
+      return standaloneTargets(content, input.path);
+    if (!/\.(c|cpp|cc|cxx)$/.test(input.path)) return [];
     // Tests of a CMake test executable built from this file (GoogleTest, Catch2, doctest).
     const tests = s.inProject && cppTestExecutable(input) ? cppTestDeclarations(content) : [];
     return [
@@ -1396,6 +1418,7 @@ export function produceContextChoices(input: ContextInput, env: ToolEnv): Produc
   }
   const produced = produceContext(input, env);
   if (!produced?.config || produced.scope === "directory" || !isProjectPath(input)) return produced ? [produced] : [];
+  if (produced.config.kind === "mcpp") return [produced];
   const rel = relTo(input.path, input.root);
   const cmake = cmakeTargets(input);
   if (cmake.length > 1) return cmake.map((config) => ({ name: config.name, scope: produced.scope, config }));
@@ -1503,6 +1526,11 @@ export function produceDirectory(input: ContextInput): Produced | null {
   input = scopedInput(input);
   const { root } = input;
   if (!root || !isProjectPath(input)) return null;
+  const owner = mcppRootFor(input.path, input.configs, root);
+  if (owner && (input.path === owner || /^tests?(?:\/|$)/.test(relTo(input.path, owner)))) {
+    const config = mcppConfig(input.configs, owner, "test");
+    return config ? { name: config.name, scope: "directory", config } : null;
+  }
   const rel = input.path === root ? "" : relTo(input.path, root);
   const name = baseName(rel);
   const jvmRoot = /^(?:(.*)\/)?src\/test(?:\/(java|kotlin|scala|groovy))?$/.exec(rel);

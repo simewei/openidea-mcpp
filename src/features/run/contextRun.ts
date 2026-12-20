@@ -22,6 +22,7 @@ import {
   type MenuGroupContext,
 } from "@/workbench/contributions";
 import {
+  CPP_SOURCE,
   neededTools,
   OPTIMISTIC,
   produceContext,
@@ -107,7 +108,7 @@ export async function produceResolved(input: ContextInput, dir = false): Promise
   if (/\.py$/.test(input.path) && hasRelativeImports(input.content)) await loadPythonPackages(input.path);
   const fresh = { ...input, configs, goModule: goModulePath, pythonPackage: isPythonPackage };
   const named = produceContext(fresh, OPTIMISTIC);
-  if (!named) return null;
+  if (!named || named.missing) return named;
   // Project configurations (tests, cargo, gradle…) need no runtime lookup.
   if (named.config && (named.config.kind === "cargo" || !named.config.id.startsWith("context:file:"))) return named;
   const lang = scriptLanguage(input.path, input.content);
@@ -400,7 +401,7 @@ function peekContent(path: string): string | undefined {
 function needsContent(path: string): boolean {
   const name = path.slice(path.lastIndexOf("/") + 1);
   // Python: a module with docstring examples runs its doctests.
-  return /\.(go|rs|java|kt|c|cpp|cc|cxx|zig|py)$/.test(name) || !name.includes(".");
+  return CPP_SOURCE.test(name) || /\.(go|rs|java|kt|zig|py)$/.test(name) || !name.includes(".");
 }
 
 export async function prepareMenu(_menu: ContextMenuId, ctx: MenuGroupContext): Promise<void> {

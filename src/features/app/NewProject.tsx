@@ -239,12 +239,19 @@ function saveRemembered(fields: readonly Field[], values: Values) {
 }
 
 /** Why `name` does not match the generator's `namePattern`, or null. */
-function namePatternError(pattern: string | null | undefined, name: string): string | null {
-  if (!pattern) return null;
+function namePatternError(generator: GeneratorInfo | null, name: string, values: Values): string | null {
+  const pattern = generator?.namePattern;
+  if (!generator || !pattern) return null;
   try {
-    return new RegExp(pattern, "u").test(name.trim())
-      ? null
-      : "Use letters, digits, spaces, hyphens and underscores, starting with a letter, digit or underscore";
+    if (!new RegExp(pattern, "u").test(name.trim())) {
+      return generator.id === "mcpp"
+        ? "Use ASCII letters, digits, underscores or hyphens, with dots between parts. Do not start with a hyphen."
+        : "Use letters, digits, spaces, hyphens and underscores, starting with a letter, digit or underscore";
+    }
+    if (generator.id === "mcpp" && values.kind === "lib" && /(^|\.)[0-9]/.test(name.trim())) {
+      return "Each part of a module library name must start with a letter, underscore or hyphen.";
+    }
+    return null;
   } catch {
     return null;
   }
@@ -351,7 +358,7 @@ export function NewProjectDialog({
   const txTemplate = useTxTemplate();
   const [catalog, setCatalog] = useState<GeneratorInfo[] | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [selected, setSelected] = useState("empty");
+  const [selected, setSelected] = useState("mcpp");
   /** The Xcode Project chooser: its tab, and whether the template's options are shown. */
   const [platform, setPlatform] = useState("ios");
   const [xcodeStep, setXcodeStep] = useState<"template" | "options">("template");
@@ -404,7 +411,10 @@ export function NewProjectDialog({
   useEffect(() => {
     commands
       .scaffoldCatalog()
-      .then(setCatalog)
+      .then((entries) => {
+        setCatalog(entries);
+        if (!entries.some((g) => g.id === "mcpp")) setSelected(entries[0]?.id ?? "empty");
+      })
       .catch((e: unknown) => setCatalogError(errorText(e)));
   }, []);
 
@@ -489,7 +499,7 @@ export function NewProjectDialog({
     syntaxError ??
     (invalidLocation ? "Enter an absolute location" : null) ??
     (moduleLocationError ? "Create the module inside the opened project" : null) ??
-    namePatternError(generator?.namePattern, name) ??
+    namePatternError(generator, name, values) ??
     (path && takenPath === path ? "A folder with this name already exists and is not empty" : null);
 
   useEffect(() => {

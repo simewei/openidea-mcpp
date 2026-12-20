@@ -1,7 +1,24 @@
+import { cmakeDebugUnavailable } from "./cmake";
 import { formatArgs } from "@/platform/commandLine";
 /** Run configuration helpers: grouping, overriding, validation and argument parsing. */
 import type { RunConfig } from "@/platform/ipc";
-import { useRunConfigTypes, type RunConfigTypeContribution } from "@/workbench/contributions";
+import { useRunConfigTypes, runConfigTypes, type RunConfigTypeContribution } from "@/workbench/contributions";
+
+/** New configurations and templates share this list. Existing configurations keep their editors. */
+export function newConfigurationTypes(types: Map<string, RunConfigTypeContribution>) {
+  return runConfigTypes(types).filter(
+    ({ id }) =>
+      id.startsWith("plugin:") ||
+      ["program", "shell", "compound", "unreal", "xcode", "cmake", "mcpp", "make"].includes(id),
+  );
+}
+
+export function projectDebugUnavailable(config: RunConfig): boolean {
+  return (
+    cmakeDebugUnavailable(config) ||
+    (config.kind === "mcpp" && (config.params?.mcppAction !== "run" || config.debugAdapter !== "lldb-dap"))
+  );
+}
 
 function matchingType(config: Pick<RunConfig, "kind"> & { id?: string }): RunConfigTypeContribution | undefined {
   const types = useRunConfigTypes.getState().types;
@@ -30,6 +47,7 @@ const KIND_LABELS: Record<string, string> = {
   phpunit: "PHPUnit",
   composer: "Composer",
   make: "Make",
+  mcpp: "MCPP",
   cmake: "CMake",
   just: "Just",
   sbt: "sbt Task",
@@ -91,6 +109,7 @@ export const KIND_CATEGORIES: Record<string, string> = {
   cargo: "Rust",
   rustc: "Rust",
   go: "Go",
+  mcpp: "C/C++",
   cc: "C/C++",
   "cmake-application": "C/C++",
   shell: "Shell",
@@ -162,6 +181,7 @@ export function configIcon(config: Pick<RunConfig, "kind" | "isTest"> & { id?: s
       return "file-java";
     case "rustc":
       return "file-rust";
+    case "mcpp":
     case "cc":
     case "cmake-application":
       return "file-cpp";

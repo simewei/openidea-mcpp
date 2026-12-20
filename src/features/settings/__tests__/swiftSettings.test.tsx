@@ -30,7 +30,7 @@ vi.mock("@/platform/ipc", async (original) => {
 });
 
 import { PageContext } from "../components/context";
-import { SwiftPage } from "../languages/LanguagePages";
+import { XcodePage } from "../languages/XcodePage";
 import { DEFAULT_SETTINGS } from "../model/schema";
 import { openSettings } from "../model/staging";
 
@@ -41,7 +41,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("Swift settings page", () => {
+describe("Xcode settings page", () => {
   it("lists the installed Xcodes after the xcode-select default", async () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.languages.swift.xcode = "/Applications/Xcode-beta.app";
@@ -49,7 +49,7 @@ describe("Swift settings page", () => {
     openSettings("languages.swift");
     render(
       <PageContext.Provider value={PAGE_CONTEXT}>
-        <SwiftPage />
+        <XcodePage />
       </PageContext.Provider>,
     );
     const combo = screen.getByRole("button", { name: "Xcode" });

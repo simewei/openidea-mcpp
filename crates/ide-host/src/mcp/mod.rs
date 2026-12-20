@@ -2,6 +2,7 @@
 mod automations;
 mod background;
 mod check;
+#[cfg(feature = "full")]
 mod database;
 mod debug;
 mod devcontainer;
@@ -66,6 +67,7 @@ fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
         ("Debug", debug::tools()),
         ("Version Control", vcs::tools()),
         ("HTTP Client", http::tools()),
+        #[cfg(feature = "full")]
         ("Database", database::tools()),
     ];
     if local_desktop {

@@ -1852,6 +1852,10 @@ export const commands = {
 	mcpUiReady: (ready: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_ui_ready", { ready })),
 	/**  Unloads one background project; a root that is not loaded is already unloaded. */
 	mcpUnloadBackgroundProject: (root: IpcPath) => typedError<null, IdeError>(__TAURI_INVOKE("mcp_unload_background_project", { root })),
+	mcppLibraryAdd: (root: string, dependency: string, version: string, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_library_add", { root, dependency, version, request })),
+	mcppLibrarySearch: (root: string, keyword: string, request: RequestId) => typedError<McppLibrary[], IdeError>(__TAURI_INVOKE("mcpp_library_search", { root, keyword, request })),
+	mcppModuleGraph: (request: RequestId, doc: DocId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_module_graph", { request, doc })),
+	mcppSelectBuildSystem: (root: string, system: string) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_select_build_system", { root, system })),
 	/**
 	 *  Sets the menu's labels / accelerators and updates the menu when the visible
 	 *  items changed. Accelerators of actions that are not on the menu must not call
@@ -3276,6 +3280,8 @@ export const commands = {
 	/**  The version installing the tool again would get. */
 	latest: string,
 } | null, IdeError>(__TAURI_INVOKE("tools_download_update", { name, request, onEvent })),
+	/**  An explicit request can name a tool outside the default list. */
+	toolsInfo: (name: string) => typedError<ToolInfo, IdeError>(__TAURI_INVOKE("tools_info", { name })),
 	/**
 	 *  Installs (or reinstalls) a tool into `<app-data>/tools`, streaming output through
 	 *  `on_event`. Cancel with `cancel_request(request)`.
@@ -3287,7 +3293,7 @@ export const commands = {
 	 *  through `on_event` and left out. Cancel with `cancel_request(request)`.
 	 */
 	toolsInstallDownloadedUpdates: (request: RequestId, onEvent: Channel<InstallEvent>) => typedError<ToolUpdate[], IdeError>(__TAURI_INVOKE("tools_install_downloaded_updates", { request, onEvent })),
-	/**  Status of every known language server / debug adapter and the languages using it. */
+	/**  Tools shown by default in this edition. */
 	toolsList: () => typedError<ToolInfo[], IdeError>(__TAURI_INVOKE("tools_list")),
 	/**  Removes a tool the IDE installed. */
 	toolsUninstall: (name: string) => typedError<ToolInfo, IdeError>(__TAURI_INVOKE("tools_uninstall", { name })),
@@ -7767,7 +7773,7 @@ export type BuildSettings = {
 
 export type BuildSystem = "maven" | "gradle" | "cargo" | "go" | "typescript" | "cmake" | "dotnet" | "sbt" | 
 /**  A Java project without a build tool, compiled from its Project Structure. */
-"javac";
+"javac" | "mcpp";
 
 export type BuildTool = "maven" | "gradle";
 
@@ -16318,6 +16324,12 @@ preview?: boolean | null } | { type: "agentRun"; name: string; command: string; 
 { type: "removeBreakpoints"; path: string | null; line: number | null } | 
 /**  Flushes the editor's pending breakpoint syncs before an agent reads the backend list. */
 { type: "flushBreakpoints" };
+
+export type McppLibrary = {
+	identity: string,
+	description: string,
+	versions: string[],
+};
 
 export type MdxExecutionPolicy = "ask" | "trusted" | "off";
 

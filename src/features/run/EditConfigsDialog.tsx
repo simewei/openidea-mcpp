@@ -14,12 +14,7 @@ import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri, type RunConfig, type RunImportSource } from "@/platform/ipc";
 import { letterOf } from "@/platform/keymap";
 import { Button, Dialog, Icon, IconButton, Input, SplitGroup, SplitHandle, SplitPanel, T, Toast } from "@/ui";
-import {
-  notifications,
-  useRunConfigTypes,
-  runConfigTypes,
-  type RunConfigTypeContribution,
-} from "@/workbench/contributions";
+import { notifications, useRunConfigTypes, type RunConfigTypeContribution } from "@/workbench/contributions";
 import { AddConfigPopup } from "./AddConfigPopup";
 import { ConfigForm, Field } from "./ConfigForm";
 import {
@@ -27,6 +22,7 @@ import {
   configIcon,
   duplicateConfig,
   groupConfigs,
+  newConfigurationTypes,
   hasErrors,
   kindLabel,
   removeConfig,
@@ -202,7 +198,15 @@ function EditConfigsDialog() {
         setTemplates(t);
         cacheRunTemplates(t);
       })
-      .catch(() => live && setTemplates([]));
+      .catch((error: unknown) => {
+        if (live)
+          notifications().notify({
+            level: "error",
+            group: "run",
+            title: "Edit configuration templates…",
+            body: error instanceof Error ? error.message : String(error),
+          });
+      });
     return () => {
       live = false;
     };
@@ -505,7 +509,7 @@ function EditConfigsDialog() {
     }
   };
 
-  const templateTypes = runConfigTypes(types).filter((t) => t.id !== COMPOUND);
+  const templateTypes = newConfigurationTypes(types).filter((t) => t.id !== COMPOUND);
   const canRemove = selection?.type === "folder" || !!current;
 
   return (
@@ -767,6 +771,7 @@ function EditConfigsDialog() {
                 <button
                   type="button"
                   className={clsx(styles.noticeLink, styles.editFooterLink)}
+                  disabled={templates === null}
                   onClick={() => {
                     setMode("templates");
                     const first = templateTypes[0];

@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 ide-core.workspace = true
-ide-sdk.workspace = true
+ide-sdk = { workspace = true, features = ["jdbc"] }
 tempfile.workspace = true
 zip.workspace = true
 dunce.workspace = true
@@ -22,7 +22,7 @@ tracing.workspace = true
 parking_lot.workspace = true
 notify.workspace = true
 futures.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["sqlite", "postgres", "mysql", "tls-rustls-ring-webpki"] }
 tiberius.workspace = true
 oracledb.workspace = true
 bb8.workspace = true

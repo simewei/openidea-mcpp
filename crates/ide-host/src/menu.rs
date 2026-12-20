@@ -472,6 +472,7 @@ pub fn spec(os: Os) -> Vec<Entry> {
             SEP,
             act("code.quickDefinition", "Quick Definition"),
             act("code.quickTypeDefinition", "Quick Type Definition"),
+            #[cfg(feature = "full")]
             act("view.showBytecode", "Show Bytecode"),
             SEP,
             act("navigate.recentLocations", "Recent Locations"),
@@ -661,11 +662,13 @@ pub fn spec(os: Os) -> Vec<Entry> {
         "build",
         "Build",
         vec![
+            #[cfg(feature = "full")]
             Entry::Dynamic(DYNAMIC_FLUTTER_BUILD),
             Entry::Dynamic(DYNAMIC_XCODE_BUILD),
             Entry::Dynamic(DYNAMIC_CMAKE_BUILD),
             act("build.buildProject", "Build Project"),
             act("build.buildModule", "Build Module"),
+            #[cfg(feature = "full")]
             act("build.compileFile", "Recompile"),
             act("build.rebuildProject", "Rebuild Project"),
             SEP,
@@ -690,6 +693,7 @@ pub fn spec(os: Os) -> Vec<Entry> {
             act("run.chooseDebugConfig", "Debug…"),
             act("runAnything.show", "Run Anything…"),
             act("run.editConfigs", "Edit Configurations…"),
+            #[cfg(feature = "full")]
             act("run.updateApplication", "Update Application"),
             act("debug.attachToProcess", "Attach to Process…"),
             SEP,
@@ -707,6 +711,7 @@ pub fn spec(os: Os) -> Vec<Entry> {
             act("debug.resetFrame", "Reset Frame"),
             act("debug.evaluate", "Evaluate Expression…"),
             act("debug.quickEvaluate", "Quick Evaluate Expression"),
+            #[cfg(feature = "full")]
             sub(
                 "debuggingActions",
                 "Debugging Actions",
@@ -718,6 +723,7 @@ pub fn spec(os: Os) -> Vec<Entry> {
             act("debug.toggleBreakpoint", "Toggle Line Breakpoint"),
             act("debug.toggleTemporaryBreakpoint", "Toggle Temporary Line Breakpoint"),
             act("debug.toggleMethodBreakpoint", "Toggle Method Breakpoint"),
+            #[cfg(feature = "full")]
             act("debug.toggleFieldWatchpoint", "Toggle Field Watchpoint"),
             act("debug.viewBreakpoints", "View Breakpoints…"),
         ],
@@ -852,9 +858,13 @@ pub fn spec(os: Os) -> Vec<Entry> {
         act("http.newRequest", "New HTTP Request"),
         act("http.showToolWindow", "HTTP Client"),
         SEP,
+        #[cfg(feature = "full")]
         act("db.showToolWindow", "Database"),
+        #[cfg(feature = "full")]
         act("db.newDataSource", "New Data Source…"),
+        #[cfg(feature = "full")]
         act("db.openConsole", "Open Query Console"),
+        #[cfg(feature = "full")]
         SEP,
         act("ssh.startSession", "Start SSH Session…"),
         act("ssh.configurations", "SSH Configurations…"),

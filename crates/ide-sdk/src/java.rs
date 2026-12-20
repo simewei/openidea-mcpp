@@ -1820,6 +1820,7 @@ pub fn usages_bundle(data_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Extracts the JDBC bridge into the application's data directory.
+#[cfg(feature = "jdbc")]
 pub fn jdbc_bridge_jar(data_dir: &Path) -> Option<PathBuf> {
     install_bundle(
         data_dir,
@@ -1840,6 +1841,7 @@ pub fn junit_runner_jar(data_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Extracts the Android preview host helper (`java/android-preview`) into the application's data directory.
+#[cfg(feature = "android-preview")]
 pub fn android_preview_jar(data_dir: &Path) -> Option<PathBuf> {
     install_bundle(
         data_dir,
@@ -2063,6 +2065,7 @@ mod usages_bundle_tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
+    #[cfg(feature = "android-preview")]
     #[test]
     fn android_preview_jar_installs_and_matches_embedded_bytes() {
         let dir = tempfile::tempdir().unwrap();

@@ -552,13 +552,14 @@ pub fn set_settings(
     }
     // Each project's selected Android build variants before the write: a global value changes only
     // the projects that don't override it.
-    let variants_before: Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)> =
-        if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
-            let projects = if project_scope { current.iter().cloned().collect() } else { host.projects() };
-            projects.iter().map(|p| (p.root.clone(), p.settings.effective().languages.android.build_variants)).collect()
-        } else {
-            Vec::new()
-        };
+    #[cfg(feature = "full")]
+    let variants_before: VariantsBefore = if crate::android_env::affects_setting(key, "languages.android.buildVariants")
+    {
+        let projects = if project_scope { current.iter().cloned().collect() } else { host.projects() };
+        projects.iter().map(|p| (p.root.clone(), p.settings.effective().languages.android.build_variants)).collect()
+    } else {
+        Vec::new()
+    };
     let settings = match &current {
         Some(p) if project_scope => p.settings.set(scope, key, value)?,
         Some(p) => {
@@ -567,11 +568,20 @@ pub fn set_settings(
         }
         None => host.global_settings.set(SettingsScope::Global, key, value)?,
     };
-    Ok(apply_written(host, current, project_scope, key, settings, variants_before))
+    Ok(apply_written(
+        host,
+        current,
+        project_scope,
+        key,
+        settings,
+        #[cfg(feature = "full")]
+        variants_before,
+    ))
 }
 
 /// Each project's selected Android build variants: what [`apply_written`] compares them with.
-type VariantsBefore = Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)>;
+#[cfg(feature = "full")]
+type VariantsBefore = Vec<(PathBuf, BTreeMap<String, String>)>;
 
 /// Applies `key`, just written to `current`'s project file (`project_scope`) or the user file,
 /// to the open projects; `settings` are the effective settings of `current` (else the global ones).
@@ -581,7 +591,7 @@ fn apply_written(
     project_scope: bool,
     key: &str,
     settings: Settings,
-    variants_before: VariantsBefore,
+    #[cfg(feature = "full")] variants_before: VariantsBefore,
 ) -> SettingsApplied {
     let is_proxy = key == "proxy" || key.starts_with("proxy.");
     if let Some(p) = &current {
@@ -659,6 +669,7 @@ fn apply_written(
     }
     // A trusted project's Android SDK reaches its children through the project environment; a new
     // build variant changes the source sets kotlin-lsp / jdtls import.
+    #[cfg(feature = "full")]
     if crate::android_env::is_sdk_key(key) || !variants_before.is_empty() {
         for project in affected() {
             let before = variants_before.iter().find(|(root, _)| *root == project.root).map(|(_, v)| v.clone());
@@ -675,6 +686,7 @@ fn apply_written(
         }
     }
     // `flutter daemon` and DevTools run on the Flutter SDK; the next request starts DevTools again.
+    #[cfg(feature = "full")]
     if ["languages", "languages.flutter", "languages.flutter.sdk"].contains(&key) {
         for project in affected() {
             project.flutter.sdk_changed();
@@ -752,10 +764,10 @@ fn apply_written(
         || "languages.java.maven.unlinkedProjects".starts_with(key)
         || "languages.java.maven.linkedProjects".starts_with(key)
         || "languages.java.gradle.linkedProjects".starts_with(key)
-        // The selected Android build variants decide which source sets are roots.
-        || crate::android_env::affects_setting(key, "languages.android.buildVariants")
         // The linked sbt builds decide the index scope and the watchers.
         || "languages.sbt.linkedProjects".starts_with(key);
+    #[cfg(feature = "full")]
+    let roots_changed = roots_changed || crate::android_env::affects_setting(key, "languages.android.buildVariants");
     // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
     // index and the watchers without reopening the project (the rescan runs in the background).
     if roots_changed || key == "files" || key.starts_with("files.") {
@@ -829,12 +841,21 @@ fn apply_project_settings_file(host: &Arc<Host>, project: &Arc<Project>) {
     let changed: Vec<&String> =
         new.iter().filter(|(key, value)| old.get(*key) != Some(value)).map(|(k, _)| k).collect();
     for key in changed {
+        #[cfg(feature = "full")]
         let variants_before = if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
             vec![(project.root.clone(), before.languages.android.build_variants.clone())]
         } else {
             Vec::new()
         };
-        let applied = apply_written(host, Some(project.clone()), true, key, after.clone(), variants_before);
+        let applied = apply_written(
+            host,
+            Some(project.clone()),
+            true,
+            key,
+            after.clone(),
+            #[cfg(feature = "full")]
+            variants_before,
+        );
         if let Some(window) = project.views.windows().first() {
             apply_setting(host, window, key);
         }

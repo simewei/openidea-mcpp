@@ -46,6 +46,7 @@ macro_rules! outline {
 const NONE: &[&str] = &[];
 
 pub(crate) static SPECS: &[Spec] = &[
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "rust",
         language: tree_sitter_rust::LANGUAGE,
@@ -76,6 +77,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_statement"],
         constructors: &["constructor"],
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "javascript",
         language: tree_sitter_javascript::LANGUAGE,
@@ -96,6 +98,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_statement", "import_from_statement", "future_import_statement"],
         constructors: &["__init__"],
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "go",
         language: tree_sitter_go::LANGUAGE,
@@ -116,6 +119,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "kotlin",
         language: tree_sitter_kotlin_ng::LANGUAGE,
@@ -126,6 +130,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "scala",
         language: tree_sitter_scala::LANGUAGE,
@@ -174,6 +179,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["preproc_include", "module_import"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "csharp",
         language: tree_sitter_c_sharp::LANGUAGE,
@@ -184,6 +190,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["using_directive"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "swift",
         language: tree_sitter_swift::LANGUAGE,
@@ -204,6 +211,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "ruby",
         language: tree_sitter_ruby::LANGUAGE,
@@ -230,6 +238,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: &["initialize"],
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "php",
         language: tree_sitter_php::LANGUAGE_PHP,
@@ -259,6 +268,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "dart",
         language: tree_sitter_dart::LANGUAGE,
@@ -269,6 +279,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_or_export", "library_name", "part_directive", "part_of_directive"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "zig",
         language: tree_sitter_zig::LANGUAGE,
@@ -279,6 +290,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "odin",
         language: tree_sitter_odin::LANGUAGE,
@@ -289,6 +301,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "elixir",
         language: tree_sitter_elixir::LANGUAGE,
@@ -299,6 +312,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "haskell",
         language: tree_sitter_haskell::LANGUAGE,
@@ -310,6 +324,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "ocaml",
         language: tree_sitter_ocaml::LANGUAGE_OCAML,
@@ -328,6 +343,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["open_module"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "ocaml_interface",
         language: tree_sitter_ocaml::LANGUAGE_OCAML_INTERFACE,
@@ -338,6 +354,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["open_module"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "fsharp",
         language: tree_sitter_fsharp::LANGUAGE_FSHARP,
@@ -362,6 +379,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_decl"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "fsharp_signature",
         language: tree_sitter_fsharp::LANGUAGE_SIGNATURE,
@@ -382,6 +400,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "html",
         language: tree_sitter_html::LANGUAGE,
@@ -402,6 +421,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "css",
         language: tree_sitter_css::LANGUAGE,
@@ -452,6 +472,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "hcl",
         language: tree_sitter_hcl::LANGUAGE,
@@ -462,6 +483,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "nix",
         language: tree_sitter_nix::LANGUAGE,
@@ -482,6 +504,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "graphql",
         language: tree_sitter_graphql::LANGUAGE,
@@ -492,6 +515,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "prisma",
         language: tree_sitter_prisma_io::LANGUAGE,
@@ -522,6 +546,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "gdscript",
         language: tree_sitter_gdscript::LANGUAGE,

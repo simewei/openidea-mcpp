@@ -4,14 +4,25 @@
 
 pub mod agent;
 pub mod analysis;
+#[cfg(feature = "full")]
 pub mod android_preview;
+#[cfg(not(feature = "full"))]
+pub mod android_preview {
+    ide_command::domain!(android_preview:);
+}
+#[cfg(feature = "full")]
 pub mod android_resources;
 pub mod assembly;
 pub mod bdd;
 pub mod build;
 pub mod bytes;
 pub mod coverage;
+#[cfg(feature = "full")]
 pub mod db;
+#[cfg(not(feature = "full"))]
+pub mod db {
+    ide_command::domain!(db:);
+}
 pub mod debug;
 pub mod dependencies;
 pub mod deploy;
@@ -19,7 +30,12 @@ pub mod devcontainer;
 pub mod doc;
 pub mod docker;
 pub mod env;
+#[cfg(feature = "full")]
 pub mod flutter;
+#[cfg(not(feature = "full"))]
+pub mod flutter {
+    ide_command::domain!(flutter:);
+}
 pub mod fs;
 pub mod github;
 pub mod heap;
@@ -32,8 +48,14 @@ pub mod jvm_icons;
 pub(crate) mod library_files;
 pub mod lsp;
 pub mod maven_placeholder;
+pub mod mcpp;
 pub mod nav;
+#[cfg(feature = "full")]
 pub mod notebook;
+#[cfg(not(feature = "full"))]
+pub mod notebook {
+    ide_command::domain!(notebook:);
+}
 pub mod plots;
 pub mod project;
 pub mod pytest_fixtures;
@@ -123,6 +145,7 @@ ide_command::domains!(
     lsp: crate::ops::lsp,
     mcp: crate::mcp::service,
     mcp_reports: crate::mcp::reports,
+    mcpp: crate::ops::mcpp,
     nav: crate::ops::nav,
     notebook: crate::ops::notebook,
     plots: crate::ops::plots,
