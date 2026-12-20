@@ -19,8 +19,58 @@ export function mcppRootFor(path: string, configs: readonly RunConfig[], project
   return owner;
 }
 
-export function mcppConfig(configs: readonly RunConfig[], root: string, action: "run" | "test") {
+export function mcppAllTests(configs: readonly RunConfig[], root: string) {
   return configs.find(
-    (c) => c.kind === "mcpp" && c.params?.mcppAction === action && ipcPath(c.params.mcppRoot ?? "") === root,
+    (c) =>
+      c.kind === "mcpp" &&
+      c.params?.mcppAction === "test" &&
+      !c.params.mcppTest &&
+      ipcPath(c.params.mcppRoot ?? "") === root,
   );
+}
+
+export function mcppTestProgram(config: RunConfig) {
+  if (
+    config.kind === "mcpp" &&
+    config.args.length === 2 &&
+    config.args[0] === "test" &&
+    config.args[1] === config.params?.mcppTest
+  )
+    return config.params?.mcppTest;
+}
+
+function includesFile(files: string | undefined, path: string): boolean {
+  if (!files) return false;
+  try {
+    const paths: unknown = JSON.parse(files);
+    return Array.isArray(paths) && paths.some((p) => typeof p === "string" && ipcPath(p) === path);
+  } catch {
+    return false;
+  }
+}
+
+/** Undefined outside MCPP, empty for a member source with no runnable target. */
+export function mcppFileConfigs(
+  path: string,
+  configs: readonly RunConfig[],
+  projectRoot: string,
+): RunConfig[] | undefined {
+  const root = mcppRootFor(path, configs, projectRoot);
+  if (!root) return;
+  path = ipcPath(path);
+  const member = configs.filter((c) => c.kind === "mcpp" && ipcPath(c.params?.mcppRoot ?? "") === root);
+  const matches = member.filter(({ params }) => {
+    if (params?.mcppAction === "run") return !!params.mcppMain && ipcPath(params.mcppMain) === path;
+    return params?.mcppAction === "test" && params.mcppTest && includesFile(params.mcppFiles, path);
+  });
+  if (matches.length) return matches;
+
+  // Older saved configurations may only identify the member.
+  const rel = path.slice(root.length + 1);
+  if (/^src\/main\.(c|cpp|cc|cxx|c\+\+)$/i.test(rel)) {
+    const runs = member.filter((c) => c.params?.mcppAction === "run");
+    const params = runs[0]?.params;
+    if (runs.length === 1 && !params?.mcppBin && params?.mcppMain === undefined) return runs;
+  }
+  return [];
 }

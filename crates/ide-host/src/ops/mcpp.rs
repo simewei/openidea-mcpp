@@ -5,6 +5,7 @@ use ide_build::compile::{BuildEvent, BuildKind, BuildMessage, BuildResult, Build
 use ide_command::command;
 use ide_core::{CancellationToken, IdeError, IdeResult, Pos, Range, RequestId, Severity, project_dir, project_roots};
 use ide_jsonrpc::Peer;
+use ide_run::RunConfig;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -201,6 +202,101 @@ impl Session {
             }
         }
     }
+}
+
+/// Protocol 2 test/list returns a program and all its source files, including
+/// multi-file tests. Keep the member's aggregate test command if listing fails.
+pub(super) async fn discover_tests(project: &Project, configs: &mut Vec<RunConfig>) -> IdeResult<()> {
+    // File ownership is derived from this listing, even for saved configurations.
+    for config in configs.iter_mut().filter(|c| c.kind == "mcpp" && c.extras.params.contains_key("mcppTest")) {
+        config.extras.params.remove("mcppFiles");
+    }
+    let bases: Vec<_> = configs
+        .iter()
+        .filter(|c| {
+            c.detected
+                && c.kind == "mcpp"
+                && c.args == ["test"]
+                && c.command == "mcpp"
+                && c.extras.params.get("buildSystemChoice").is_none_or(|choice| choice == "mcpp")
+                && c.cwd
+                    .as_deref()
+                    .is_some_and(|dir| c.extras.params.get("mcppRoot") == Some(&ide_core::ipc_path::to_ipc(dir)))
+        })
+        .cloned()
+        .collect();
+    if bases.is_empty() {
+        return Ok(());
+    }
+    let root = project.root.clone();
+    let (bases, suppressed) = super::blocking(move || {
+        let mut bases = bases;
+        bases.retain(|base| {
+            base.cwd.as_deref().is_some_and(|dir| dir.join("tests").is_dir() || dir.join("test").is_dir())
+        });
+        Ok((bases, ide_run::load_suppressed_config_ids(&root)?))
+    })
+    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for base in bases {
+        let Some(dir) = base.cwd.as_deref() else { continue };
+        project.require_trust()?;
+        let token = project.closed.child_token();
+        let list = async {
+            let session = project.mcpp.get(project, dir, &token).await?;
+            session.request("mcpp-ide/test/list", json!({"root":dir}), &token).await
+        };
+        let result = tokio::time::timeout_at(deadline, list).await;
+        token.cancel();
+        project.require_trust()?;
+        if project.closed.is_cancelled() {
+            return Err(IdeError::cancelled());
+        }
+        let Ok(result) = result else { break };
+        let Ok(data) = result else { continue };
+        let Some(tests) = data["tests"].as_array() else { continue };
+        for item in tests {
+            let Some(name) = item["test"].as_str().filter(|s| !s.is_empty() && !s.starts_with('-')) else { continue };
+            let files: std::collections::BTreeSet<_> = item["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .chain(item["main"].as_str())
+                .filter(|p| !p.is_empty())
+                .map(|p| project_roots::resolve(dir, Path::new(p)))
+                .filter(|p| p.starts_with(dir))
+                .map(|p| ide_core::ipc_path::to_ipc(&p))
+                .collect();
+            if files.is_empty() {
+                continue;
+            }
+            let id = format!("{}:program:{name}", base.id);
+            if suppressed.contains(&id) {
+                continue;
+            }
+            let encoded = json!(files).to_string();
+            for saved in configs.iter_mut().filter(|c| {
+                c.kind == "mcpp"
+                    && c.extras.params.get("mcppRoot") == base.extras.params.get("mcppRoot")
+                    && c.extras.params.get("mcppTest").is_some_and(|value| value == name)
+                    && c.args == ["test", name]
+            }) {
+                saved.extras.params.insert("mcppFiles".into(), encoded.clone());
+            }
+            if configs.iter().any(|c| c.id == id) {
+                continue;
+            }
+            let mut config = base.clone();
+            config.id = id;
+            config.name = format!("{} · {name}", base.name);
+            config.args.push(name.to_owned());
+            config.extras.params.insert("mcppTest".into(), name.to_owned());
+            config.extras.params.insert("mcppFiles".into(), encoded);
+            configs.push(config);
+        }
+    }
+    Ok(())
 }
 
 #[command(trust = trusted)]
@@ -433,7 +529,7 @@ async fn cli_launch(
         .or_else(|| ide_core::tool_path::find_command("mcpp", &path, root))
         .ok_or_else(|| IdeError::missing_tool("mcpp"))?;
     let mut cmd = std::process::Command::new(mcpp);
-    cmd.current_dir(root).arg("run").arg("--print-launch").args(&args[1..]);
+    cmd.current_dir(root).arg(&args[0]).arg("--print-launch").args(&args[1..]);
     if !program_args.is_empty() {
         cmd.arg("--").args(program_args);
     }
@@ -448,6 +544,9 @@ async fn cli_launch(
     let mut envelope: Value = serde_json::from_str(&out.stdout).map_err(|e| IdeError::invalid(e.to_string()))?;
     if envelope["kind"] != "mcpp.launch" || envelope["kindVersion"] != 1 {
         return Err(IdeError::invalid("Unsupported mcpp.launch response"));
+    }
+    if args[0] == "test" && envelope["data"]["test"] != args[1] {
+        return Err(IdeError::invalid("MCPP did not resolve the selected test program"));
     }
     parse_launch(envelope["data"].take())
 }
@@ -545,7 +644,10 @@ pub(super) async fn prepare_run(
     if let Some(path) = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp") {
         config.command = path.to_string_lossy().into_owned();
     }
-    if config.args.first().map(String::as_str) != Some("run") {
+    // A plain `mcpp test name` is a substring filter. Resolve an exact launch
+    // so selecting "network" cannot also run "network_extra".
+    let test = config.extras.params.get("mcppTest").filter(|name| config.args == ["test", name.as_str()]);
+    if test.is_none() && config.args.first().map(String::as_str) != Some("run") {
         return Ok(());
     }
     let end = config.args.iter().position(|s| s == "--").unwrap_or(config.args.len());
@@ -553,14 +655,23 @@ pub(super) async fn prepare_run(
         return Ok(());
     }
     let session = match project.mcpp.get(project, &root, token).await {
-        Ok(s) if s.streaming_launch => s,
-        Ok(_) => return Ok(()),
-        Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => return Ok(()),
+        Ok(s) if s.streaming_launch => Some(s),
+        Ok(_) => None,
+        Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
+    };
+    let Some(session) = session else {
+        if test.is_none() {
+            return Ok(());
+        }
+        let launch = cli_launch(project, &root, &config.args, &[], token).await?;
+        return apply_launch(project, config, launch, token);
     };
     let mut params =
         json!({"kind":"launch","root":root,"args":config.args.get(end+1..).unwrap_or_default(),"color":false});
-    if end == 2 {
+    if let Some(name) = test {
+        params["test"] = json!(name);
+    } else if end == 2 {
         params["bin"] = json!(config.args[1]);
     }
     let mut result = session
@@ -573,7 +684,22 @@ pub(super) async fn prepare_run(
     if result["status"] != "ok" {
         return Err(IdeError::invalid(result["diagnostics"][0]["message"].as_str().unwrap_or("MCPP build failed")));
     }
-    let mut launch = parse_launch(result["launch"].take())?;
+    if test.is_some_and(|name| result["launch"]["test"].as_str() != Some(name.as_str())) {
+        return Err(IdeError::invalid("MCPP did not resolve the selected test program"));
+    }
+    apply_launch(project, config, parse_launch(result["launch"].take())?, token)
+}
+
+fn apply_launch(
+    project: &Project,
+    config: &mut RunConfig,
+    mut launch: Launch,
+    token: &CancellationToken,
+) -> IdeResult<()> {
+    project.require_trust()?;
+    if token.is_cancelled() || project.closed.is_cancelled() {
+        return Err(IdeError::cancelled());
+    }
     config.command = launch.argv.remove(0);
     config.args = launch.argv;
     config.cwd = Some(launch.cwd.into());

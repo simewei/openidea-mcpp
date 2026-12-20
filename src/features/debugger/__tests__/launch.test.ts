@@ -52,6 +52,12 @@ it("asks the host for the MCPP executable and passes only application arguments 
   const launch = launchConfigFor(run, "/work");
   expect(launch).toMatchObject({ program: null, cwd: "/work/score", args: ["two words", "中文", ""] });
   expect(extra(launch)).toEqual({ mcpp: { args: ["run", "-p", "score"] }, env: ["FOO=1"] });
+  const named = launchConfigFor(
+    { ...run, params: { ...run.params, mcppBin: "viewer" }, args: ["run", "viewer", "--", "two words", "--"] },
+    "/work",
+  );
+  expect(named).toMatchObject({ cwd: "/work/score", args: ["two words", "--"] });
+  expect(extra(named).mcpp).toEqual({ args: ["run", "viewer"] });
   expect(launchConfigFor({ ...run, params: { mcppAction: "build" } }, "/work")).toBeNull();
 });
 

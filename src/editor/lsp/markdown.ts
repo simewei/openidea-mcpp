@@ -10,7 +10,8 @@ import { openCodeLocation } from "@/editor/api";
 import { useMemo, useSyncExternalStore } from "react";
 import { LanguageDescription, type Language } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { classHighlighter, highlightTree } from "@lezer/highlight";
+import { classHighlighter, highlightTree, tagHighlighter, tags as t } from "@lezer/highlight";
+import { cppTypeParameter, parameter } from "../core/cm/highlight";
 import type { Markup } from "@/bindings";
 import { openExternalUrl } from "@/platform/openUrl";
 import { onOtherShare } from "@/platform/paths";
@@ -97,6 +98,23 @@ export function declarationSummary(
   return { text: para.length > 200 ? `${para.slice(0, 199)}…` : para };
 }
 
+const cppRoles = tagHighlighter([
+  { tag: t.namespace, class: "tok-cpp-namespace" },
+  { tag: cppTypeParameter, class: "tok-cpp tok-cpp-template" },
+  { tag: parameter, class: "tok-cpp tok-cpp-parameter" },
+  { tag: t.function(t.definition(t.variableName)), class: "tok-cpp tok-cpp-declaration" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], class: "tok-cpp tok-cpp-call" },
+  { tag: t.macroName, class: "tok-cpp tok-cpp-macro" },
+]);
+const cppHighlighter = {
+  style: (tags: Parameters<typeof classHighlighter.style>[0]) => {
+    const role = cppRoles.style(tags);
+    if (role) return role;
+    const cls = classHighlighter.style(tags);
+    return cls ? `tok-cpp ${cls}` : null;
+  },
+};
+
 const langCache = new Map<string, LanguageDescription | null>();
 
 function findLanguage(name: string): LanguageDescription | null {
@@ -136,8 +154,11 @@ export async function codeHighlighter(
   const desc = language ? findLanguage(language) : null;
   if (!desc || !isCurrent()) return null;
   try {
-    const support = desc.support ?? (await desc.load());
-    if (!isCurrent()) return null;
+    const cpp = desc.name === "C++";
+    const support = cpp
+      ? await (await import("../core/cm/languages")).loadSupport(desc)
+      : (desc.support ?? (await desc.load()));
+    if (!support || !isCurrent()) return null;
     const tree = await parseSliced(support.language.parser, text, isCurrent);
     if (!tree || !isCurrent()) return null;
     return (from, to) => {
@@ -145,11 +166,10 @@ export async function codeHighlighter(
       const out: CodeToken[] = [];
       highlightTree(
         tree,
-        classHighlighter,
+        cpp ? cppHighlighter : classHighlighter,
         (a, b, cls) => {
           const s = Math.max(a, from);
           const e = Math.min(b, to);
-          if (desc.name === "C++" && cls === "tok-namespace") cls = "tok-cpp-namespace";
           if (e > s) out.push({ from: s, to: e, cls });
         },
         from,

@@ -8,7 +8,15 @@ import { highlightTree, tagHighlighter, tags as t } from "@lezer/highlight";
 import { TreeFragment } from "@lezer/common";
 import { registerLanguageMode } from "@/editor/api";
 import { httpLanguage, httpLanguageDescription } from "@/features/http-client/language";
-import { cppModuleKeyword, logWarning, openideaHighlightStyle, rustMacro, rustSelf } from "./highlight";
+import {
+  cppModuleKeyword,
+  cppTypeParameter,
+  parameter,
+  logWarning,
+  openideaHighlightStyle,
+  rustMacro,
+  rustSelf,
+} from "./highlight";
 import { commentTokens, fencedCodeMode, findLanguageDescription, loadSupport } from "./languages";
 
 describe("language modes", () => {
@@ -658,6 +666,29 @@ describe("language modes", () => {
         expect(derefs, mode).toEqual(["?.", ".", "?."]);
       }),
     );
+  });
+
+  it("distinguishes C++ methods, template parameters, macros and data members before the server starts", async () => {
+    const support = await loadSupport(findLanguageDescription("C++", "/p/math.cpp")!);
+    const doc = [
+      "#define LIMIT 3",
+      "template <class T, int N> struct Box { T value; void put(T x); };",
+      "void Box::put(int y) { this->value = y; }",
+      "void use() { box.put(1); app::add<int>(2); obj.get<T>(); }",
+    ].join("\n");
+    const spans: [string, string][] = [];
+    highlightTree(support!.language.parser.parse(doc), openideaHighlightStyle, (a, b, cls) =>
+      spans.push([doc.slice(a, b), cls]),
+    );
+    const words = (tag: typeof t.keyword) =>
+      spans.filter(([, cls]) => cls === openideaHighlightStyle.style([tag])).map(([text]) => text);
+    expect(words(t.function(t.definition(t.variableName)))).toEqual(["put", "put", "use"]);
+    expect(words(t.function(t.variableName))).toEqual(["put", "add", "get"]);
+    expect(words(cppTypeParameter)).toEqual(["T", "N"]);
+    expect(words(t.macroName)).toContain("LIMIT");
+    expect(words(t.propertyName)).toEqual(["value", "value"]);
+    expect(words(parameter)).toEqual(["x", "y"]);
+    expect(words(t.typeName)).toContain("Box");
   });
 
   it("colours C++ modules, partitions and namespace qualifiers before the server starts", async () => {

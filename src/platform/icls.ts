@@ -12,6 +12,7 @@ import {
 } from "./colorScheme";
 import type { CustomColorScheme, CustomColorSchemes, TextAttributesOverride } from "./editorSettings";
 import { iclsColor } from "./iclsColor";
+import { CPP_SCHEME_ALIASES } from "./themes";
 import { DARCULA_ATTRIBUTES } from "./iclsDarcula";
 
 // Many language keys share the editor's language-default tokens.
@@ -313,6 +314,7 @@ Object.assign(ATTRIBUTE_NAMES, {
   "OC.PARAMETER": "cpp.parameter",
   "OC.LOCAL_VARIABLE": "cpp.identifier",
   "OC.GLOBAL_VARIABLE": "cpp.globalVariable",
+  "OC.TEMPLATE_PARAMETER": "cpp.typeParameter",
   "OC.STRUCT_FIELD": "cpp.field",
   "OC.MACRONAME": "cpp.metadata",
   "OC.ENUM_CONST": "cpp.constant",
@@ -642,18 +644,16 @@ export function exportIcls(
   const text = values(ATTRIBUTES.find((a) => a.id === "text")!);
   for (const attr of ATTRIBUTES) {
     // Language and inheriting attributes left unset follow another key, as they do in IntelliJ.
-    const cppNamespace = attr.id === "cpp.packageReference";
-    const distinctNamespace =
-      cppNamespace &&
-      !overrides.packageReference?.foreground &&
-      tokens.get("--syn-cpp-namespace") !== tokens.get("--syn-namespace");
-    if (!distinctNamespace && (attr.language || attr.inherit) && !custom?.attributes[attr.id] && !overrides[attr.id])
+    const cpp = attr.language === "C/C++" && attr.fg ? CPP_SCHEME_ALIASES.get(attr.fg) : undefined;
+    const shared = cpp ? overrides[attr.id.slice(4)]?.foreground : undefined;
+    const distinctCpp = (cpp && !shared && tokens.get(cpp) !== tokens.get(attr.fg!)) || attr.id === "cpp.typeParameter";
+    if (!distinctCpp && (attr.language || attr.inherit) && !custom?.attributes[attr.id] && !overrides[attr.id])
       continue;
     const key = Object.keys(ATTRIBUTE_NAMES).find((key) => ATTRIBUTE_NAMES[key] === attr.id);
     if (!key) continue;
     const v = values(attr);
-    if (cppNamespace && !overrides[attr.id]?.foreground && !custom?.attributes[attr.id]?.foreground)
-      v.foreground = overrides.packageReference?.foreground ?? tokens.get("--syn-cpp-namespace");
+    if (cpp && !overrides[attr.id]?.foreground && !custom?.attributes[attr.id]?.foreground)
+      v.foreground = shared ?? tokens.get(cpp);
     // A cleared effect colour hides the effect. One left unset takes the text's here, and IntelliJ would draw none.
     const effect = v.effect && v.effectColor !== CLEAR_COLOR ? EFFECT_CODES[v.effect] : undefined;
     if (effect && !isHexColor(v.effectColor)) v.effectColor = v.foreground ?? text.foreground;

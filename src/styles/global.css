@@ -293,6 +293,21 @@ a:hover {
 .tok-cpp-namespace {
   color: var(--syn-namespace);
 }
+.tok-cpp-template {
+  color: var(--syn-cpp-type-parameter, var(--syn-type));
+}
+.tok-cpp-parameter {
+  color: var(--syn-param);
+}
+.tok-cpp-declaration {
+  color: var(--syn-function);
+}
+.tok-cpp-call {
+  color: var(--syn-function-call);
+}
+.tok-cpp-macro {
+  color: var(--syn-decorator);
+}
 .tok-comment {
   color: var(--syn-comment);
   font-style: var(--syn-comment-style);

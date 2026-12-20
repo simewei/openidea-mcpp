@@ -192,6 +192,9 @@ html[data-os="windows"] {
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
   --syn-cpp-namespace: var(--syn-builtin);
+  --syn-cpp-type: #6bb7c8;
+  --syn-cpp-function-call: #bda77a;
+  --syn-cpp-type-parameter: #16baac;
   --syn-go-package: #a9bb75;
   --syn-go-type: #6bb7c8;
   --syn-go-call: #bda77a;
@@ -757,6 +760,9 @@ html[data-os="windows"] {
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
   --syn-cpp-namespace: var(--syn-builtin);
+  --syn-cpp-type: #007083;
+  --syn-cpp-function-call: #7d5d26;
+  --syn-cpp-type-parameter: #007e8a;
   --syn-go-package: #526a25;
   --syn-go-type: #007083;
   --syn-go-call: #7d5d26;
@@ -1092,6 +1098,9 @@ html[data-os="windows"] {
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
   --syn-cpp-namespace: var(--syn-builtin);
+  --syn-cpp-type: #6ddef3;
+  --syn-cpp-function-call: #ebbe83;
+  --syn-cpp-type-parameter: #37cccc;
   --syn-go-package: #c7db96;
   --syn-go-type: #6ddef3;
   --syn-go-call: #ebbe83;
@@ -1507,6 +1516,9 @@ html[data-os="windows"] {
   --syn-global: var(--syn-variable);
   --syn-namespace: var(--fg-editor);
   --syn-cpp-namespace: var(--syn-type);
+  --syn-cpp-type: var(--syn-type);
+  --syn-cpp-function-call: var(--syn-function-call);
+  --syn-cpp-type-parameter: var(--palette-cyan);
   --syn-go-package: #859900;
   --syn-go-type: #2aa198;
   --syn-go-call: #b58900;
@@ -1861,11 +1873,14 @@ html[data-os="windows"] {
   --bg-identifier-under-caret: #d9e6ff;
   --bg-identifier-under-caret-write: #e0e0cc;
 }
-/* Both syntax and semantic highlighting read the namespace colour. */
+/* Both syntax and semantic highlighting use the C++ palette. */
 .cm-editor[data-language="C++"],
 .cm-editor [data-language="C++"],
-.tok-cpp-namespace {
+.tok-cpp-namespace,
+.tok-cpp {
   --syn-namespace: var(--syn-cpp-namespace);
+  --syn-type: var(--syn-cpp-type);
+  --syn-function-call: var(--syn-cpp-function-call);
 }
 /* PHP editors and PHP code blocks: variables and function calls use the PHP colours (PHP_VAR / PHP_FUNCTION_CALL). */
 .cm-editor[data-language="PHP"],

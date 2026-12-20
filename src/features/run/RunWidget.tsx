@@ -1,13 +1,16 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { BarButton, Icon, IconButton, Menu, Spinner, type MenuItem } from "@/ui";
 import { executeAction } from "@/platform/actions";
 import { useContextKeys } from "@/platform/context";
+import { useProject } from "@/platform/project";
 import { useTx } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
 import { runExecutors, useRunExecutors, useDebugRunSessions } from "@/workbench/contributions";
 import { configIcon, projectDebugUnavailable } from "./configs";
 import { cmakeConfigName } from "./cmake";
+import { mcppFileConfigs } from "./mcpp";
+import { CPP_SOURCE } from "./producers";
 import { CMakeProfileChooser } from "./CMakeProfileChooser";
 import { IosSimulatorChooser } from "./IosSimulatorChooser";
 import { DeviceChooser } from "./DeviceChooser";
@@ -29,9 +32,16 @@ export function RunWidget() {
   const sessions = useRun((s) => s.sessions);
   const chooserOpen = useRun((s) => s.chooserOpen);
   const selected = configs.find((c) => c.id === selectedId);
-  const selectedName = selected ? cmakeConfigName(selected, tx) : "";
-  const debugUnavailable = !!selected && projectDebugUnavailable(selected);
   const currentFile = selectedId === CURRENT_FILE;
+  const path = useContextKeys((s) => (currentFile ? s.editorPath : null));
+  const root = useProject((s) => s.project?.root);
+  const programs = useMemo(() => {
+    if (!root || typeof path !== "string" || !CPP_SOURCE.test(path)) return;
+    return mcppFileConfigs(path, configs, root);
+  }, [path, configs, root]);
+  const current = programs?.length === 1 ? programs[0] : undefined;
+  const selectedName = selected ? cmakeConfigName(selected, tx) : (current?.name ?? "");
+  const debugUnavailable = selected ? projectDebugUnavailable(selected) : programs?.every(projectDebugUnavailable);
   // Remote JVM Debug and the like: only Debug applies, as in IDEA.
   const debugOnly = !!selected && isDebugOnly(selected);
   const running = sessions.filter((s) => isLive(s));
@@ -105,7 +115,9 @@ export function RunWidget() {
         <span className={styles.widgetName} data-toolbar-label="">
           {selected
             ? label({ name: selectedName, target: selected.target })
-            : tx(currentFile ? "Current File" : "Select Configuration")}
+            : current
+              ? `${tx("Current File")} · ${current.name}`
+              : tx(currentFile ? "Current File" : "Select Configuration")}
         </span>
         <Icon name="chevron-down" size={16} className={styles.widgetChevron} />
       </BarButton>
@@ -169,8 +181,8 @@ export function RunWidget() {
               iconSize={iconSize}
               className={clsx(styles.widgetButton, styles.widgetRun)}
               title={
-                selected
-                  ? debugOnly
+                selected || current
+                  ? selected && debugOnly
                     ? tx`'${selected.name}' can only be debugged`
                     : tx`Run '${selectedName}'`
                   : currentFile
@@ -178,7 +190,7 @@ export function RunWidget() {
                     : "Run"
               }
               shortcut={shortcutLabel("run.run")}
-              disabled={(!selected && !currentFile) || debugOnly}
+              disabled={(!selected && !currentFile) || programs?.length === 0 || debugOnly}
               onClick={() => void launch("run.run")}
             />
             <IconButton
@@ -186,7 +198,7 @@ export function RunWidget() {
               size="large"
               iconSize={iconSize}
               className={styles.widgetButton}
-              title={selected ? tx`Debug '${selectedName}'` : currentFile ? "Debug Current File" : "Debug"}
+              title={selected || current ? tx`Debug '${selectedName}'` : currentFile ? "Debug Current File" : "Debug"}
               shortcut={shortcutLabel("run.debug")}
               disabled={(!selected && !currentFile) || debugUnavailable}
               onClick={() => void launch("run.debug")}

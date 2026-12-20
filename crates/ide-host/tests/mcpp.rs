@@ -175,3 +175,69 @@ async fn mcpp_debug_stops_after_assignment_in_the_built_program() {
     debug::debug_stop(&host, session).await.unwrap();
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires MCPP and mcpp-ide 1.6 with a native toolchain"]
+async fn mcpp_named_programs_and_exact_test_launch() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("游戏 demo");
+    fs::create_dir_all(root.join("src/bin")).unwrap();
+    fs::create_dir_all(root.join("tests")).unwrap();
+    fs::write(
+        root.join("mcpp.toml"),
+        r#"[package]
+name = "game"
+version = "0.1.0"
+[build]
+sources = ["src/*.cppm"]
+[targets.gateway]
+kind = "bin"
+main = "src/bin/server.cpp"
+[targets.player]
+kind = "bin"
+main = "src/bin/client.cpp"
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("src/network.cppm"), "export module network;\nexport int score() { return 42; }\n").unwrap();
+    for (path, name) in [
+        ("src/bin/server.cpp", "gateway"),
+        ("src/bin/client.cpp", "player"),
+        ("tests/network.cpp", "network"),
+        ("tests/network_extra.cpp", "network_extra"),
+    ] {
+        fs::write(root.join(path), format!("#include <cstdio>\nint main() {{ std::puts(\"{name}\"); }}\n")).unwrap();
+    }
+    let host = open(temp.path(), &root);
+    let items = run::run_configs(&host, "main").await.unwrap();
+    assert_eq!(items.iter().filter(|c| c.kind == "mcpp" && c.debug_adapter.is_some()).count(), 2);
+    assert_eq!(items.iter().filter(|c| c.kind == "mcpp" && c.is_test).count(), 3, "{items:?}");
+    for (action, name) in [("run", "player"), ("run", "gateway"), ("test", "network")] {
+        let cfg = items.iter().find(|c| c.args == [action, name]).unwrap().clone();
+        if action == "test" {
+            let files = serde_json::from_str::<Vec<String>>(&cfg.extras.params["mcppFiles"]).unwrap();
+            assert_eq!(files, [ide_core::ipc_path::to_ipc(&root.join("tests/network.cpp"))]);
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let channel = ops::Channel::new(move |chunk| {
+            let _ = tx.send(chunk);
+        });
+        run::run_start(&host, "main", cfg, channel, Some(RequestId::next())).await.unwrap();
+        let text = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            while let Some(chunk) = rx.recv().await {
+                if let ide_run::OutputChunk::Stdout { text } = chunk {
+                    return text;
+                }
+            }
+            panic!("program produced no output");
+        })
+        .await
+        .unwrap();
+        assert_eq!(text.trim(), name);
+    }
+    fs::write(root.join("src/bin/server.cpp"), "invalid c++").unwrap();
+    let broken = items.iter().find(|c| c.args == ["run", "gateway"]).unwrap().clone();
+    let started = run::run_start(&host, "main", broken, ops::Channel::new(|_| {}), Some(RequestId::next())).await;
+    assert!(started.is_err(), "failed build ran a stale binary");
+    host.shutdown().await;
+}

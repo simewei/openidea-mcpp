@@ -5,6 +5,7 @@
 
 pub(crate) mod cmake;
 mod dotnet;
+mod mcpp;
 mod swiftpm;
 pub(crate) mod xcode;
 mod xcode_test;
@@ -170,29 +171,7 @@ pub(crate) fn detect_cpp(
         if choice == "cmake" {
             continue;
         }
-        let path = ide_core::ipc_path::to_ipc(dir);
-        let scope = Scope::new(root, dir);
-        for action in ["run", "build", "test"] {
-            let mut item = config(
-                scope.id(&format!("mcpp:{action}")),
-                scope.name(&format!("MCPP · {action}")),
-                "mcpp",
-                "mcpp",
-                &[action],
-            )
-            .in_dir(Some(dir.clone()));
-            item.is_test = action == "test";
-            if action == "run" {
-                item.debug_adapter = Some("lldb-dap".into());
-            }
-            item.extras.params.insert("mcppRoot".into(), path.to_string());
-            item.extras.params.insert("mcppAction".into(), action.into());
-            if dir.join("CMakeLists.txt").is_file() {
-                item.extras.params.insert("buildSystemRoot".into(), path.to_string());
-                item.extras.params.insert("buildSystemChoice".into(), choice.into());
-            }
-            out.push(item);
-        }
+        mcpp::detect(root, dir, choice, &mut out);
     }
     let preferred = |dir: &Path| matches!(mcpp_choice(dir), Some("mcpp" | "ask"));
     if preferred(root) {
@@ -2135,6 +2114,7 @@ mod mcpp_tests {
         let root = dir.path();
         for name in [
             "mcpp.toml",
+            "src/main.cpp",
             "package.json",
             "Cargo.toml",
             "Makefile",
@@ -2148,6 +2128,7 @@ mod mcpp_tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, "").unwrap();
         }
+        fs::write(root.join("mcpp.toml"), "[package]\nname = 'app'").unwrap();
         let detect = || detect_cpp(root, &Default::default(), &[], &|_| false);
         let configs = detect();
         assert!(configs.iter().all(|c| matches!(c.kind.as_str(), "mcpp" | "cmake")));

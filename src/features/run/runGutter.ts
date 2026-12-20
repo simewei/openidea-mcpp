@@ -99,7 +99,7 @@ export function targetTitle(t: RunTarget): string {
 }
 
 export function label(t: RunTarget): string {
-  if (t.kind === "main") return t.className ? `${t.name}.main()` : "main";
+  if (t.kind === "main" && t.className) return `${t.name}.main()`;
   return t.name;
 }
 
@@ -107,7 +107,8 @@ export function targetMenuItems(target: RunTarget, path: string, content: string
   const input = targetInput(path, content.slice(0, 400_000), target.line);
   const choices = produceContextChoices(input, OPTIMISTIC);
   const p = choices[0] ?? null;
-  const name = p?.name ?? label(target);
+  const multiplePrograms = choices.length > 1 && p?.config?.kind === "mcpp";
+  const name = multiplePrograms ? label(target) : (p?.name ?? label(target));
   const context = { path, line: target.line, content: content.slice(0, 400_000) };
   const pick = (debug: boolean): Partial<MenuItem> => {
     const direct = !debug && directPytestRun(choices);
@@ -116,7 +117,7 @@ export function targetMenuItems(target: RunTarget, path: string, content: string
       ? { submenu: choiceItems(choices, debug).filter((i) => i.kind !== "header") }
       : { run: () => void launch(target, path, debug, content) };
   };
-  const debuggable = !p || canDebugProduced(p);
+  const debuggable = !p || choices.some(canDebugProduced);
   const snapshots = gutterTestState(target, path) === "failed" ? snapshotFailuresAt(stateQuery(target, path)) : null;
   return [
     {
@@ -150,8 +151,12 @@ export function targetMenuItems(target: RunTarget, path: string, content: string
           },
         ]
       : []),
-    { kind: "separator" },
-    { label: "Modify Run Configuration…", icon: "edit", run: () => void modifyContext(context) },
+    ...(multiplePrograms
+      ? []
+      : [
+          { kind: "separator" as const },
+          { label: "Modify Run Configuration…", icon: "edit", run: () => void modifyContext(context) },
+        ]),
   ];
 }
 
@@ -270,14 +275,16 @@ export function runGutter(ctx: EditorDocContext): Extension {
         });
         // The packages may load after the editor: rescan once that icon appears or goes.
         let main = cargoDirMain && hasMain();
-        this.offConfigs = cargoDirMain
-          ? useRun.subscribe((s, prev) => {
-              if (s.configs === prev.configs) return;
-              const was = main;
-              main = hasMain();
-              if (main !== was) this.schedule(0);
-            })
-          : () => {};
+        this.offConfigs =
+          cargoDirMain || CPP_SOURCE.test(path)
+            ? useRun.subscribe((s, prev) => {
+                if (s.configs === prev.configs) return;
+                if (!cargoDirMain) return this.schedule(0);
+                const was = main;
+                main = hasMain();
+                if (main !== was) this.schedule(0);
+              })
+            : () => {};
         this.offCargoTargets = path.endsWith(".rs") ? watchCargoTargets(path, () => this.schedule(0)) : () => {};
         // Redraw the markers with the new results (the gutter recomputes them on any update).
         this.unsubscribe = onTestStatesChanged(() => {

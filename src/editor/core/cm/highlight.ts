@@ -19,6 +19,7 @@ export const docCommentMarkup = Tag.define(t.docComment);
 /** Rust's macro invocations and `self`: RustRover gives each its own colour (Functions › Macro, Self parameter). */
 export const rustMacro = Tag.define(t.macroName);
 export const rustSelf = Tag.define(t.keyword);
+export const cppTypeParameter = Tag.define(t.typeName);
 export const cppModuleKeyword = Tag.define(t.moduleKeyword);
 
 function token(
@@ -61,6 +62,7 @@ export const openideaHighlightStyle = HighlightStyle.define([
   token(t.regexp, "regexp"),
   token([t.number, t.integer, t.float], "number"),
   token([t.typeName, t.className, t.definition(t.typeName)], "type"),
+  token(cppTypeParameter, "cpp-type-parameter", { color: "type" }),
   // Package references get their own scheme attribute (IDEA's Package reference), with Class name as fallback.
   token(t.namespace, "namespace", { color: "type" }),
   token(t.standard(t.variableName), "builtin"),

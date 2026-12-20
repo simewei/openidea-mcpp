@@ -30,10 +30,7 @@ const MAX_PROCESS_OUTPUT_LENGTH: usize = 20_000;
 const BEFORE_LAUNCH_BUILD_TIMEOUT: Duration = Duration::from_secs(3600);
 
 pub(crate) async fn load_configs(call: &Call) -> IdeResult<Vec<RunConfig>> {
-    let host = call.host();
-    let window = call.window().to_owned();
-    let h = host.clone();
-    host.blocking(move || crate::ops::run::configs(&h, &window)).await
+    crate::ops::run::run_configs(&call.host(), call.window()).await
 }
 
 pub(crate) fn supports_overrides(config: &RunConfig) -> bool {

@@ -28,7 +28,7 @@ import { _languageMode, editorsFor } from "@/editor/api";
 import { wildcardMatch } from "@/platform/fileTypes";
 import { CSS_TAGS } from "./cssTags";
 import { JS_TAGS } from "./jsTags";
-import { cppModuleKeyword, rustMacro, rustSelf } from "./highlight";
+import { cppModuleKeyword, cppTypeParameter, parameter, rustMacro, rustSelf } from "./highlight";
 import { docCommentTags } from "./docCommentTags";
 import { COMMENT_HOSTS, withCommentInjections } from "./commentHosts";
 import type { FencedCodeMode } from "./markdown";
@@ -588,7 +588,19 @@ const EXTRA_TAGS: Record<string, Parameters<typeof styleTags>[0]> = {
   Java: JAVA_TAGS,
   // CLion colours `this` as a keyword, RustRover `self`.
   "C++": {
-    this: t.keyword,
+    "this PrimitiveType TypeSize": t.keyword,
+    "FunctionDeclarator/FieldIdentifier FunctionDeclarator/ScopedIdentifier/Identifier": t.function(
+      t.definition(t.variableName),
+    ),
+    "TemplateFunction/Identifier TemplateFunction/ScopedIdentifier/Identifier": t.function(t.variableName),
+    "TemplateMethod/FieldIdentifier": t.function(t.propertyName),
+    "ParameterDeclaration/Identifier ParameterDeclaration/ReferenceDeclarator/Identifier ParameterDeclaration/PointerDeclarator/Identifier":
+      parameter,
+    "TypeParameterDeclaration/TypeIdentifier OptionalTypeParameterDeclaration/TypeIdentifier VariadicTypeParameterDeclaration/TypeIdentifier":
+      cppTypeParameter,
+    "TemplateParameterList/ParameterDeclaration/Identifier": cppTypeParameter,
+    "PreprocDirective/Identifier": t.macroName,
+    "Enumerator/Identifier": t.constant(t.variableName),
     "ExportDeclaration/export ModuleDeclaration/module ImportDeclaration/import": cppModuleKeyword,
     "NamespaceDefinition/Identifier NamespaceDefinition/ScopedIdentifier/Identifier": t.namespace,
     "ModuleName/PartitionName": t.namespace,

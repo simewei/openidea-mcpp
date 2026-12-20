@@ -67,6 +67,37 @@ fn lang(id: &str, ext: &str, server: LanguageServerConfig) -> LanguageConfig {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires mcpp-ide 1.6 on PATH"]
+async fn mcpp_manifest_completion_hover_and_diagnostics_use_unsaved_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let path = root.join("mcpp.toml");
+    std::fs::write(&path, "").unwrap();
+    let (mgr, events) = manager(&root, LanguageRegistry::load_cpp(None).unwrap());
+    let doc = DocId::next();
+    mgr.did_open(doc, &path, &LanguageId::new("toml"), 1, "");
+    retry("mcpp-ide ready", Duration::from_secs(20), || async {
+        matches!(last_status(&events, "mcpp-ide"), Some((ServerStatus::Ready, _))).then_some(())
+    })
+    .await;
+    let text = "[package]\nbad_key = 1\n";
+    mgr.did_change(doc, 2, &[AppliedChange { range: Range::point(Pos::default()), text: text.into() }], &|| {
+        text.into()
+    });
+    let list = mgr.completion(doc, Pos::new(2, 0), None, Default::default()).await.unwrap();
+    assert!(list.items.iter().any(|item| item.label == "version"));
+    let hover = mgr.hover(doc, Pos::new(0, 2), Default::default()).await.unwrap().unwrap();
+    assert!(hover.contents.value.contains("[package]"));
+    retry("unknown manifest key", Duration::from_secs(5), || async {
+        events.lock().iter().any(|event| matches!(event,
+            IdeEvent::Diagnostics { path: p, source, items } if **p == path && source == "mcpp-ide"
+                && items.iter().any(|d| d.code.as_deref() == Some("mcpp.manifest.unknownKey") && d.range.start.line == 1)
+        )).then_some(())
+    }).await;
+    mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires OPENIDEA_TEST_JDTLS and OPENIDEA_TEST_GRADLE_HOME, with JDK 21+"]
 async fn shared_jdtls_imports_independent_gradle_builds_and_external_root() {
     use serde_json::json;

@@ -41,6 +41,18 @@ describe("lineTokens", () => {
     },
   );
 
+  it("uses the editor's C++ roles in read-only previews", async () => {
+    const text = "template<class T> void put(T value) { add<T>(value); }";
+    const tokens = await lineTokens({ path: "/p/test.cpp", line: 0, col: 0 }, text);
+    expect(classesOf(text, tokens)).toEqual(
+      expect.arrayContaining([
+        "T:tok-cpp tok-cpp-template",
+        "put:tok-cpp tok-cpp-declaration",
+        "add:tok-cpp tok-cpp-call",
+      ]),
+    );
+  });
+
   it("colours a line inside a block comment with the whole file as context", async () => {
     disk.set("/p/a.ts", SOURCE);
     const text = "* A read-only virtual document (library";

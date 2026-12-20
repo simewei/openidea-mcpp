@@ -36,6 +36,8 @@ import {
   hasRelativeImports,
 } from "./producers";
 import { runWithExecutor } from "./executors";
+import { projectDebugUnavailable } from "./configs";
+import { mcppRootFor } from "./mcpp";
 import { jdwpLaunch } from "./javaDebug";
 import { scriptEntries, scriptMenuItems, type ScriptEntry } from "./npmGutter";
 import { cargoTargetsForFile, loadCargoTargets } from "./cargoTargets";
@@ -157,6 +159,7 @@ async function buildFirst(build: RunConfig, show?: boolean): Promise<boolean> {
  * Maven / Gradle configuration whose JVM gets a JDWP agent (a JUnit test run through Surefire).
  */
 export function canDebugProduced(p: Produced): boolean {
+  if (p.config?.kind === "mcpp") return !projectDebugUnavailable(p.config);
   return !!(p.debug || p.config?.debugAdapter || p.missing || (p.config && jdwpLaunch(p.config)));
 }
 
@@ -260,6 +263,7 @@ export async function runContextAction(debug: boolean, arg?: unknown): Promise<b
   const choices = dir
     ? []
     : produceContextChoices({ ...input, configs: useRun.getState().configs, goModule: goModulePath }, OPTIMISTIC);
+  if (debug && choices.length && choices.every((p) => p.config?.kind === "mcpp" && !canDebugProduced(p))) return false;
   if (choices.length > 1) {
     const direct = !debug && directPytestRun(choices);
     if (direct) await launchProduced(direct, false);
@@ -274,9 +278,10 @@ export async function runContextAction(debug: boolean, arg?: unknown): Promise<b
 
 /** Menu entries for each of several productions: "Run '<name>'" with the configuration it derives from. */
 export function choiceItems(choices: readonly Produced[], debug: boolean): MenuItem[] {
+  const available = choices.filter((p) => !debug || p.config?.kind !== "mcpp" || canDebugProduced(p));
   return [
     { kind: "header", label: debug ? "Choose configuration to debug" : "Choose configuration to run" },
-    ...choices.map((p): MenuItem => ({
+    ...available.map((p): MenuItem => ({
       label: debug ? tx`Debug '${p.name}'` : tx`Run '${p.name}'`,
       preserveLabelEnd: true,
       verbatim: true,
@@ -453,6 +458,11 @@ export function contextMenuItems(menu: ContextMenuId, ctx: MenuGroupContext): Me
   };
   const p = dir ? produceDirectory(input) : produceContext(input, OPTIMISTIC);
   if (!p) return [];
+  if (p.missing && CPP_SOURCE.test(path) && mcppRootFor(path, input.configs, root)) return [];
+  if (p.alternatives) {
+    const choices = p.alternatives.map((config) => ({ name: config.name, scope: p.scope, config }));
+    return [...choiceItems(choices, false).slice(1), ...choiceItems(choices, true).slice(1)];
+  }
   const arg: ContextArg = { path, line, dir, content: dir ? undefined : input.content };
   return [
     { kind: "action", action: "run.runContext", arg, label: tx`Run '${p.name}'`, icon: "run" },

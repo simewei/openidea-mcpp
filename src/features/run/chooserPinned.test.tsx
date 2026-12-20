@@ -16,7 +16,15 @@ import { MessagesHost } from "@/workbench/messages";
 import { registerBuildSystemChooser } from "./buildSystem";
 import { cmakeConfigName } from "./cmake";
 import { buildRows, ConfigChooserOverlay } from "./ConfigChooser";
-import { loadConfigs, resetRuns, selectConfig, toggleAllConfigurations, togglePinned, useRun } from "./store";
+import {
+  CURRENT_FILE,
+  loadConfigs,
+  resetRuns,
+  selectConfig,
+  toggleAllConfigurations,
+  togglePinned,
+  useRun,
+} from "./store";
 
 const config = (id: string, kind = "npm"): RunConfig => ({
   id,
@@ -91,6 +99,27 @@ it("offers the MCPP or CMake choice once per root, then lets the user switch exp
     dispose();
     setContext("projectOpen", false);
   }
+});
+
+it("keeps the chosen MCPP program across reloads and returns to Current File if removed", async () => {
+  const program = (name: string) => ({
+    ...config("mcpp:run:" + name, "mcpp"),
+    name,
+    params: { mcppRoot: "/pinned", mcppAction: "run", mcppBin: name },
+  });
+  const a = program("alpha");
+  const b = program("beta");
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [a, b] });
+  await loadConfigs();
+  expect(useRun.getState().selectedId).toBe(CURRENT_FILE);
+  expect(names(buildRows(useRun.getState().configs, ""))).toContain("beta");
+  selectConfig(b.id);
+  resetRuns();
+  await loadConfigs();
+  expect(useRun.getState().selectedId).toBe(b.id);
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [a] });
+  await loadConfigs();
+  expect(useRun.getState().selectedId).toBe(CURRENT_FILE);
 });
 
 it("discards a stale single-file launch inside MCPP and preserves manual configurations", async () => {

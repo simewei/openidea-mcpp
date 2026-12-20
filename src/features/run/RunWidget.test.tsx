@@ -14,7 +14,7 @@ import { useProject } from "@/platform/project";
 import { applicationConfig } from "./application";
 import { activate } from "./index";
 import { RunWidget } from "./RunWidget";
-import { resetRuns, useRun, type RunSession } from "./store";
+import { CURRENT_FILE, resetRuns, useRun, type RunSession } from "./store";
 import { selectedTarget } from "./sessionTargets";
 
 const config = (id: string): RunConfig => ({
@@ -79,6 +79,29 @@ function openUnity() {
     },
   });
 }
+
+it("shows the matching MCPP program in Current File mode and disables launches on library modules", () => {
+  const path = "/project/src/viewer.cpp";
+  const viewer = {
+    ...config("viewer"),
+    kind: "mcpp",
+    params: { mcppRoot: "/project", mcppAction: "run", mcppMain: path, mcppBin: "viewer" },
+    debugAdapter: "lldb-dap",
+  };
+  useProject.setState({ project: { root: "/project" } as ProjectInfo });
+  useRun.setState({ configs: [viewer], selectedId: CURRENT_FILE, loaded: true });
+  setContext("editorPath", path);
+  try {
+    render(<RunWidget />);
+    expect(screen.getByText("Current File · viewer")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Debug 'viewer'" })).toBeEnabled();
+    act(() => setContext("editorPath", "/project/src/lib.mpp"));
+    expect(screen.getByRole("button", { name: "Run Current File" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Debug Current File" })).toBeDisabled();
+  } finally {
+    act(() => setContext("editorPath", null));
+  }
+});
 
 it("keeps other configurations available in a Unity project", () => {
   openUnity();

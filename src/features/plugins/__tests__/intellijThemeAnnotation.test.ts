@@ -6,6 +6,22 @@ const opt = (name: string, value: string) =>
 const scheme = (parent: string, ...options: string[]) =>
   `<scheme name="t" version="142" parent_scheme="${parent}"><attributes>${options.join("")}</attributes></scheme>`;
 
+it("keeps CLion types, calls and template parameters independent of shared colours", () => {
+  const { tokens } = convertIcls(
+    scheme(
+      "Darcula",
+      opt("DEFAULT_CLASS_NAME", "111111"),
+      opt("OC.CLASS_REFERENCE", "222222"),
+      opt("OC.FUNCTION", "333333"),
+      opt("OC.TEMPLATE_PARAMETER", "444444"),
+    ),
+  );
+  expect(tokens["--syn-type"]).toBe("#111111");
+  expect(tokens["--syn-cpp-type"]).toBe("#222222");
+  expect(tokens["--syn-cpp-function-call"]).toBe("#333333");
+  expect(tokens["--syn-cpp-type-parameter"]).toBe("#444444");
+});
+
 describe("annotation colour of a theme plugin's scheme (#6108)", () => {
   it("keeps Darcula's annotation colour when the file only changes DEFAULT_METADATA", () => {
     const { tokens } = convertIcls(scheme("Darcula", opt("DEFAULT_METADATA", "1d8711")));

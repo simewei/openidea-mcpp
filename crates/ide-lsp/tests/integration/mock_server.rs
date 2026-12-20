@@ -11802,6 +11802,47 @@ async fn c_family_files_use_sourcekit_lsp_only_with_an_xcode_bsp_config() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mcpp_manifest_routes_only_trusted_members_without_project_watchers() {
+    let shipped = LanguageRegistry::load_cpp(None).unwrap().get(&LanguageId::new("toml")).unwrap().language_servers;
+    let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();
+    let h = harness_configured("toml", "toml", &servers, |cfg| {
+        *cfg = shipped.iter().find(|c| c.name == cfg.name).unwrap().clone();
+    });
+    let member = h.root.join("score");
+    std::fs::create_dir_all(member.join(".openidea")).unwrap();
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    h.open("score/settings.toml", "");
+    h.open("Cargo.toml", "");
+    assert!(h.mgr.servers().is_empty());
+
+    h.mgr.set_execution_allowed(false);
+    let (_, path) = h.open("score/mcpp.toml", "[package]\n");
+    assert!(h.mgr.servers().is_empty());
+    h.mgr.set_execution_allowed(true);
+    h.mgr.reconfigure().await;
+    h.wait_status("mcpp-ide", ServerStatus::Ready).await;
+    let server = h.launcher.state("mcpp-ide");
+    eventually(|| server.docs.lock().contains_key(&uri_of(&path))).await;
+    assert_eq!(server.docs.lock().len(), 1);
+    assert_eq!(*h.mgr.servers()[0].root, member);
+    let init = &server.requested("initialize")[0];
+    assert!(init["rootPath"].is_null() && init["rootUri"].is_null());
+    assert_eq!(init["workspaceFolders"], json!([]));
+
+    h.open("mcpp.toml", "[workspace]\n");
+    eventually(|| server.requested("initialize").len() == 2).await;
+    let roots: HashSet<_> = h.mgr.servers().into_iter().map(|s| s.root.0).collect();
+    assert_eq!(roots, HashSet::from([member.clone(), h.root.clone()]));
+
+    std::fs::write(member.join("CMakeLists.txt"), "").unwrap();
+    std::fs::write(member.join(".openidea/build-system.local"), "cmake").unwrap();
+    h.mgr.reconfigure().await;
+    assert_eq!(h.mgr.servers().len(), 1);
+    assert_eq!(*h.mgr.servers()[0].root, h.root);
+    h.mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mcpp_routes_the_nearest_member_and_reconfigures_open_documents() {
     let shipped = LanguageRegistry::load(None).unwrap().get(&LanguageId::new("cpp")).unwrap().language_servers;
     let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();

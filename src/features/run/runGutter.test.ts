@@ -11,8 +11,9 @@ import { activate } from "./index";
 import { runGutter } from "./runGutter";
 import { useRun } from "./store";
 
-const { isTauri, runCargoTargets, cancelRequest } = vi.hoisted(() => ({
+const { isTauri, runConfigs, runCargoTargets, cancelRequest } = vi.hoisted(() => ({
   isTauri: vi.fn(() => false),
+  runConfigs: vi.fn(async () => ({ status: "ok", data: [] as RunConfig[] })),
   runCargoTargets: vi.fn(),
   cancelRequest: vi.fn(async () => {}),
 }));
@@ -26,7 +27,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
       ...ipc.commands,
       runCargoTargets,
       cancelRequest,
-      runConfigs: async () => ({ status: "ok", data: [] }),
+      runConfigs,
     },
   };
 });
@@ -74,6 +75,55 @@ describe("runGutter", () => {
       await expect.poll(run).not.toBeNull();
     } finally {
       view.destroy();
+    }
+  });
+
+  it("updates an open MCPP entry point on source creation, manifest edits and source removal", async () => {
+    const stop = activate();
+    isTauri.mockReturnValue(true);
+    const path = ROOT + "/src/viewer.cpp";
+    const build: RunConfig = {
+      id: "mcpp:build",
+      name: "build",
+      kind: "mcpp",
+      command: "mcpp",
+      args: ["build"],
+      params: { mcppRoot: ROOT, mcppAction: "build" },
+      cwd: ROOT,
+      env: {},
+      detected: true,
+      isTest: false,
+      debugAdapter: null,
+    };
+    const program = (name: string) => ({
+      ...build,
+      id: "mcpp:run:" + name,
+      name,
+      args: ["run", name],
+      params: { mcppRoot: ROOT, mcppAction: "run", mcppMain: path, mcppBin: name },
+      debugAdapter: "lldb-dap",
+    });
+    useRun.setState({ configs: [build] });
+    const view = new EditorView({
+      doc: "int main() {}",
+      parent: document.body,
+      extensions: [iconAreaExtension, runGutter({ doc: 1, path, language: "cpp", uiMode: null, readOnly: false })],
+    });
+    const label = () => view.dom.querySelector('[role="button"][aria-label^="Run"]')?.getAttribute("aria-label");
+    try {
+      runConfigs.mockResolvedValueOnce({ status: "ok", data: [build, program("viewer")] });
+      emitLocalIdeEvent({ type: "fsChanged", created: [path], modified: [], removed: [] });
+      await expect.poll(label).toBe("Run 'viewer'");
+      runConfigs.mockResolvedValueOnce({ status: "ok", data: [build, program("new name")] });
+      emitLocalIdeEvent({ type: "fsChanged", created: [], modified: [ROOT + "/mcpp.toml"], removed: [] });
+      await expect.poll(label).toBe("Run 'new name'");
+      runConfigs.mockResolvedValueOnce({ status: "ok", data: [build] });
+      emitLocalIdeEvent({ type: "fsChanged", created: [], modified: [], removed: [path] });
+      await expect.poll(label).toBeUndefined();
+    } finally {
+      view.destroy();
+      runConfigs.mockReset();
+      stop();
     }
   });
 

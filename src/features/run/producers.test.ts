@@ -2320,22 +2320,66 @@ describe("MCPP file context", () => {
     expect(choice?.debug).toBeUndefined();
   });
 
-  it("runs the member tests from its test file or folder", () => {
-    const tests = { ...input, configs: [build, run, test], path: owner + "/tests" };
-    expect(produceDirectory(tests)?.config).toEqual(test);
-    expect(produceContext({ ...tests, path: tests.path + "/smoke.cpp" }, OPTIMISTIC)?.config).toEqual(test);
+  it("limits older member-only runs to src/main.cpp and never guesses the main file of a named program", () => {
+    const saved = { ...run, args: ["run", "--", "two words"], detected: false };
+    const legacy = { ...input, configs: [build, saved] };
+    expect(produceContext(legacy, OPTIMISTIC)?.config).toEqual(saved);
+    expect(produceContext({ ...legacy, path: owner + "/main.cpp" }, OPTIMISTIC)?.config).toBeUndefined();
+    const named = { ...run, params: { ...run.params, mcppBin: "server" }, args: ["run", "server"] };
+    expect(produceContext({ ...input, configs: [build, named] }, OPTIMISTIC)?.config).toBeUndefined();
   });
 
-  it("keeps the original arguments for module files and linked workspace members", () => {
-    const saved = { ...run, args: ["run", "--", "two words"], detected: false };
-    const module = {
+  it("keeps aggregate runs on folders when the program list is unavailable", () => {
+    const tests = { ...input, configs: [build, run, test], path: owner + "/tests" };
+    expect(produceDirectory(tests)?.config).toEqual(test);
+    expect(produceContext({ ...tests, path: tests.path + "/smoke.cpp" }, OPTIMISTIC)?.config).toBeUndefined();
+  });
+
+  it("keeps saved arguments on the exact entry point in a linked member", () => {
+    const saved = {
+      ...run,
+      args: ["run", "score", "--", "two words"],
+      detected: false,
+      params: { ...run.params, mcppMain: input.path, mcppBin: "score" },
+    };
+    const other = {
+      ...run,
+      id: "other",
+      args: ["run", "other"],
+      params: { ...run.params, mcppMain: owner + "/other/main.cpp", mcppBin: "other" },
+    };
+    const linked = {
       ...input,
       root: "/elsewhere",
       contentRoots: [owner],
-      path: owner + "/src/lib.cppm",
-      configs: [build, saved],
+      configs: [build, other, saved],
     };
-    expect(produceContext(module, OPTIMISTIC)?.config).toEqual(saved);
+    expect(produceContext(linked, OPTIMISTIC)?.config).toEqual(saved);
+    expect(produceContext({ ...linked, path: other.params.mcppMain }, OPTIMISTIC)?.config).toEqual(other);
+    for (const ext of ["cpp", "cppm", "ixx", "mpp"]) {
+      const source = { ...linked, path: owner + "/src/lib." + ext };
+      expect(produceContext(source, OPTIMISTIC)?.missing?.title).toContain("MCPP");
+      expect(fileTargets(source, source.content)).toEqual([]);
+    }
+    const shared = { ...other, params: { ...other.params, mcppMain: input.path } };
+    const both = { ...linked, configs: [build, saved, shared] };
+    expect(produceContext(both, OPTIMISTIC)?.config).toBeUndefined();
+    expect(produceContextChoices(both, OPTIMISTIC).map((c) => c.config)).toEqual([saved, shared]);
+  });
+
+  it("uses named tests for exact source paths and the aggregate for the member and test folder", () => {
+    const path = owner + "/checks/中文 smoke.cpp";
+    const named = {
+      ...test,
+      id: "check",
+      args: ["test", "check"],
+      params: { ...test.params, mcppTest: "check", mcppFiles: JSON.stringify([path]) },
+    };
+    const file = { ...input, path, configs: [build, run, named, test] };
+    expect(produceContext(file, OPTIMISTIC)?.config).toEqual(named);
+    expect(produceContext({ ...file, path: owner + "/tests/other.cpp" }, OPTIMISTIC)?.config).toBeUndefined();
+    expect(produceDirectory({ ...file, path: owner + "/tests" })?.config).toEqual(test);
+    expect(produceDirectory({ ...file, path: owner })?.config).toEqual(test);
   });
 
   it("allows a nested CMake member and standalone files in sibling directories", () => {

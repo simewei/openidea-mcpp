@@ -49,7 +49,7 @@ import {
 import { expireAspireDashboard, watchAspireDashboard } from "@/workbench/aspireDashboard";
 import { applyBuildPolicyToCommand } from "./buildCommand";
 import { ConsoleModel } from "./console";
-import { mcppRootFor } from "./mcpp";
+import { mcppRootFor, mcppTestProgram } from "./mcpp";
 import { joinPath, jvmFrameTarget } from "./links";
 import { confirmRerun, confirmTerminate } from "./dialogs";
 import {
@@ -338,7 +338,10 @@ export async function loadConfigs(): Promise<void> {
     };
     const defaults = (cmake ? cmakeChooserConfigs(saved) : saved).filter(activeSystem);
     const keep = stored === CURRENT_FILE || available.some((c) => c.id === stored && activeSystem(c));
-    const selectedId = keep ? stored : (defaultSelection(defaults)?.id ?? CURRENT_FILE);
+    const lostProgram =
+      !available.some((c) => c.id === stored) &&
+      useRun.getState().configs.some((c) => c.id === stored && c.kind === "mcpp" && c.params?.mcppAction === "run");
+    const selectedId = keep ? stored : lostProgram ? CURRENT_FILE : (defaultSelection(defaults)?.id ?? CURRENT_FILE);
     useRun.setState({
       configs,
       temporary: temps.map((t) => t.id),
@@ -416,8 +419,11 @@ async function reattachRemoteRuns(root: string, knownConfigs: readonly RunConfig
  * In an Xcode project the root's first scheme wins, as it does for the backend's builds.
  */
 export function defaultSelection(configs: readonly RunConfig[]): RunConfig | undefined {
+  const programs = configs.filter((c) => c.kind === "mcpp" && c.params?.mcppAction === "run");
+  if (programs.length > 1) return;
+  if (programs.length === 1) return programs[0];
+  if (configs.every((c) => c.kind === "mcpp")) return;
   const score = (c: RunConfig) => {
-    if (c.kind === "mcpp" && c.params?.mcppAction === "run") return 5;
     if (c.isTest) return 1;
     if (isCMakeTargetBuild(c)) return 0;
     if (c.kind === "cmake-application" && isCMakeProjectConfig(c)) return 3;
@@ -914,7 +920,12 @@ function createTerminalOutput(rt: SessionRuntime): TerminalOutput {
 
 function newRuntime(config: RunConfig): SessionRuntime {
   const tests = config.isTest ? new TestResults() : null;
-  const builtIn = config.isTest ? createTestParser(config) : null;
+  const program = mcppTestProgram(config);
+  const builtIn: TestOutputParser | null = !tests
+    ? null
+    : program
+      ? { feed: (line) => [{ type: "output", path: [program], line }] }
+      : createTestParser(config);
   const pluginTests =
     tests && builtIn && config.params?.framework === "plugin"
       ? new PluginTestOutput(config.id, builtIn, (events) => {
@@ -1599,6 +1610,8 @@ async function startRunIn(
     const exited = pendingExits.get(info.id);
     // "Redirect input from": stdin is the file, the console takes no input.
     patchSession(sessionId, { runId: info.id, status: "running", stdinClosed: !!launch.stdinFile });
+    const program = mcppTestProgram(config);
+    if (program) rt.tests?.apply([{ type: "start", path: [program] }]);
     if (exited !== undefined) {
       pendingExits.delete(info.id);
       finishSession(sessionId, exited);
@@ -1723,6 +1736,12 @@ function finishSession(sessionId: string, code: number | null) {
       if (runtimes.get(sessionId) !== rt) return;
       if (rt.tests && (rt.parser || rt.pluginTests)) {
         rt.tests.apply(rt.parser?.end?.() ?? []);
+        // An MCPP test program can report only through its process exit code.
+        const program = mcppTestProgram(session.config);
+        if (program) {
+          const status = session.stopped ? "skipped" : code === 0 ? "passed" : "failed";
+          rt.tests.apply([{ type: "result", path: [program], status }]);
+        }
         if (rt.dotnetReports) {
           try {
             const events = await rt.dotnetReports.read((path) => call(commands.fsReadText(path)));

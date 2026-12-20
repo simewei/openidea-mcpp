@@ -95,6 +95,8 @@ import { tomcatDebugExtension } from "./TomcatSessionPanel";
 import { liveServiceSession, serviceSessions, withoutAttachedDebug } from "./serviceSessions";
 import { ServiceImportHost } from "./serviceImport";
 import { registerBuildSystemChooser } from "./buildSystem";
+import { mcppRootFor } from "./mcpp";
+import { CPP_SOURCE } from "./producers";
 import { selectedBuildTarget } from "./buildTarget";
 import { configurationChecks } from "./configurationChecks";
 import { runBeforeLaunch } from "./beforeLaunch";
@@ -1429,7 +1431,13 @@ export function activate(): () => void {
         invalidateCargoTargets();
       if (paths.some((p) => /(?:^|\/)go\.(?:mod|work)$/.test(p))) invalidateGoModules();
       if (paths.some((p) => p.endsWith("/__init__.py"))) invalidatePythonPackages();
-      if (paths.some((p) => CONFIG_FILES.test(p))) scheduleReload();
+      const root = useProject.getState().project?.root;
+      const configs = useRun.getState().configs;
+      if (
+        paths.some((p) => CONFIG_FILES.test(p)) ||
+        (root && [...e.created, ...e.removed].some((p) => CPP_SOURCE.test(p) && mcppRootFor(p, configs, root)))
+      )
+        scheduleReload();
     }),
     onRunConfigurationsChanged(() => scheduleReload()),
     useContextKeys.subscribe((s, prev) => {

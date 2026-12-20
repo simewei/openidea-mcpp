@@ -8,6 +8,16 @@ ui-mode = "TOML"
 tree-sitter = "toml"
 
 [[language-servers]]
+name = "mcpp-ide"
+command = "mcpp-ide"
+args = ["serve"]
+files = ["**/mcpp.toml"]
+root-markers = ["mcpp.toml"]
+require-root-marker = true
+replaces = ["taplo"]
+initialization-options = { editor = "cli", trusted = true }
+
+[[language-servers]]
 name = "taplo"
 command = "taplo"
 args = ["lsp", "stdio"]

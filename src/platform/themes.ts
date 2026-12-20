@@ -143,12 +143,24 @@ export interface ContributedScheme {
   tokens: Record<string, string>;
 }
 
+export const CPP_SCHEME_ALIASES = new Map([
+  ["--syn-namespace", "--syn-cpp-namespace"],
+  ["--syn-type", "--syn-cpp-type"],
+  ["--syn-function-call", "--syn-cpp-function-call"],
+]);
+
 /** Resolve optional language colours before the built-in palette fills in missing theme keys. */
 export function editorPalette(tokens: Record<string, string>, cppType?: string): Record<string, string> {
-  if (tokens["--syn-cpp-namespace"] != null) return tokens;
-  const type = cppType ?? tokens["--syn-type"];
-  const namespace = tokens["--syn-namespace"] ?? (type !== tokens["--fg-editor"] ? type : undefined);
-  return namespace ? { ...tokens, "--syn-cpp-namespace": namespace } : tokens;
+  const result = { ...tokens };
+  for (const [shared, cpp] of CPP_SCHEME_ALIASES) {
+    const value = tokens[shared];
+    if (value != null) result[cpp] ??= value;
+  }
+  const namespaceType = cppType ?? tokens["--syn-type"];
+  if (namespaceType != null && namespaceType !== tokens["--fg-editor"]) result["--syn-cpp-namespace"] ??= namespaceType;
+  const type = cppType ?? result["--syn-cpp-type"];
+  if (type != null) result["--syn-cpp-type-parameter"] ??= type;
+  return result;
 }
 
 export const pluginSchemeRef = (pluginId: string, themeId: string): PluginSchemeRef =>

@@ -145,6 +145,12 @@ colour. An explicit namespace colour is respected even when it matches the text.
 Settings › Editor › Color Scheme › C/C++ › Identifiers › Namespace and module name
 overrides that colour for both syntax and language-server highlighting.
 
+C++ types, calls and template parameters take `--syn-cpp-type`,
+`--syn-cpp-function-call` and `--syn-cpp-type-parameter`. A theme can supply
+`--syn-type` and `--syn-function-call` instead. Template parameters follow
+the theme's C++ type colour when it omits their own. Function declarations,
+macros and fields use `--syn-function`, `--syn-decorator` and `--syn-property`.
+
 ### How a theme is applied
 
 The selected theme is injected as one stylesheet on `:root` that outranks the
@@ -394,7 +400,7 @@ a token.
 
 <!-- BEGIN GENERATED TOKEN REFERENCE: pnpm gen:theme-docs -->
 
-304 themeable tokens: 149 in the UI theme file, 155 in the editor colour scheme file.
+307 themeable tokens: 149 in the UI theme file, 158 in the editor colour scheme file.
 
 ### Surfaces (UI theme)
 
@@ -534,6 +540,9 @@ a token.
 | `--syn-global` | `var(--syn-variable)` | `var(--syn-variable)` |
 | `--syn-namespace` | `var(--fg-editor)` | `var(--fg-editor)` |
 | `--syn-cpp-namespace` | `var(--syn-builtin)` | `var(--syn-builtin)` |
+| `--syn-cpp-type` | `#6bb7c8` | `#007083` |
+| `--syn-cpp-function-call` | `#bda77a` | `#7d5d26` |
+| `--syn-cpp-type-parameter` | `#16baac` | `#007e8a` |
 | `--syn-go-package` | `#a9bb75` | `#526a25` |
 | `--syn-go-type` | `#6bb7c8` | `#007083` |
 | `--syn-go-call` | `#bda77a` | `#7d5d26` |

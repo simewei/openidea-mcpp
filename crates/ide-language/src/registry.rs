@@ -316,7 +316,7 @@ impl LanguageRegistry {
             }
             let mut config = parse(src).map_err(|e| IdeError::internal(format!("languages/{name}.toml: {e}")))?;
             if cpp && !native {
-                config.language_servers.clear();
+                config.language_servers.retain(|server| server.name == "mcpp-ide");
                 config.debugger = None;
                 config.formatter = None;
             }

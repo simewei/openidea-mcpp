@@ -96,20 +96,32 @@ describe("run context menu group", () => {
       debugAdapter: "lldb-dap",
     });
     const cmake = { ...npmTest, kind: "cmake-application", params: { cmakeSources: path } };
-    const member = run(root);
-    useRun.setState({ configs: [run(ROOT), cmake, { ...cmake, id: "other" }, member] });
+    const program = (bin: string, main: string): RunConfig => ({
+      ...run(root),
+      id: "mcpp:run:" + bin,
+      name: bin,
+      args: ["run", bin, "--", "two words"],
+      params: { ...run(root).params, mcppBin: bin, mcppMain: main },
+    });
+    const member = program("viewer", path);
+    const other = program("server", root + "/server/main.cpp");
+    useRun.setState({ configs: [run(ROOT), cmake, { ...cmake, id: "other" }, other, member] });
     const start = vi.spyOn(store, "startRun").mockResolvedValue(null);
     try {
       const gutter = targetMenuItems({ kind: "main", name: "main", path: [], line: 1 }, path, content);
-      expect(gutter[0]).toMatchObject({ label: "Run 'Run /work/app/tools'" });
-      expect(gutter[1]).toMatchObject({ label: "Debug 'Run /work/app/tools'" });
+      expect(gutter[0]).toMatchObject({ label: "Run 'viewer'" });
+      expect(gutter[1]).toMatchObject({ label: "Debug 'viewer'" });
       expect(gutter[0]).not.toHaveProperty("submenu");
       expect(labels(contextMenuItems("editor", { paths: [path], text: content, line: 1 }))).toContain(
-        "run.runContext|Run 'Run /work/app/tools'|run",
+        "run.runContext|Run 'viewer'|run",
       );
       await runContextAction(false, { path, content, line: 1 });
       expect(start).toHaveBeenCalledWith(member);
       expect(useRun.getState().selectedId).toBe(member.id);
+      expect(contextMenuItems("projectView", { paths: [root + "/src/math.mpp"] })).toEqual([]);
+      useRun.setState({ configs: [member, program("server", path)] });
+      const shared = contextMenuItems("projectView", { paths: [path] });
+      expect(labels(shared)).toEqual(["Run 'viewer'", "Run 'server'", "Debug 'viewer'", "Debug 'server'"]);
     } finally {
       start.mockRestore();
       store.selectConfig(null);

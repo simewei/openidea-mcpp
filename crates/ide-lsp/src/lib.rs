@@ -1199,6 +1199,7 @@ impl LspManager {
         let android = kotlin_lsp::android_source_set(&cfg.name, &project, path);
         let source_root = match cfg.name.as_str() {
             arduino::SERVER => arduino::sketch_root(&project, path),
+            "mcpp-ide" => path.parent().map(Path::to_path_buf),
             "mcppls" | "clangd" => LanguageRegistry::mcpp_root(path, Some(&project)).map(Path::to_path_buf),
             _ => None,
         };
@@ -1324,7 +1325,13 @@ impl LspManager {
         if matches!(sc.name.as_str(), "clangd" | "mcppls" | "sourcekit-lsp") && path.ends_with("build.mcpp") {
             return false;
         }
-        if sc.name == "mcppls" {
+        if sc.name == "mcpp-ide" {
+            if !path.starts_with(self.project_root_for(path))
+                || !path.parent().is_some_and(ide_core::project_roots::uses_mcpp)
+            {
+                return false;
+            }
+        } else if sc.name == "mcppls" {
             if LanguageRegistry::mcpp_root(path, Some(&self.project_root_for(path))).is_none() {
                 return false;
             }
@@ -1939,6 +1946,13 @@ impl LspManager {
         }
         if server.name == "mcppls" {
             params["capabilities"]["experimental"]["cxxModules"] = json!({"version": 1, "status": true, "graph": true});
+        }
+        if server.name == "mcpp-ide" {
+            // mcpp-community/mcpp-ide protocol 2 watches every initialized folder.
+            // The host owns project watches. Document requests use the opened file's URI.
+            params["rootPath"] = Value::Null;
+            params["rootUri"] = Value::Null;
+            params["workspaceFolders"] = json!([]);
         }
         if server.name == "gopls" {
             params["capabilities"]["experimental"]["interactiveResolve"] =
@@ -6410,7 +6424,7 @@ impl LspManager {
                 .filter(|a| {
                     !wanted.iter().any(|w| w.id == a.server.id)
                         && (a.server.config.dynamic_documents
-                            || a.server.name == "mcppls"
+                            || matches!(a.server.name.as_str(), "mcppls" | "mcpp-ide")
                             || configs.iter().any(|c| (c.fallback || c.joins.is_some()) && c.name == a.server.name)
                             || configs.iter().any(|c| c.replaces.contains(&a.server.name))
                             || (a.server.name == "clangd" && wanted.iter().any(|s| s.name == arduino::SERVER)))

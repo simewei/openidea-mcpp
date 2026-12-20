@@ -28,6 +28,7 @@ describe(".icls schemes", () => {
     const { scheme } = parseIcls(`<scheme name="Modules" parent_scheme="Darcula"><attributes>
       <option name="DEFAULT_CLASS_NAME"><value><option name="FOREGROUND" value="224466"/></value></option>
       <option name="OC.CLASS_REFERENCE"><value><option name="FOREGROUND" value="eed49f"/></value></option>
+      <option name="OC.TEMPLATE_PARAMETER"><value><option name="FOREGROUND" value="aadcfe"/></value></option>
       <option name="OC.CPP_KEYWORD"><value><option name="FOREGROUND" value="c6a0f6"/></value></option>
       <option name="OC.FUNCTION"><value><option name="FOREGROUND" value="8aadf4"/></value></option>
       </attributes></scheme>`);
@@ -39,8 +40,16 @@ describe(".icls schemes", () => {
     expect(resolvedAttribute(id, "cpp.packageReference", customs).foreground).toBe("#eed49f");
     const roundTrip = parseIcls(exportIcls(id, customs)).scheme;
     expect(roundTrip.attributes["cpp.packageReference"]?.foreground).toBe("#eed49f");
+    expect(roundTrip.attributes["cpp.typeParameter"]?.foreground).toBe("#aadcfe");
     const edited = parseIcls(exportIcls(id, customs, { "cpp.packageReference": { foreground: "#139839" } })).scheme;
     expect(edited.attributes["cpp.packageReference"]?.foreground).toBe("#139839");
+  });
+
+  it("round trips the C++ palette independently from language defaults", () => {
+    const scheme = parseIcls(exportIcls("dark", {})).scheme;
+    for (const role of ["cpp.className", "cpp.functionCall", "cpp.typeParameter"]) {
+      expect(scheme.attributes[role]?.foreground).toBe(resolvedAttribute("dark", role).foreground);
+    }
   });
 
   it("inherits the C# and Rust palettes when importing a Darcula child", () => {

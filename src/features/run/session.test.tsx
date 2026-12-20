@@ -490,6 +490,30 @@ describe("plugin test selection launches", () => {
   });
 });
 
+describe("MCPP test programs", () => {
+  it.each([
+    [0, false, "passed"],
+    [1, false, "failed"],
+    [130, true, "skipped"],
+  ] as const)("records a program result for exit %s", async (code, stopped, expected) => {
+    const test = config("network", {
+      kind: "mcpp",
+      command: "mcpp",
+      args: ["test", "network"],
+      params: { mcppAction: "test", mcppTest: "network" },
+      isTest: true,
+    });
+    const session = (await startRun(test))!;
+    const rt = runtime(session.id)!;
+    rt.console.append({ kind: "stdout", text: "network only\n" });
+    const runId = 4321 as NonNullable<RunSession["runId"]>;
+    useRun.setState((s) => ({ sessions: s.sessions.map((x) => ({ ...x, runId, stopped })) }));
+    onRunExited(runId, code);
+    await vi.waitFor(() => expect(rt.tests?.finished).toBe(true));
+    expect(rt.tests?.roots).toMatchObject([{ name: "network", own: expected, output: ["network only"] }]);
+  });
+});
+
 describe("Go SDK recovery", () => {
   it.each([
     ["mise ERROR No version is set for shim: go", "go", 1, true],

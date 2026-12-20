@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Text } from "@codemirror/state";
+import { findLanguageDescription, loadSupport } from "@/editor/core/cm/languages";
 import { semanticRanges } from "../index";
 import { useProject } from "@/platform/project";
 
@@ -12,7 +13,41 @@ const token = (type: string, modifiers: string[], language = "cpp") =>
     language,
   )[0]?.className.split(" ");
 
-describe("C++ namespace semantic tokens", () => {
+describe("C++ semantic tokens", () => {
+  it("tracks template scope and macro definitions until the server identifies a symbol", async () => {
+    const support = await loadSupport(findLanguageDescription("C++", "/p/math.cpp")!);
+    const lines = [
+      "#define LOG(x) x",
+      "template<class T> T fun(T a) { LOG(a); return a; }",
+      "#undef LOG",
+      "T x; void use() { LOG(x); }",
+    ];
+    const doc = Text.of(lines);
+    const tree = support!.language.parser.parse(doc.toString());
+    const tokens = { tokenTypes: ["function"], tokenModifiers: [], data: [1, lines[1]!.indexOf("LOG"), 3, 0, 0] };
+    const ranges = semanticRanges(doc, tokens, false, "cpp", tree);
+    expect(ranges.map((r) => [doc.sliceString(r.from, r.to), r.className])).toEqual([
+      ["x", "cm-sem-parameter"],
+      ["T", "cm-sem-cpp-type-parameter"],
+      ["T", "cm-sem-cpp-type-parameter"],
+      ["LOG", "cm-sem-function"],
+    ]);
+    expect(semanticRanges(doc, { ...tokens, data: [] }, false, "cpp", tree).at(-1)?.className).toBe(
+      "cm-sem-annotation",
+    );
+  });
+
+  it("matches clangd and mcppls roles without colouring globals as locals", () => {
+    expect(token("typeParameter", ["declaration", "classScope"])).toContain("cm-sem-cpp-type-parameter");
+    expect(token("macro", ["globalScope"])).toContain("cm-sem-annotation");
+    expect(token("variable", ["static", "classScope"])).toEqual(["cm-sem-static", "cm-sem-property"]);
+    expect(token("variable", ["globalScope"])).toEqual(["cm-sem-global"]);
+    expect(token("variable", ["functionScope"])).toEqual(["cm-sem-variable"]);
+    expect(token("variable", ["static", "readonly", "classScope"])).toContain("cm-sem-constant");
+    expect(token("method", ["definition", "classScope"])).toContain("cm-sem-declaration");
+    expect(token("method", ["classScope"])).toEqual(["cm-sem-function"]);
+    expect(token("typeParameter", [], "c")).toEqual(["cm-sem-typeParameter"]);
+  });
   it.each(["cpp", "CPP"])("keeps standard-library namespaces in the namespace colour (%s)", (language) => {
     expect(token("namespace", ["defaultLibrary", "globalScope"], language)).toEqual(["cm-sem-namespace"]);
     expect(token("namespace", ["defaultLibrary"], language)).toEqual(token("namespace", [], language));

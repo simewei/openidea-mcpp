@@ -235,6 +235,10 @@ describe("C/C++ scheme attributes", () => {
     expect(screen.getByRole("treeitem", { name: "Namespace and module name", selected: true })).toBeInTheDocument();
     act(() => fireEvent.click(within(preview).getByText("app")));
     expect(screen.getByRole("treeitem", { name: "Namespace and module name", selected: true })).toBeInTheDocument();
+    act(() => fireEvent.click(within(preview).getAllByText("T")[0]!));
+    expect(screen.getByRole("treeitem", { name: "Template parameter", selected: true })).toBeInTheDocument();
+    act(() => fireEvent.click(within(preview).getAllByText("LOG")[0]!));
+    expect(screen.getByRole("treeitem", { name: "Macro name", selected: true })).toBeInTheDocument();
     act(() => fireEvent.click(within(preview).getByText("cout")));
     expect(screen.getByRole("treeitem", { name: "Predefined symbol", selected: true })).toBeInTheDocument();
     act(() => fireEvent.click(within(preview).getByText("size_t")));

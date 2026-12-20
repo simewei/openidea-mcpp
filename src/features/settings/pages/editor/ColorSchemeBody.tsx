@@ -57,7 +57,7 @@ import { parseIcls, SchemeParseError, importScheme, deleteScheme, exportIcls } f
 import { tx, txPart, useTx } from "@/platform/i18n";
 import { selectPage } from "../../model/staging";
 import { usePlugins } from "@/features/plugins/store";
-import { useContributedSchemes } from "@/platform/themes";
+import { CPP_SCHEME_ALIASES, useContributedSchemes } from "@/platform/themes";
 import { schemeSelectOptions } from "@/workbench/theme";
 
 type Overrides = Record<string, Record<string, TextAttributesOverride>>;
@@ -162,7 +162,7 @@ function previewVars(
   vars["--bg-editor"] = tokens.get("--bg-editor") ?? tokens.get("--bg-island") ?? "";
   for (const [key, value] of overrideDeclarations(o)) vars[key] = value;
   if (language) {
-    if (language === "C/C++") vars["--syn-namespace"] = "var(--syn-cpp-namespace)";
+    if (language === "C/C++") for (const [shared, cpp] of CPP_SCHEME_ALIASES) vars[shared] = `var(${cpp})`;
     if (language === "PHP") {
       vars["--syn-variable"] = "var(--syn-php-variable)";
       vars["--syn-function-call"] = "var(--syn-php-function-call)";
@@ -1461,6 +1461,13 @@ const SAMPLES: Record<string, CodeSample> = {
       ],
       [],
       [
+        ["template", "cpp.keyword"],
+        ["<", "cpp.operator"],
+        ["typename ", "cpp.keyword"],
+        ["T", "cpp.typeParameter"],
+        [">", "cpp.operator"],
+      ],
+      [
         ["class ", "cpp.keyword"],
         ["Greeter", "cpp.className"],
         [" {", "cpp.operator"],
@@ -1470,7 +1477,7 @@ const SAMPLES: Record<string, CodeSample> = {
         ["    void ", "cpp.keyword"],
         ["greet", "cpp.functionDeclaration"],
         ["(", "cpp.operator"],
-        ["int ", "cpp.keyword"],
+        ["T ", "cpp.typeParameter"],
         ["count", "cpp.parameter"],
         [") ", "cpp.operator"],
         ["const", "cpp.keyword"],

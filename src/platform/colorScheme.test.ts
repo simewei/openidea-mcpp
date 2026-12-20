@@ -255,6 +255,24 @@ describe("color schemes", () => {
     }
   });
 
+  it("uses C++ colours for built-ins, and honours shared and explicit plugin colours", () => {
+    for (const theme of ["light", "dark", "dark-hc", "solarized-light", "solarized-dark"] as const) {
+      const tokens = schemeTokens(theme);
+      expect(resolvedAttribute(theme, "cpp.className").foreground).toBe(tokens.get("--syn-cpp-type"));
+      expect(resolvedAttribute(theme, "cpp.functionCall").foreground).toBe(tokens.get("--syn-cpp-function-call"));
+      expect(resolvedAttribute(theme, "cpp.typeParameter").foreground).toBe(tokens.get("--syn-cpp-type-parameter"));
+    }
+    const plugin = { "--syn-type": "#eed49f", "--syn-function-call": "#8aadf4", "--syn-function": "#765432" };
+    const color = (id: string, own = {}) => resolvedAttribute("dark", id, {}, false, { ...plugin, ...own }).foreground;
+    expect(color("cpp.className")).toBe("#eed49f");
+    expect(color("cpp.typeParameter")).toBe("#eed49f");
+    expect(color("cpp.functionCall")).toBe("#8aadf4");
+    expect(color("cpp.functionDeclaration")).toBe("#765432");
+    expect(color("cpp.className", { "--syn-cpp-type": "#123456" })).toBe("#123456");
+    expect(color("cpp.typeParameter", { "--syn-cpp-type-parameter": "#445566" })).toBe("#445566");
+    expect(color("cpp.functionCall", { "--syn-cpp-function-call": "#667788" })).toBe("#667788");
+  });
+
   it("prefers explicit C++ and shared namespace colours to a theme's type fallback", () => {
     const type = { "--syn-type": "#eed49f", "--syn-constant": "#f5a97f", "--fg-editor": "#cad3f5" };
     const shared = { ...type, "--syn-namespace": "#336699" };

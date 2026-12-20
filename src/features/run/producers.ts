@@ -16,7 +16,7 @@ import { currentRoots } from "@/platform/projectRoots";
 import { applicationConfig, jvmModuleDir } from "./application";
 import { gradleTestFolder, inGradleModule, androidTestUnavailable } from "./gradleModuleTests";
 import { formatArgs } from "./configs";
-import { mcppConfig, mcppRootFor } from "./mcpp";
+import { mcppAllTests, mcppFileConfigs, mcppRootFor } from "./mcpp";
 import { goGenerateConfig } from "./goGenerate";
 import { goTestParts } from "./goArguments";
 import {
@@ -125,6 +125,8 @@ export interface Produced {
   name: string;
   scope: "element" | "file" | "directory";
   config?: RunConfig;
+  /** Programs sharing the same entry file require an explicit choice. */
+  alternatives?: RunConfig[];
   /** The runtime is not installed: what to install. */
   missing?: Missing;
   /** Compiled single files: build `build`, then debug `config` (the binary). */
@@ -926,10 +928,10 @@ export function produceFile(input: ContextInput, env: ToolEnv): Produced | null 
       return { name: config.name, scope: "file", config };
     }
     if (CPP_SOURCE.test(input.path)) {
-      const root = mcppRootFor(input.path, configs, input.root!);
-      if (root) {
-        const tests = /^tests?\//.test(relTo(input.path, root));
-        const config = mcppConfig(configs, root, tests ? "test" : "run");
+      const matches = mcppFileConfigs(input.path, configs, input.root!);
+      if (matches) {
+        if (matches.length > 1) return { name: s.file, scope: "file", alternatives: matches };
+        const config = matches[0];
         if (config) return { name: config.name, scope: "file", config };
         return {
           name: s.file,
@@ -1252,7 +1254,7 @@ export function innermostTarget(
   return best;
 }
 
-export const CPP_SOURCE = /\.(c|cpp|cc|cxx|c\+\+|cppm|ixx)$/i;
+export const CPP_SOURCE = /\.(c|cpp|cc|cxx|c\+\+|cppm|ixx|mpp)$/i;
 
 /** Standalone (outside a build project) files: Rust `fn main` / tests anywhere, C / C++ `main`. */
 export function standaloneTargets(content: string, path: string): RunTarget[] {
@@ -1284,8 +1286,12 @@ export function fileTargets(
     ];
   const rust = /\.rs$/.test(input.path);
   if (CPP_SOURCE.test(input.path)) {
-    if (s.inProject && mcppRootFor(input.path, input.configs, input.root!))
-      return standaloneTargets(content, input.path);
+    const matches = s.inProject && mcppFileConfigs(input.path, input.configs, input.root!);
+    if (matches) {
+      if (!matches.length) return [];
+      const name = matches.length === 1 ? matches[0]!.name : baseName(input.path);
+      return standaloneTargets(content, input.path).map((target) => ({ ...target, name }));
+    }
     if (!/\.(c|cpp|cc|cxx)$/.test(input.path)) return [];
     // Tests of a CMake test executable built from this file (GoogleTest, Catch2, doctest).
     const tests = s.inProject && cppTestExecutable(input) ? cppTestDeclarations(content) : [];
@@ -1417,6 +1423,8 @@ export function produceContextChoices(input: ContextInput, env: ToolEnv): Produc
     });
   }
   const produced = produceContext(input, env);
+  if (produced?.alternatives)
+    return produced.alternatives.map((config) => ({ name: config.name, scope: produced.scope, config }));
   if (!produced?.config || produced.scope === "directory" || !isProjectPath(input)) return produced ? [produced] : [];
   if (produced.config.kind === "mcpp") return [produced];
   const rel = relTo(input.path, input.root);
@@ -1528,7 +1536,7 @@ export function produceDirectory(input: ContextInput): Produced | null {
   if (!root || !isProjectPath(input)) return null;
   const owner = mcppRootFor(input.path, input.configs, root);
   if (owner && (input.path === owner || /^tests?(?:\/|$)/.test(relTo(input.path, owner)))) {
-    const config = mcppConfig(input.configs, owner, "test");
+    const config = mcppAllTests(input.configs, owner);
     return config ? { name: config.name, scope: "directory", config } : null;
   }
   const rel = input.path === root ? "" : relTo(input.path, root);

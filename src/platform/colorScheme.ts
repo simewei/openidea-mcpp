@@ -11,6 +11,7 @@ import tokensCss from "@/styles/tokens.css?raw";
 import type { CustomColorSchemes, TextAttributesOverride } from "./editorSettings";
 import {
   BUILTIN_THEMES,
+  CPP_SCHEME_ALIASES,
   contributedScheme,
   editorPalette,
   isBuiltinTheme,
@@ -503,12 +504,17 @@ export const ATTRIBUTES: readonly AttributeDef[] = [
         ...a,
         ...(token && { token, fg: `--syn-${token}` }),
         ...(id === "cpp" && a.id === "packageReference" && { name: "Identifiers › Namespace and module name" }),
+        ...(id === "cpp" && a.id === "metadata" && { name: "Identifiers › Macro name" }),
         id: `${id}.${a.id}`,
         path: [language, ...a.path.slice(1)],
         language,
       };
     }),
   ),
+  {
+    ...syn("cpp.typeParameter", "Classes › Template parameter", ["C/C++"], "cpp-type-parameter", { inherit: "type" }),
+    language: "C/C++",
+  },
   // WebStorm's JavaScript / TypeScript page: the whole `@Name` of a decorator, and module-level functions.
   { ...syn("javascript.decorator", "Decorator", [JS], "decorator"), language: JS },
   {
@@ -1276,7 +1282,8 @@ export function overrideDeclarations(
       const cleared = attr.fgOverlay ? "inherit" : attr.id === "text" ? CLEAR_COLOR : "var(--fg-editor)";
       const fg = o.foreground === CLEAR_COLOR ? cleared : o.foreground!;
       out.push([attr.fg, fg]);
-      if (attr.id === "packageReference") out.push(["--syn-cpp-namespace", fg]);
+      const cpp = !language && CPP_SCHEME_ALIASES.get(attr.fg);
+      if (cpp) out.push([cpp, fg]);
       // Terminal prefers `--terminal-ansi-*`; keep it in sync with console `--ansi-*`.
       if (attr.fg.startsWith("--ansi-")) out.push([`--terminal-ansi-${attr.fg.slice("--ansi-".length)}`, fg]);
     }
@@ -1415,10 +1422,9 @@ export function resolvedSchemeTokens(
   ]);
   const tokens = new Map(schemeTokens(base, source, redGreen && builtin, fixed));
   // Theme templates can reference another token. The settings colour picker needs its resolved value.
-  const namespace = tokens.get("--syn-cpp-namespace");
-  if (namespace?.startsWith("var(")) {
-    const alias = /^var\((--[\w-]+)\)$/.exec(namespace)?.[1];
-    if (alias && tokens.has(alias)) tokens.set("--syn-cpp-namespace", tokens.get(alias)!);
+  for (const key of [...CPP_SCHEME_ALIASES.values(), "--syn-cpp-type-parameter"]) {
+    const alias = /^var\((--[\w-]+)\)$/.exec(tokens.get(key) ?? "")?.[1];
+    if (alias && tokens.has(alias)) tokens.set(key, tokens.get(alias)!);
   }
   return tokens;
 }
@@ -1492,10 +1498,11 @@ export function resolvedAttribute(
   const vars = resolvedSchemeTokens(id, customs, redGreen, inherited, themeTokens);
   if (attr.language) {
     // Match the editor's language-scoped aliases before applying its own overrides.
-    if (attr.id === "cpp.packageReference") {
-      const color = vars.get("--syn-cpp-namespace");
-      if (color) vars.set("--syn-namespace", color);
-    }
+    if (attr.language === "C/C++")
+      for (const [shared, cpp] of CPP_SCHEME_ALIASES) {
+        const color = vars.get(cpp);
+        if (color) vars.set(shared, color);
+      }
     if (attr.language === "PHP") {
       for (const role of ["variable", "function-call"]) {
         const color = vars.get(`--syn-php-${role}`);
@@ -1638,7 +1645,7 @@ export function schemeCss(
       `.cm-editor[data-language="${name}"]`,
       `.cm-editor [data-language="${name}"]`,
     ]);
-    if (language === "C/C++") selectors.push(".tok-cpp-namespace");
+    if (language === "C/C++") selectors.push(".tok-cpp-namespace", ".tok-cpp");
     css += languageRule(selectors, scoped);
     // The SQL fragment in a C# string matches the SQL rule too: its own, more specific rule carries Rider's
     // defaults under everything that rule sets, so the imported scheme's and the user's values still win.
