@@ -1,23 +1,26 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ELK from "elkjs/lib/elk-api.js";
 import workerUrl from "elkjs/lib/elk-worker.min.js?url";
 import { tx } from "@/platform/i18n";
 import { ipcPath } from "@/platform/paths";
-import { basename, relativePath } from "@/platform/project";
-import { Icon, IconButton, SearchField, Toolbar } from "@/ui";
+import { basename } from "@/platform/project";
+import { Checkbox, Icon, IconButton, SearchField, Toolbar } from "@/ui";
 import { editorService, type EditorInput } from "@/workbench/contributions";
 import { refresh, useMcpp, type DiagramInput } from ".";
-import { buildGraph, type Graph, type GraphNode } from "./moduleGraph";
+import { buildGraph, moduleDependencies, directDependencies, type Graph } from "./moduleGraph";
 import { useRead } from "./useRead";
 import s from "./Diagram.module.css";
 
 const limit = 300;
-const width = 188,
-  height = 62;
+function packageLabel(id: string) {
+  const at = id.lastIndexOf("@");
+  return at > 0 ? ([id.slice(0, at), id.slice(at + 1)] as const) : ([id, ""] as const);
+}
+const nodeWidth = (id: string) => Math.min(340, Math.max(124, Math.ceil(id.length * 7.7) + 50));
 
-// mcpp-ide graph/modules and graph/packages, laid out by the workspace's ELK.js (EPL-2.0).
+// Module imports and package requests share the workspace's ELK.js layout (EPL-2.0).
 export function layoutInput(data: Graph) {
-  const nodes = data.nodes.slice(0, limit);
+  const nodes = data.nodes;
   const ids = new Map(nodes.map((n, i) => [n.id, "n" + i]));
   const edges = data.edges.flatMap(({ from, to }, i) => {
     const source = ids.get(from),
@@ -33,12 +36,38 @@ export function layoutInput(data: Graph) {
       "elk.layered.spacing.nodeNodeBetweenLayers": "64",
       "elk.padding": "[top=24,left=24,bottom=24,right=24]",
     },
-    children: nodes.map((n) => ({ id: ids.get(n.id)!, width, height })),
+    children: nodes.map((n) => {
+      const [name, version] = n.kind === "module" ? [n.id, ""] : packageLabel(n.id);
+      return { id: ids.get(n.id)!, width: nodeWidth(name), height: version ? 58 : 42 };
+    }),
     edges,
   };
 }
 
-async function arrange(data: Graph, signal: AbortSignal) {
+// Keep both ends of a dependency together when a graph is too large for one layout.
+export function boundedGraph(data: Graph): Graph {
+  if (data.nodes.length <= limit) return data;
+  const byId = new Set(data.nodes.map((n) => n.id));
+  const ids = new Set<string>();
+  for (const { from, to } of data.edges) {
+    if (!byId.has(from) || !byId.has(to)) continue;
+    if (ids.size === limit - 1 && !ids.has(from) && !ids.has(to)) continue;
+    ids.add(from);
+    ids.add(to);
+    if (ids.size === limit) break;
+  }
+  for (const node of data.nodes) {
+    if (ids.size === limit) break;
+    ids.add(node.id);
+  }
+  return {
+    nodes: data.nodes.filter((n) => ids.has(n.id)),
+    edges: data.edges.filter((e) => ids.has(e.from) && ids.has(e.to)),
+  };
+}
+
+async function arrange(graph: Graph, signal: AbortSignal) {
+  const data = boundedGraph(graph);
   signal.throwIfAborted();
   const input = layoutInput(data);
   if (!input.children.length) return null;
@@ -52,7 +81,14 @@ async function arrange(data: Graph, signal: AbortSignal) {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       }),
     ]);
-    const nodes = layout.children!.map(({ id, x, y }) => ({ id, x, y, node: data.nodes[Number(id.slice(1))]! }));
+    const nodes = layout.children!.map(({ id, x, y, width, height }) => ({
+      id,
+      x,
+      y,
+      width,
+      height,
+      node: data.nodes[Number(id.slice(1))]!,
+    }));
     const edges = (layout.edges ?? []).flatMap((edge) =>
       (edge.sections ?? []).map((section) => ({
         id: section.id,
@@ -63,21 +99,10 @@ async function arrange(data: Graph, signal: AbortSignal) {
           .join(" "),
       })),
     );
-    return { nodes, edges, width: layout.width!, height: layout.height!, cut: data.nodes.length > limit };
+    return { nodes, edges, width: layout.width!, height: layout.height!, cut: graph.nodes.length > limit };
   } finally {
     engine.terminateWorker();
   }
-}
-
-function describe(node: GraphNode, root: string) {
-  const path = node.source && ipcPath(node.source);
-  const name = node.kind === "unit" && path ? basename(path) : node.id;
-  const detail = path
-    ? relativePath(root, path)
-    : node.kind === "external"
-      ? tx("External module")
-      : node.kind || tx("Package");
-  return { name, path, detail };
 }
 
 export function Diagram({ input }: { input: EditorInput }) {
@@ -91,14 +116,27 @@ export function Diagram({ input }: { input: EditorInput }) {
 }
 
 function GraphPage({ root, kind }: DiagramInput) {
-  const { data, notice } = useRead(kind, async (id, signal) => arrange(await buildGraph(root, kind, id), signal));
+  const { data: raw, notice: loadNotice } = useRead(kind, (id) => buildGraph(root, kind, id));
   const viewport = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState<number | null>(null);
+  const [zoom, setZoom] = useState<number | "fit" | null>(null);
   const [fit, setFit] = useState(1);
   const [query, setQuery] = useState("");
+  const [includeExternal, setExternal] = useState(false);
+  const match = query.trim().toLowerCase();
+  const graph = useMemo(
+    () =>
+      raw &&
+      (kind === "modules" ? moduleDependencies(raw, root, includeExternal, match) : directDependencies(raw, match)),
+    [raw, root, includeExternal, match, kind],
+  );
+  const { data, notice } = useRead(
+    graph ?? "empty",
+    (_, signal) => (graph ? arrange(graph, signal) : Promise.resolve(null)),
+    match ? 180 : 0,
+  );
   const [active, setActive] = useState<string>();
   const marker = useId().replaceAll(":", "");
-  const scale = zoom ?? fit;
+  const scale = zoom === "fit" ? fit : (zoom ?? Math.max(0.8, fit));
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el || !data) return;
@@ -112,12 +150,7 @@ function GraphPage({ root, kind }: DiagramInput) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [data]);
-  const match = query.trim().toLowerCase();
-  const hits = new Set(
-    data?.nodes
-      .filter(({ node }) => [node.id, node.source, node.set].some((t) => t?.toLowerCase().includes(match)))
-      .map((n) => n.id),
-  );
+  const hits = new Set(data?.nodes.filter(({ node }) => node.id.toLowerCase().includes(match)).map((n) => n.id));
   const focus = active && data?.nodes.some((n) => n.id === active) ? new Set([active]) : match ? hits : null;
   const visible = new Set(focus);
   for (const e of data?.edges ?? [])
@@ -134,13 +167,28 @@ function GraphPage({ root, kind }: DiagramInput) {
         <SearchField
           className={s.search}
           aria-label={tx("Find a graph node")}
-          placeholder={tx("Find a graph node")}
+          placeholder={kind === "modules" ? tx("Find a module") : tx("Find a graph node")}
           value={query}
-          onChange={setQuery}
+          onChange={(value) => {
+            setQuery(value);
+            setZoom(null);
+            setActive(undefined);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") viewport.current?.querySelector<HTMLElement>("[data-match=true]")?.focus();
           }}
         />
+        {kind === "modules" && (
+          <Checkbox
+            checked={includeExternal}
+            onChange={(value) => {
+              setExternal(value);
+              setZoom(null);
+              setActive(undefined);
+            }}
+            label={tx("Include external modules")}
+          />
+        )}
         <Toolbar className={s.actions} aria-label={tx("Dependency graph")}>
           <IconButton
             title={tx("Zoom out")}
@@ -155,13 +203,21 @@ function GraphPage({ root, kind }: DiagramInput) {
             disabled={!data || scale >= 3}
             onClick={() => setZoom(Math.min(3, Math.max(0.1, scale * 1.25)))}
           />
-          <IconButton title={tx("Fit to window")} icon="maximize" disabled={!data} onClick={() => setZoom(null)} />
+          <IconButton title={tx("Fit to window")} icon="maximize" disabled={!data} onClick={() => setZoom("fit")} />
           <IconButton title={tx("Refresh")} icon="refresh" onClick={refresh} />
         </Toolbar>
       </div>
       <div className={s.viewport} ref={viewport}>
-        {notice}
-        {data === null && <div className={s.message}>{tx("Build the project and refresh to load the graph.")}</div>}
+        {loadNotice ?? notice}
+        {raw && data === null && (
+          <div className={s.message}>
+            {match
+              ? tx("No matches")
+              : kind === "modules" && raw.nodes.length
+                ? tx("No named modules in this view.")
+                : tx("Build the project and refresh to load the graph.")}
+          </div>
+        )}
         {data && (
           <div className={s.sheet} style={{ width: data.width * scale, height: data.height * scale }}>
             <div
@@ -192,15 +248,16 @@ function GraphPage({ root, kind }: DiagramInput) {
                   />
                 ))}
               </svg>
-              {data.nodes.map(({ id, x, y, node }) => {
-                const { path, name, detail } = describe(node, root);
+              {data.nodes.map(({ id, x, y, width, height, node }) => {
+                const [name, version] = kind === "modules" ? [node.id, ""] : packageLabel(node.id);
+                const path = node.source && ipcPath(node.source);
                 return (
                   <button
                     type="button"
                     key={id}
                     className={s.node}
                     style={{ left: x, top: y, width, height }}
-                    title={path || node.id}
+                    title={path ? node.id + " · " + path : node.id}
                     data-kind={node.kind}
                     data-match={!!match && hits.has(id)}
                     data-dim={!!focus && !visible.has(id)}
@@ -210,20 +267,10 @@ function GraphPage({ root, kind }: DiagramInput) {
                     onBlur={() => setActive(undefined)}
                     onClick={() => (path ? void editorService().openFile(path, { focus: true }) : setActive(id))}
                   >
-                    <Icon
-                      name={
-                        path
-                          ? node.kind === "unit"
-                            ? "file-cpp"
-                            : "module"
-                          : node.kind === "external"
-                            ? "library"
-                            : "package"
-                      }
-                    />
-                    <span>
+                    <Icon name={kind === "modules" ? "module" : "package"} />
+                    <span className={s.label}>
                       <strong>{name}</strong>
-                      <small>{detail}</small>
+                      {version && <small>{version}</small>}
                     </span>
                   </button>
                 );
@@ -234,10 +281,12 @@ function GraphPage({ root, kind }: DiagramInput) {
       </div>
       {data && (
         <div className={s.footer}>
-          <span>{kind === "modules" ? tx("Importer → imported module") : tx("Package → dependency")}</span>
+          <span>{kind === "modules" ? tx("Module → imported module") : tx("Package → dependency")}</span>
           <span>{tx`${count} nodes · ${links} edges`}</span>
-          {match && !hits.size && <span role="status">{tx("No matches")}</span>}
-          {data.cut && <span role="status">{tx`Showing the first ${limit} nodes.`}</span>}
+          {kind === "packages" && (
+            <span>{raw?.manifestOnly ? tx("Direct declarations from mcpp.toml") : tx("Last package resolution")}</span>
+          )}
+          {data.cut && <span role="status">{tx`Showing up to ${limit} nodes. Narrow your search.`}</span>}
         </div>
       )}
     </div>

@@ -400,3 +400,40 @@ async fn dependency_edits_use_mcpp_and_recheck_the_selected_version() {
     assert!(mcpp::mcpp_dependencies(&host, "main", root.clone()).await.unwrap().is_empty());
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn package_graph_follows_declared_requests_and_preserves_distinct_versions() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("app");
+    let dir = root.join("target/.build-mcpp");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(root.join("mcpp.toml"), "[package]\nname='demo'\nversion='1.0.0'\n[dependencies]\nlibs.codec='1'\n")
+        .unwrap();
+    let host = open(temp.path(), &root);
+    let query = || mcpp::mcpp_view(&host, "main", root.clone(), mcpp::McppView::Packages, RequestId::next());
+    let direct: serde_json::Value = serde_json::from_str(&query().await.unwrap()).unwrap();
+    assert_eq!(direct["manifestOnly"], true);
+    assert_eq!(direct["edges"], serde_json::json!([{"from":"demo","to":"libs.codec"}]));
+    fs::write(
+        dir.join("graph.json"),
+        r#"{"kind":"mcpp.graph","version":1,"packages":[
+        {"package":{"canonical":"demo@1"},"root":true,"requested_by":[]},
+        {"package":{"canonical":"libs.codec@1"},"requested_by":[{"requester":"demo@1"},{"requester":"demo@1"}]},
+        {"package":{"canonical":"libs.base@1"},"requested_by":[{"requester":"libs.codec@1"}]},
+        {"package":{"canonical":"libs.base@2"},"requested_by":[{"requester":"demo@1","table":"[build-dependencies]"}]}
+    ]}"#,
+    )
+    .unwrap();
+    let graph: serde_json::Value = serde_json::from_str(&query().await.unwrap()).unwrap();
+    assert_eq!(graph["manifestOnly"], false);
+    assert_eq!(graph["nodes"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        graph["edges"],
+        serde_json::json!([
+            {"from":"demo@1","to":"libs.base@2"},{"from":"demo@1","to":"libs.codec@1"},{"from":"libs.codec@1","to":"libs.base@1"}
+        ])
+    );
+    host.set_project_trust(&root, false, false).await.unwrap();
+    assert!(query().await.is_err());
+    host.shutdown().await;
+}

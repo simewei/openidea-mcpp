@@ -1,12 +1,12 @@
 import { activeEditor } from "@/editor/api";
 import { call, commands, isCancelled, type Pos } from "@/platform/ipc";
-import { ipcPath } from "@/platform/paths";
+import { ipcPath, isSameOrInside } from "@/platform/paths";
 import { relativePath } from "@/platform/project";
 import { owner } from ".";
 
 type Location = { name: string; role: string; path: string; pos?: Pos };
 export type GraphNode = { id: string; kind: string; source?: string; set?: string; units?: number };
-export type Graph = { nodes: GraphNode[]; edges: { from: string; to: string }[] };
+export type Graph = { manifestOnly?: boolean; nodes: GraphNode[]; edges: { from: string; to: string }[] };
 export type Link = { name: string; path?: string; role: string; pos?: Pos };
 export type Group = { name: string; links: Link[] };
 
@@ -48,8 +48,33 @@ export async function graph(root: string, kind: GraphKind, request: number) {
   for (const edge of data.edges) {
     const from = nodes.get(edge.from);
     const path = from?.source && ipcPath(from.source);
-    groups.get(edge.to)?.links.push({ name: path ? relativePath(root, path) : edge.from, path, role: "import" });
+    groups.get(edge.to)?.links.push({
+      name: path ? relativePath(root, path) : edge.from,
+      path,
+      role: kind === "packages" ? "dependent" : "import",
+    });
     if (kind === "packages") groups.get(edge.from)?.links.push({ name: edge.to, role: "dependency" });
   }
   return [...groups.values()];
+}
+
+// mcpp-ide also emits translation units for import locations. Only named modules own diagram edges.
+export function moduleDependencies(graph: Graph, root: string, includeExternal: boolean, query: string): Graph {
+  const modules = graph.nodes.filter(
+    (n) => n.kind === "module" && (includeExternal || !n.source || isSameOrInside(ipcPath(n.source), root)),
+  );
+  return directDependencies({ nodes: modules, edges: graph.edges }, query);
+}
+
+export function directDependencies(graph: Graph, query: string): Graph {
+  const named = new Set(graph.nodes.map((n) => n.id));
+  const matches = new Set(graph.nodes.filter((n) => !query || n.id.toLowerCase().includes(query)).map((n) => n.id));
+  const visible = new Set(matches);
+  const edges = graph.edges.filter(({ from, to }) => {
+    if (!named.has(from) || !named.has(to) || from === to || (!matches.has(from) && !matches.has(to))) return false;
+    visible.add(from);
+    visible.add(to);
+    return true;
+  });
+  return { nodes: graph.nodes.filter((n) => visible.has(n.id)), edges };
 }

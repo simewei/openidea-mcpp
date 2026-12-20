@@ -75,7 +75,7 @@
 .node {
   position: absolute;
   border-radius: var(--radius-popup);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-strong);
   border-left: 3px solid var(--link);
   background: var(--bg-elev);
@@ -83,30 +83,27 @@
   text-align: left;
   cursor: pointer;
 }
-.node[data-kind="unit"] {
+.node[data-kind="root"] {
   border-left-color: var(--success);
 }
-.node[data-kind="external"] {
-  border-style: dashed;
-  border-left-color: var(--warning);
-}
-.node[data-kind="test"] {
-  border-left-color: var(--chart-series);
-}
-.node span {
+.label {
   min-width: 0;
 }
-.node strong,
-.node small {
+.label strong,
+.label small {
   display: block;
+}
+.label small {
+  color: var(--fg-secondary);
+  font-size: var(--fs-small);
+  margin-top: var(--space-1);
+}
+.node strong {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.node small {
-  font-size: var(--fs-small);
-  color: var(--fg-secondary);
-  margin-top: var(--space-1);
+  font-weight: 500;
 }
 .node:hover,
 .node:focus-visible,

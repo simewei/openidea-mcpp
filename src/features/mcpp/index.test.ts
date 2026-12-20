@@ -12,7 +12,8 @@ import {
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
 import { createElement } from "react";
 import { Panel } from "./Panel";
-import { Diagram, layoutInput } from "./Diagram";
+import { moduleDependencies, directDependencies } from "./moduleGraph";
+import { Diagram, layoutInput, boundedGraph } from "./Diagram";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { activate, useMcpp, change } from ".";
 
@@ -310,7 +311,7 @@ it("opens a dedicated graph tab per member and kind and reuses its key", async (
   mount();
   await click("Module dependency graph");
   await executeAction("mcpp.showModuleGraph", "/app");
-  await executeAction("mcpp.showPackageGraph", "/app");
+  await click("Package dependency graph");
   await executeAction("mcpp.showModuleGraph", "/app/lib");
   const inputs = mocks.openInput.mock.calls.map(([input]) => input);
   expect(inputs[0]).toMatchObject({ kind: "mcpp-diagram", data: { root: "/app", kind: "modules" } });
@@ -320,35 +321,52 @@ it("opens a dedicated graph tab per member and kind and reuses its key", async (
   expect(inputs[3].data.root).toBe("/app/lib");
 });
 
-it("lays out the importing file before a module and its external dependency", async () => {
-  const input = layoutInput({
+it("filters translation units before layout and connects only declared modules", async () => {
+  const graph = {
     nodes: [
-      { id: "/app/src/main.cpp", kind: "unit" },
-      { id: "app.score", kind: "module" },
-      { id: "std", kind: "external" },
+      ...Array.from({ length: 324 }, (_, i) => ({ id: "/cache/lib" + i + ".cc", kind: "unit" })),
+      { id: "main", kind: "unit", source: "/app/main.cpp" },
+      { id: "tests", kind: "unit", source: "/app/tests/test.cpp" },
+      { id: "sime.infra.service", kind: "module", source: "/app/service.cppm" },
+      { id: "sime.infra.observability", kind: "module", source: "/app/observability.cppm" },
+      { id: "sime.infra.base", kind: "module", source: "/app/base.cppm" },
+      { id: "std", kind: "module", source: "/app-deps/std.cppm" },
     ],
     edges: [
-      { from: "/app/src/main.cpp", to: "app.score" },
-      { from: "app.score", to: "std" },
+      { from: "main", to: "sime.infra.service" },
+      { from: "tests", to: "sime.infra.base" },
+      { from: "sime.infra.service", to: "sime.infra.observability" },
+      { from: "sime.infra.observability", to: "sime.infra.base" },
+      { from: "sime.infra.observability", to: "std" },
     ],
-  });
-  const layout = await new ELK().layout(input);
-  const [main, score, std] = layout.children!;
-  expect(main!.x!).toBeLessThan(score!.x!);
-  expect(score!.x!).toBeLessThan(std!.x!);
+  };
+  const local = moduleDependencies(graph, "/app", false, "");
+  expect(local.nodes.map((n) => n.id)).toEqual(["sime.infra.service", "sime.infra.observability", "sime.infra.base"]);
+  expect(local.edges).toEqual(graph.edges.slice(2, 4));
+  const layout = await new ELK().layout(layoutInput(local));
+  const [service, obs, base] = layout.children!;
+  expect(service!.x!).toBeLessThan(obs!.x!);
+  expect(obs!.x!).toBeLessThan(base!.x!);
   expect(layout.edges!.every((e) => e.sections?.length)).toBe(true);
+  const full = moduleDependencies(graph, "/app", true, "observability");
+  expect(full.nodes.map((n) => n.id)).toEqual([...local.nodes.map((n) => n.id), "std"]);
+  expect(full.edges).toEqual(graph.edges.slice(2));
+  expect(moduleDependencies(graph, "/app", true, "main").nodes).toHaveLength(0);
+  expect(moduleDependencies(graph, "/app", true, "base").edges).toEqual([graph.edges[3]]);
 });
-it("only draws links between displayed nodes", () => {
-  const g = layoutInput({
-    nodes: Array.from({ length: 301 }, (_, i) => ({ id: String(i), kind: "module" })),
+it("keeps dependent pairs before isolated modules and searches beyond the layout limit", () => {
+  const g = {
+    nodes: Array.from({ length: 302 }, (_, i) => ({ id: "mod" + i, kind: "module" })),
     edges: [
-      { from: "0", to: "299" },
-      { from: "299", to: "300" },
-      { from: "missing", to: "1" },
+      { from: "mod300", to: "mod301" },
+      { from: "missing", to: "mod1" },
     ],
-  });
-  expect(g.children).toHaveLength(300);
-  expect(g.edges).toEqual([{ id: "e0", sources: ["n0"], targets: ["n299"] }]);
+  };
+  const all = boundedGraph(moduleDependencies(g, "/app", false, ""));
+  expect(all.nodes).toHaveLength(300);
+  expect(all.edges).toEqual([g.edges[0]]);
+  expect(layoutInput(all).edges).toEqual([{ id: "e0", sources: ["n298"], targets: ["n299"] }]);
+  expect(moduleDependencies(g, "/app", false, "mod301").nodes.map((n) => n.id)).toEqual(["mod300", "mod301"]);
 });
 it("reports an empty build graph, retries failures, and stops querying when trust is lost", async () => {
   mocks.view
@@ -364,4 +382,18 @@ it("reports an empty build graph, retries failures, and stops querying when trus
   act(() => project(false));
   expect(screen.getByText("This MCPP project is unavailable.")).toBeTruthy();
   expect(mocks.view).toHaveBeenCalledTimes(2);
+});
+
+it("shows the immediate dependencies and dependents of a matching package", () => {
+  const nodes = ["app@1", "wrapper@1", "codec@1", "base@2"].map((id) => ({ id, kind: "package" }));
+  const edges = [
+    { from: "app@1", to: "wrapper@1" },
+    { from: "wrapper@1", to: "codec@1" },
+    { from: "codec@1", to: "base@2" },
+  ];
+  expect(directDependencies({ nodes, edges }, "wrapper")).toEqual({
+    nodes: nodes.slice(0, 3),
+    edges: edges.slice(0, 2),
+  });
+  expect(layoutInput({ nodes, edges }).children[0]?.height).toBe(58);
 });

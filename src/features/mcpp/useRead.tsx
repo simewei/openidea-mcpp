@@ -4,10 +4,10 @@ import { tx } from "@/platform/i18n";
 import { commands, isCancelled, nextRequestId, type RequestId } from "@/platform/ipc";
 import { useMcpp } from ".";
 
-export function useRead<T>(key: string, read: (id: RequestId, signal: AbortSignal) => Promise<T>, delay = 0) {
+export function useRead<T>(key: string | object, read: (id: RequestId, signal: AbortSignal) => Promise<T>, delay = 0) {
   const run = useEffectEvent(read);
   const revision = useMcpp((state) => state.revision);
-  const [result, set] = useState<{ key: string; data?: T; error?: string }>();
+  const [result, set] = useState<{ key: string | object; data?: T; error?: string }>();
   useEffect(() => {
     const id = nextRequestId();
     const controller = new AbortController();

@@ -181,6 +181,9 @@ function Project({ root, rows }: { root: string; rows?: McppDependency[] }) {
         <Button variant="ghost" icon="hierarchy" onClick={() => void executeAction("mcpp.showModuleGraph", root)}>
           {tx("Module dependency graph")}
         </Button>
+        <Button variant="ghost" icon="package" onClick={() => void executeAction("mcpp.showPackageGraph", root)}>
+          {tx("Package dependency graph")}
+        </Button>
         <Button variant="ghost" icon="folder" onClick={() => select(root, "cache")}>
           {tx("Cache and downloads")}
         </Button>
@@ -276,6 +279,7 @@ function Libraries({ root, rows }: { root: string; rows?: McppDependency[] }) {
 
 function roleName(role: string) {
   if (role === "import") return tx("Imported by");
+  if (role === "dependent") return tx("Required by");
   if (role === "dependency") return tx("Depends on");
   if (role.endsWith("-interface")) return tx("Module interface");
   if (role.endsWith("-implementation")) return tx("Module implementation");

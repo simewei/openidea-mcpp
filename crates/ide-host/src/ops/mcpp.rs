@@ -49,14 +49,19 @@ pub async fn mcpp_view(
     view: McppView,
     request: RequestId,
 ) -> IdeResult<String> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
     let method = match view {
         McppView::Modules => "mcpp-ide/graph/modules",
-        McppView::Packages => "mcpp-ide/graph/packages",
+        McppView::Packages => {
+            if !project_roots::uses_mcpp(&root) {
+                return Err(IdeError::invalid("Select MCPP for this project first"));
+            }
+            return super::blocking(move || package_graph(&root).map(|graph| graph.to_string())).await;
+        }
         McppView::Cache => "mcpp-ide/cache/inventory",
         McppView::Summary => "mcpp-ide/project/summary",
     };
-    let project = host.project(window)?;
-    let root = checked_root(host, window, root).await?;
     let token = host.begin_project_request(window, request);
     let result = async {
         let session = project.mcpp.get(&project, &root, &token).await?;
@@ -461,6 +466,55 @@ fn read_dependencies(root: &Path) -> IdeResult<Vec<McppDependency>> {
     }
     rows.sort_by(|a, b| a.identity.cmp(&b.identity));
     Ok(rows)
+}
+
+// MCPP's mcpp.graph v1 records each direct request, including feature and build dependencies.
+fn package_graph(root: &Path) -> IdeResult<Value> {
+    use std::collections::BTreeSet;
+    let mut nodes = Vec::new();
+    let mut edges = BTreeSet::new();
+    let graph_path = root.join("target/.build-mcpp/graph.json");
+    let resolved = graph_path.is_file();
+    if resolved {
+        let bytes = std::fs::read(graph_path)?;
+        let graph: Value = serde_json::from_slice(&bytes).map_err(|e| IdeError::invalid(e.to_string()))?;
+        let packages = graph["packages"]
+            .as_array()
+            .filter(|_| graph["kind"] == "mcpp.graph" && graph["version"] == 1)
+            .ok_or_else(|| IdeError::invalid("Unsupported mcpp.graph record"))?;
+        let mut known = BTreeSet::new();
+        for entry in packages {
+            let Some(id) = entry["package"]["canonical"].as_str() else { continue };
+            if known.insert(id) {
+                nodes.push(json!({"id":id,"kind":if entry["root"]==true {"root"}else{"package"}}));
+            }
+            for request in entry["requested_by"].as_array().into_iter().flatten() {
+                if let Some(from) = request["requester"].as_str()
+                    && from != id
+                {
+                    edges.insert((from.to_owned(), id.to_owned()));
+                }
+            }
+        }
+        edges.retain(|(from, _)| known.contains(from.as_str()));
+    } else {
+        let text = std::fs::read_to_string(root.join("mcpp.toml"))?;
+        let doc = toml_edit::Document::parse(text).map_err(|e| IdeError::invalid(e.to_string()))?;
+        let name = doc
+            .as_table()
+            .get("package")
+            .and_then(|p| p.get("name"))
+            .and_then(toml_edit::Item::as_str)
+            .unwrap_or_else(|| root.file_name().and_then(|n| n.to_str()).unwrap_or("mcpp.toml"));
+        nodes.push(json!({"id":name,"kind":"root"}));
+        for row in read_dependencies(root)? {
+            if row.identity != name && edges.insert((name.to_owned(), row.identity.clone())) {
+                nodes.push(json!({"id":row.identity,"kind":"package"}));
+            }
+        }
+    }
+    let links = edges.into_iter().map(|(from, to)| json!({"from":from,"to":to})).collect::<Vec<_>>();
+    Ok(json!({"nodes":nodes,"edges":links,"manifestOnly":!resolved}))
 }
 
 #[command(trust = trusted)]
