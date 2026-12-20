@@ -87,7 +87,7 @@ const prefix = dir + "/OpenIDEA-MCPP-" + version + (mac ? "-macos-aarch64" : "-w
 if (mac) {
   const name = productName + ".app";
   const app = output + "/macos/" + name;
-  run("lipo", ["-verify_arch", "arm64", app + "/Contents/MacOS/openidea"]);
+  run("lipo", [app + "/Contents/MacOS/openidea", "-verify_arch", "arm64"]);
   checkServices(app + "/Contents/Resources/mcpp");
   run("codesign", ["--force", "--deep", "--sign", "-", app]);
   run("codesign", ["--verify", "--deep", "--strict", app]);
