@@ -1,18 +1,22 @@
-## 新建工程与环境检查
+**OpenIDEA MCPP Edition** 提供 MCPP 工程管理、C++ 模块导航、构建、运行和 LLDB 调试。详见[项目介绍](https://github.com/simewei/openidea-mcpp/blob/main/README.zh-CN.md)和[使用说明](https://github.com/simewei/openidea-mcpp/blob/main/MCPP.md)。
 
-选择 MCPP 模板后，IDE 会列出本机已安装的 C++ 工具链。缺少 MCPP 或编译器时，展开安装引导，复制适合当前系统的命令到终端执行，再点击“重新检查”。也可以在首次构建时让 MCPP 下载编译器。
+## 内存与资源释放
 
-## 编辑、构建与调试
+- 终端刷新时复用已有的行和文字节点，减少持续输出时的内存分配。关闭终端会话后，清除待处理的输出和搜索回调。
+- 编辑器最多保留 8 个隐藏视图，隐藏满 60 秒后释放。切回文件时保留未保存的内容、选区和滚动位置。
+- 关闭搜索或引用查询后，清理结果和编辑器引用。关闭文件时一并清理关联的缓存。
 
-- 在未声明的符号上按 `Alt+Enter`，从当前工程成员的模块主接口中选择导入。按 `Shift+F6` 重命名模块，预览接口、实现和导入位置的修改。
-- 在 `UTest` 声明旁运行或调试单条本机用例。结果树显示耗时和失败详情，可跳到源码并重跑失败项。
-- 构建窗口提供常见编译错误的修改建议。打开“MCPP 工程 → 项目 → 编译耗时”，可查看每个源文件最近一次实际编译的时间。
-- 修复新增模块并成功构建后，编辑器仍提示找不到模块的问题。
+在 macOS 上同时打开 3 个工程观察了 2 小时 50 分钟。操作后仍可能出现内存占用较高的情况，详见[实机记录](https://github.com/simewei/openidea-mcpp/blob/mcpp-v0.1.65/MCPP_CHANGELOG.md#webcontent-memory)。
+
+## 桌面图标与文档
+
+- 启动页、欢迎页和“关于”窗口使用新的 M++ 图标及完整产品名。“关于”窗口可直接打开本项目的 GitHub 主页。
+- 更新中英文安装和使用说明，补充 MCPP 工程配置、C++ 模块导航和调试步骤。
 
 ## 安装
 
-- **Windows x64** 下载 `windows-x64-setup.exe` 安装程序。此版本未做 Authenticode 签名。
-- **macOS Apple Silicon** 下载 `macos-aarch64.dmg`，打开后将应用拖入“应用程序”。此版本采用本地签名，未经 Apple 公证。
+- **Windows x64** 下载 `OpenIDEA-MCPP-0.1.65-windows-x64-setup.exe` 安装程序。此版本未做 Authenticode 签名。
+- **macOS Apple Silicon** 下载 `OpenIDEA-MCPP-0.1.65-macos-aarch64.dmg`，打开后将应用拖入“应用程序”。此版本采用本地签名，未经 Apple 公证。
 
 两个安装包均内置 `mcpp-ide 1.6.0` 和 `mcppls 0.25.0`。MCPP 命令行工具和编译器可按新建项目窗口的引导安装。调试需要 `lldb-dap`。启动后可在设置中搜索“语言服务器”检查工具路径。
 
