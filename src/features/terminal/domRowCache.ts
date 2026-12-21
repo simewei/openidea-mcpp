@@ -1,11 +1,11 @@
 /**
- * Skips DOM work for terminal rows whose markup did not change.
+ * Reuses xterm's DOM spans across redraws, including full-screen terminal output.
  *
  * xterm's DOM renderer rebuilds every dirty row with `replaceChildren`, even when the
  * new spans are identical. Full-screen TUIs (Grok, Claude Code, htop…) redraw the whole
  * screen for each spinner tick, so WebKitGTK restyles, lays out and paints every row
  * several times a second while only one or two actually changed; the window then falls
- * behind on keystrokes. Rows are still built (cheap); only identical ones are left in place.
+ * behind on keystrokes. Only changed text and attributes are copied into the visible rows.
  *
  * Rows are also where wide icons get lifted over the next cell ([`ICON_SPAN_CLASS`]): a Nerd
  * Font icon is often drawn wider than one cell, and the DOM renderer paints the next span's
@@ -19,8 +19,6 @@
  * Remove the cache once xterm's DomRenderer does this itself (xterm 6.1.0 does not).
  */
 import type { Terminal } from "@xterm/xterm";
-
-const MARKUP = Symbol("rowMarkup");
 
 /**
  * Glyphs whose ink can extend past one cell even when their font advance equals the cell:
@@ -60,7 +58,7 @@ function fitOf(context: CanvasRenderingContext2D, sample: string, height: number
   return { scale: height / ink, shift };
 }
 
-function glyphFits(renderer: DomRenderer): { line?: Fit; block?: Fit } {
+function glyphFits(renderer: DomRenderer): { key: string; line?: Fit; block?: Fit } {
   const { fontFamily, fontSize, fontWeight } = renderer._optionsService.rawOptions;
   const height = renderer.dimensions.css.cell.height;
   const key = `${fontWeight}|${fontSize}|${fontFamily}|${height}`;
@@ -80,7 +78,7 @@ const isLine = (ch: string) => (ch.codePointAt(0) ?? 0) < 0x2580;
 /** Wraps the box-drawing runs of `span` in spans stretched to the row, so they meet the rows around. */
 function stretchBoxGlyphs(span: Element, line: Fit | undefined, block: Fit | undefined) {
   const text = span.firstChild;
-  if (span.childNodes.length !== 1 || !(text instanceof Text)) return;
+  if (!(text instanceof Text) || text.nextSibling || !/[\u2500-\u259F\u{1FB00}-\u{1FBFF}]/u.test(text.data)) return;
   const value = text.data;
   const parts: (string | Node)[] = [];
   let last = 0;
@@ -108,7 +106,8 @@ function stretchBoxGlyphs(span: Element, line: Fit | undefined, block: Fit | und
   span.replaceChildren(...parts);
 }
 
-type RowElement = HTMLElement & { [MARKUP]?: string };
+type RowElement = HTMLElement & { [LAYOUT]?: string };
+const LAYOUT = Symbol("terminalRowLayout");
 
 type BufferLine = unknown;
 
@@ -116,6 +115,7 @@ type BufferLine = unknown;
 interface DomRenderer {
   _rowElements: RowElement[];
   _rowFactory: {
+    _document?: Document;
     defaultSpacing?: number;
     createRow(
       line: BufferLine,
@@ -160,8 +160,70 @@ interface DomRenderer {
 
 const installed = new WeakSet<object>();
 
-function forget(renderer: DomRenderer) {
-  for (const row of renderer._rowElements) row[MARKUP] = undefined;
+// xterm 6.1 DomRendererRowFactory (MIT) only uses its document to create spans.
+// Let xterm compute all styles, selection and cursor state in one reusable scratch row.
+type RowFactory = DomRenderer["_rowFactory"];
+const scratchRows = new WeakMap<RowFactory, RowFactory>();
+
+function scratchRow(factory: RowFactory): RowFactory {
+  const doc = factory._document;
+  if (!doc) return factory;
+  const row = scratchRows.get(factory);
+  if (row) return row;
+  const spans: HTMLElement[] = [];
+  let next = 0;
+  const scratch = Object.create(factory) as RowFactory;
+  Object.defineProperty(scratch, "_document", {
+    value: {
+      createElement(tag: string) {
+        if (tag !== "span") return doc.createElement(tag);
+        const i = next++;
+        const span = spans[i];
+        if (!span) {
+          const created = doc.createElement("span");
+          spans.push(created);
+          return created;
+        }
+        span.removeAttribute("class");
+        span.removeAttribute("style");
+        return span;
+      },
+    },
+  });
+  scratch.createRow = (...args) => {
+    next = 0;
+    return factory.createRow.apply(scratch, args);
+  };
+  scratchRows.set(factory, scratch);
+  return scratch;
+}
+
+function syncRow(row: RowElement, spans: HTMLElement[], maxSpacing: number, layout: string, line?: Fit, block?: Fit) {
+  const resized = row[LAYOUT] !== layout;
+  row[LAYOUT] = layout;
+  let current = row.firstElementChild;
+  for (const source of spans) {
+    const span = current ?? row.appendChild(row.ownerDocument.createElement("span"));
+    current = span.nextElementSibling;
+    if (overhangsCell(source, maxSpacing)) source.classList.add(ICON_SPAN_CLASS);
+    if (span.className !== source.className) span.className = source.className;
+    const css = source.getAttribute("style");
+    if (css !== span.getAttribute("style")) {
+      if (css === null) span.removeAttribute("style");
+      else span.setAttribute("style", css);
+    }
+    const text = source.textContent ?? "";
+    if (!resized && span.textContent === text) continue;
+    const child = span.firstChild;
+    if (child instanceof Text && !child.nextSibling) child.data = text;
+    else span.textContent = text;
+    if (line || block) stretchBoxGlyphs(span, line, block);
+  }
+  while (current) {
+    const next = current.nextElementSibling;
+    current.remove();
+    current = next;
+  }
 }
 
 /** True when `proto` still looks like the xterm 6.1 renderer this was written against. */
@@ -188,7 +250,8 @@ function renderRows(this: DomRenderer, start: number, end: number) {
   const cursorBlink = modes.cursorBlink ?? options.cursorBlink;
   const cursorStyle = modes.cursorStyle ?? options.cursorStyle;
   const maxSpacing = Math.min(0, this._rowFactory.defaultSpacing ?? 0) - 0.5;
-  const { line: lineFit, block: blockFit } = glyphFits(this);
+  const { key, line: lineFit, block: blockFit } = glyphFits(this);
+  const factory = scratchRow(this._rowFactory);
   const blink = { hasBlinkingCells: false };
   for (let y = start; y <= end; y++) {
     const row = y + buffer.ydisp;
@@ -201,7 +264,7 @@ function renderRows(this: DomRenderer, start: number, end: number) {
       this._setRowBlinkState(y, false);
       continue;
     }
-    const spans = this._rowFactory.createRow(
+    const spans = factory.createRow(
       line,
       row,
       row === cursorY,
@@ -217,15 +280,7 @@ function renderRows(this: DomRenderer, start: number, end: number) {
       blink,
     );
     this._setRowBlinkState(y, blink.hasBlinkingCells);
-    let markup = "";
-    for (const span of spans) {
-      if (overhangsCell(span, maxSpacing)) span.classList.add(ICON_SPAN_CLASS);
-      if (lineFit || blockFit) stretchBoxGlyphs(span, lineFit, blockFit);
-      markup += span.outerHTML;
-    }
-    if (element[MARKUP] === markup) continue;
-    element[MARKUP] = markup;
-    element.replaceChildren(...spans);
+    syncRow(element, spans, maxSpacing, key, lineFit, blockFit);
   }
   this._updateTextBlinkState();
 }
@@ -241,15 +296,10 @@ export function installDomRowCache(term: Terminal) {
   const proto = Object.getPrototypeOf(renderer) as Partial<DomRenderer>;
   if (installed.has(proto) || !supported(proto)) return;
   installed.add(proto);
-  const { clear, _setCellUnderline } = proto;
+  const { _setCellUnderline } = proto;
   proto.renderRows = renderRows;
-  // Both rebuild rows without going through renderRows.
-  proto.clear = function (this: DomRenderer) {
-    forget(this);
-    clear.call(this);
-  };
+  // Link hover rebuilds the row through xterm directly.
   proto._setCellUnderline = function (this: DomRenderer, ...args: unknown[]) {
-    forget(this);
     _setCellUnderline.apply(this, args);
     const maxSpacing = Math.min(0, this._rowFactory.defaultSpacing ?? 0) - 0.5;
     const { line: lineFit, block: blockFit } = glyphFits(this);

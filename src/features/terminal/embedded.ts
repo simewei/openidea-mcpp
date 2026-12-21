@@ -161,7 +161,6 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
     focus: () => term.focus(),
     fit: () => fitter.flush(),
     dispose: () => {
-      gate.clear();
       gate.dispose();
       fitter.cancel();
       processResize.cancel();

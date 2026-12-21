@@ -64,6 +64,7 @@ export class FindSession {
   private request: RequestId | null = null;
   private state: FindState = IDLE;
   private queued = false;
+  private files: FileMatches[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private lastPublish = 0;
   private disposed = false;
@@ -87,6 +88,7 @@ export class FindSession {
   /** Starts (or restarts) a search; missing query or pattern resets to idle. */
   async search(query: SearchQuery | null): Promise<void> {
     const seq = ++this.seq;
+    this.files = [];
     this.disposed = false;
     this.cancelRunning();
     if (!query?.pattern) {
@@ -109,27 +111,26 @@ export class FindSession {
     const request = this.deps.nextRequestId();
     this.request = request;
     this.lastPublish = 0;
-    const files: FileMatches[] = [];
     let matchCount = 0;
     this.update({ ...this.state, status: "searching" }, true);
     try {
       const summary = await this.deps.start(request, query, (f) => {
-        if (seq !== this.seq) return;
-        files.push(f);
+        if (seq !== this.seq || this.request !== request) return;
+        this.files.push(f);
         matchCount += countFileMatches(f);
-        this.update({ ...this.state, stale: false, files: [...files], matchCount });
+        this.update({ ...this.state, stale: false, files: this.files, matchCount });
       });
       if (seq !== this.seq) return;
       this.request = null;
-      this.update({ ...this.state, status: "done", stale: false, files: [...files], matchCount, summary }, true);
+      this.update({ ...this.state, status: "done", stale: false, files: this.files, matchCount, summary }, true);
     } catch (e) {
       if (seq !== this.seq) return;
       this.request = null;
       if (isCancelledError(e))
-        this.update({ ...this.state, status: "done", stale: false, files: [...files], matchCount }, true);
+        this.update({ ...this.state, status: "done", stale: false, files: this.files, matchCount }, true);
       else
         this.update(
-          { ...this.state, status: "error", stale: false, files: [...files], matchCount, error: errorMessage(e) },
+          { ...this.state, status: "error", stale: false, files: this.files, matchCount, error: errorMessage(e) },
           true,
         );
     }
@@ -143,8 +144,14 @@ export class FindSession {
 
   /** Cancels and stops publishing; a later `search()` revives the session. */
   dispose() {
-    this.cancel();
+    this.seq++;
     this.disposed = true;
+    this.cancelRunning();
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.queued = false;
+    this.state = IDLE;
+    this.files = [];
   }
 
   private cancelRunning(): boolean {
@@ -178,7 +185,11 @@ export class FindSession {
     clearTimeout(this.timer);
     this.timer = undefined;
     if (this.disposed) return;
-    if (streamed) this.lastPublish = Date.now();
+    if (streamed) {
+      this.lastPublish = Date.now();
+      // Only published snapshots must be immutable. Keep incoming files in one array between paints.
+      this.state = { ...this.state, files: this.files.slice() };
+    }
     this.onChange(this.state);
   }
 }

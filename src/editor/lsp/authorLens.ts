@@ -5,6 +5,7 @@
  * and document text; a VCS change (commit, checkout, …) drops the cache.
  */
 import type { Text } from "@codemirror/state";
+import { onEditorEvent } from "@/editor/api";
 import { call, commands, isTauri, onIdeEvent, type BlameLine } from "@/platform/ipc";
 import { dateFormatOptions, formatDay } from "@/platform/dateFormat";
 
@@ -71,7 +72,11 @@ export function clearBlameCache() {
 }
 
 function watchVcs() {
-  if (!offVcs && isTauri()) offVcs = onIdeEvent("vcsChanged", clearBlameCache);
+  if (offVcs || !isTauri()) return;
+  offVcs = onIdeEvent("vcsChanged", clearBlameCache);
+  onEditorEvent((event) => {
+    if (event.type === "docClosed") cache.delete(event.path);
+  });
 }
 
 /** Called after a VCS change made cached blame stale; returns the unsubscribe function. */

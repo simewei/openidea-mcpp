@@ -47,6 +47,7 @@ const { foregroundStarted } = await import("./foreground");
 const { lspDoc } = await import("./lsp");
 const { useProject } = await import("@/platform/project");
 const { emitLocalIdeEvent } = await import("@/platform/ipc");
+const { blameFor } = await import("./authorLens");
 const { useProjectRoots } = await import("@/platform/projectRoots");
 const { _resetLanguages, loadLanguageInfos } = await import("@/editor/core/cm/languages");
 
@@ -997,4 +998,15 @@ describe("rows held for Java usages", () => {
     });
     expect(lines(javaEditor(), true)).toEqual([]);
   });
+});
+
+it("keeps blame for an open document and releases it when the document closes", async () => {
+  const text = EditorState.create({ doc: "int main();" }).doc;
+  const path = "/p/temporary.cpp";
+  ipc.vcsBlame.mockResolvedValue(ok([]));
+  const first = blameFor(path, text);
+  await first;
+  expect(blameFor(path, text)).toBe(first);
+  _emitEditorEvent({ type: "docClosed", doc: 102, path });
+  expect(blameFor(path, text)).not.toBe(first);
 });

@@ -180,6 +180,28 @@ describe("a hidden tab's kept view", () => {
     expect(view.scrollDOM.scrollTop).toBe(400);
   });
 
+  it("releases an idle hidden view but preserves edits and a refocused view", async () => {
+    const { slot } = await open("/p/idle.txt", "alpha");
+    const view = slot.mount(document.body);
+    view.dispatch({ changes: { from: 5, insert: "!" }, selection: { anchor: 6 } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      slot.unmount();
+      vi.advanceTimersByTime(30_000);
+      expect(slot.mount(document.body)).toBe(view);
+      vi.advanceTimersByTime(60_000);
+      expect(slot.mount(document.body)).toBe(view);
+      slot.unmount();
+      vi.advanceTimersByTime(60_000);
+      const next = slot.mount(document.body);
+      expect(next).not.toBe(view);
+      expect(next.state.doc.toString()).toBe("alpha!");
+      expect(next.state.selection.main.head).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("releases kept views on cache clear while preserving document state and selection", async () => {
     const { slot } = await open("/p/a.txt", "alpha\nbeta\ngamma\n");
     const view = slot.mount(document.body);

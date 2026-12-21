@@ -22,13 +22,14 @@ function fakeRendererClass() {
     blinkRows = new Map<number, boolean>();
     blinkUpdates = 0;
     _rowFactory = {
+      _document: document,
       defaultSpacing: 0,
-      createRow: (line: string, _row: number, _cursor: boolean, ...rest: unknown[]) => {
+      createRow(line: string, _row: number, _cursor: boolean, ...rest: unknown[]) {
         // The last argument is xterm 6.1's out-param: rows flagged here need blink tracking.
         const blink = rest.at(-1) as { hasBlinkingCells: boolean } | undefined;
         if (blink) blink.hasBlinkingCells = line.includes("BLINK");
         return line.split(" ").map((word) => {
-          const span = document.createElement("span");
+          const span = this._document.createElement("span");
           const [text = "", spacing] = word.split("@");
           span.textContent = text;
           if (spacing) span.style.letterSpacing = spacing;
@@ -85,7 +86,7 @@ function terminalWith(renderer: object | undefined): Terminal {
 }
 
 describe("installDomRowCache", () => {
-  it("leaves unchanged rows in place and replaces changed ones", () => {
+  it("reuses spans for unchanged and changing cells", () => {
     const Renderer = fakeRendererClass();
     const renderer = new Renderer(["a b", "c d"]);
     installDomRowCache(terminalWith(renderer));
@@ -96,8 +97,39 @@ describe("installDomRowCache", () => {
     renderer.renderRows(0, 1);
 
     expect(rowAt(renderer, 0).firstChild).toBe(first);
-    expect(rowAt(renderer, 1).firstChild).not.toBe(second);
+    expect(rowAt(renderer, 1).firstChild).toBe(second);
     expect(rowAt(renderer, 1).textContent).toBe("ce");
+  });
+
+  it("builds no extra span nodes for steady redraws and handles style changes and shrinking rows", () => {
+    const Renderer = fakeRendererClass();
+    const renderer = new Renderer(["a@-2px b", "c d"]);
+    installDomRowCache(terminalWith(renderer));
+    renderer.renderRows(0, 1);
+    const old = rowAt(renderer, 0).firstChild;
+    const create = vi.spyOn(document, "createElement");
+    try {
+      for (let i = 0; i < 60; i++) {
+        renderer.lines[1] = "c " + i;
+        renderer.renderRows(0, 1);
+      }
+      expect(create.mock.calls.filter(([tag]) => tag === "span")).toHaveLength(0);
+    } finally {
+      create.mockRestore();
+    }
+    expect(rowAt(renderer, 0).firstChild).toBe(old);
+    expect(rowAt(renderer, 1).textContent).toBe("c59");
+    renderer.lines[0] = "a";
+    renderer.renderRows(0, 0);
+    const row = rowAt(renderer, 0);
+    expect(row.children).toHaveLength(1);
+    expect(row.firstElementChild?.classList.contains(ICON_SPAN_CLASS)).toBe(false);
+    expect(row.firstElementChild?.getAttribute("style")).toBeNull();
+    renderer.lines.length = 0;
+    renderer.renderRows(0, 0);
+    renderer.lines.push("a");
+    renderer.renderRows(0, 0);
+    expect(row.textContent).toBe("a");
   });
 
   it("lifts spans with Nerd Font icons or wider-than-cell fallback glyphs over the next cell's background", () => {

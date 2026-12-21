@@ -88,6 +88,7 @@ const rewritesIndents = (tr: Transaction) =>
 
 /** Hidden views kept for showing again, least recently hidden first. */
 const KEPT_VIEWS = 8;
+const KEPT_VIEW_IDLE_MS = 60_000;
 const keptSlots: EditorSlot[] = [];
 
 /**
@@ -117,6 +118,7 @@ export class EditorSlot {
   view: EditorView | null = null;
   /** The view kept, detached from the document, while the tab is hidden. */
   private kept: EditorView | null = null;
+  private releaseTimer?: ReturnType<typeof setTimeout>;
   /**
    * The tab's tooltips (hints, hover, completion…). They live outside the view, under `document.body`,
    * so they leave the page with the view when the tab is hidden instead of floating over the next tab.
@@ -317,6 +319,7 @@ export class EditorSlot {
     const kept = this.kept;
     let view: EditorView;
     if (kept) {
+      clearTimeout(this.releaseTimer);
       this.kept = null;
       keptSlots.splice(keptSlots.indexOf(this), 1);
       parent.appendChild(kept.dom);
@@ -361,9 +364,10 @@ export class EditorSlot {
     this.handle = null;
     this.view = null;
     this.kept = view;
-    if (!keep) return this.release();
+    if (!keep || this.model.ctx().large) return this.release();
     view.dom.remove();
     this.tooltipLayer?.remove();
+    this.releaseTimer = setTimeout(() => this.release(), KEPT_VIEW_IDLE_MS);
     keptSlots.push(this);
     if (keptSlots.length > KEPT_VIEWS) keptSlots.shift()!.release();
   }
@@ -379,6 +383,7 @@ export class EditorSlot {
   private release() {
     const view = this.kept;
     if (!view) return;
+    clearTimeout(this.releaseTimer);
     this.kept = null;
     const i = keptSlots.indexOf(this);
     if (i >= 0) keptSlots.splice(i, 1);

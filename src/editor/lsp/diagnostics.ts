@@ -64,8 +64,11 @@ function storeDiagnostics(path: string, source: string, items: Diagnostic[], pub
   let sources = byPath.get(path);
   if (!items.length) {
     if (!sources?.delete(source) && !published) return;
-    if (!sources?.size) byPath.delete(path);
-    stamps.get(path)?.delete(source);
+    if (sources?.size) stamps.get(path)?.delete(source);
+    else {
+      byPath.delete(path);
+      stamps.delete(path);
+    }
   } else {
     let pathStamps = stamps.get(path);
     if (!pathStamps) stamps.set(path, (pathStamps = new Map()));

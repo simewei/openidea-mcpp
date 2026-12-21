@@ -75,7 +75,7 @@ export class OutputGate {
     this.schedule();
   }
 
-  /** Force a flush (becoming visible again, dispose). */
+  /** Force a flush when becoming visible again. */
   flush() {
     this.cancelTimer();
     if (!this.pending) return;
@@ -93,7 +93,7 @@ export class OutputGate {
 
   dispose() {
     this.unwatch();
-    this.flush();
+    this.clear();
   }
 
   /** `visibilitychange`: cancel a long hidden wait and flush / reschedule. */

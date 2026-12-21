@@ -30,7 +30,9 @@ export function readFileText(path: string): Promise<string> {
   let p = texts.get(path);
   if (!p) {
     p = isVirtualUri(path) ? virtualDocument(path).then((d) => d.text) : call(commands.fsReadText(path));
-    p.catch(() => texts.delete(path));
+    p.catch(() => {
+      if (texts.get(path) === p) texts.delete(path);
+    });
     texts.set(path, p);
     if (texts.size > 40) texts.delete(texts.keys().next().value!);
   }
@@ -80,14 +82,19 @@ export function peekLineTokens({ path, line, col }: LineSource, text: string): C
 export async function lineTokens({ path, line, col }: LineSource, text: string): Promise<CodeToken[]> {
   const language = languageForPath(path);
   if (!language || !text) return [];
-  const source = editorsFor(path)[0]?.view.state.doc ?? (await readFileText(path).catch(() => null));
+  const doc = editorsFor(path)[0]?.view.state.doc;
+  const read = doc ? null : readFileText(path);
+  const source = doc ?? (await read?.catch(() => null));
   if (source == null) return highlightTokens(text, language);
   let h = highlighted.get(path);
   if (h?.source !== source) {
     h = { source, parsed: parseWhole(source, language), lines: new Map() };
-    highlighted.delete(path);
-    highlighted.set(path, h);
-    if (highlighted.size > 40) highlighted.delete(highlighted.keys().next().value!);
+    // A closed preview can still finish reading. Don't restore its whole file to the cache.
+    if (!read || texts.get(path) === read) {
+      highlighted.delete(path);
+      highlighted.set(path, h);
+      if (highlighted.size > 40) highlighted.delete(highlighted.keys().next().value!);
+    }
   }
   const key = lineKey(line, col, text);
   const known = h.lines.get(key);

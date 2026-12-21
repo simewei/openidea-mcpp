@@ -61,6 +61,16 @@ describe("lineTokens", () => {
     expect(peekLineTokens({ path: "/p/a.ts", line: 1, col: 1 }, text)).toBe(tokens);
   });
 
+  it("does not refill the file cache after a preview closes during a read", async () => {
+    const source = { path: "/p/late.ts", line: 1, col: 1 };
+    const text = "* A read-only virtual document (library";
+    disk.set(source.path, SOURCE);
+    const pending = lineTokens(source, text);
+    clearLineTokens();
+    expect(classesOf(text, await pending)).toEqual([text + ":tok-comment"]);
+    expect(peekLineTokens(source, text)).toBeNull();
+  });
+
   it("keeps positions relative to the shown text", async () => {
     disk.set("/p/a.ts", SOURCE);
     const text = 'lib = "x";';

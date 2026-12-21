@@ -191,6 +191,8 @@ export function openUsageTab(search: UsageSearch) {
   useUsages.setState((s) => {
     const reused = alwaysNew ? undefined : s.tabs.find((t) => t.id === s.active && !t.pinned);
     const tabs = reused ? s.tabs.map((t) => (t === reused ? search : t)) : [...s.tabs, search];
+    if (reused) cancelSearch(reused.id);
+    if (tabs.length > MAX_TABS) cancelSearch(tabs[0]!.id);
     return { tabs: tabs.slice(-MAX_TABS), active: search.id };
   });
 }
@@ -221,6 +223,7 @@ export function closeUsageTab(id: number) {
   });
   // As in IDEA, the tool window and its stripe button go away with its last tab.
   if (!useUsages.getState().tabs.length) {
+    clearLineTokens();
     try {
       toolWindowService().hide("usages", { removeFromStripe: true });
     } catch {
@@ -400,12 +403,9 @@ function cancelSearch(id: number) {
 /** The window switched projects: results (and in-flight searches) of the previous one are dropped. */
 export function resetUsages() {
   for (const id of [...inflight.keys()]) cancelSearch(id);
-  if (popupRequest !== null) void commands.cancelRequest(popupRequest).catch(() => {});
-  popupRequest = null;
+  dismissUsagesPopup();
   useUsages.setState({ tabs: [], active: null });
   recentSearches = [];
-  useUsagesPopup.setState({ open: false, symbol: null, groups: [], note: null, loading: false, scope: null });
-  popupTarget = null;
 }
 
 export async function findUsages(c: CaretContext | null = caretContext()) {
@@ -545,7 +545,10 @@ export async function showUsageResults(arg: unknown) {
 export function dismissUsagesPopup() {
   if (popupRequest !== null) void commands.cancelRequest(popupRequest).catch(() => {});
   popupRequest = null;
-  useUsagesPopup.setState({ open: false, loading: false });
+  popupSearch = null;
+  popupTarget = null;
+  clearLineTokens();
+  useUsagesPopup.setState({ open: false, symbol: null, groups: [], note: null, loading: false, scope: null });
 }
 
 /** How long Show Usages waits for all usages before it opens with those found so far. */
@@ -683,7 +686,13 @@ async function runPopupSearch(c: CaretContext, libraries: boolean, widenable: bo
     if (early) useUsagesPopup.setState({ open: false, loading: false });
     // As in IDEA, the hint offers to widen the search, which Show Usages does while it shows.
     const widen = scope === "project" && again !== "" && fileSet === "all";
-    if (widen) popupTarget.hintUntil = Date.now() + HINT_MS;
+    if (widen) {
+      popupTarget.hintUntil = Date.now() + HINT_MS;
+      const target = popupTarget;
+      setTimeout(() => {
+        if (popupTarget === target) popupTarget = null;
+      }, HINT_MS);
+    }
     // The count and scope, for tests: the hint is the whole answer.
     const counted: Record<string, string> = scope ? { usages: String(total), scope } : { usages: String(total) };
     if (!total) {
@@ -722,7 +731,10 @@ async function runPopupSearch(c: CaretContext, libraries: boolean, widenable: bo
     else if (early || reopened) useUsagesPopup.setState({ loading: false });
     if (!isCancelled(e)) reportError(e);
   } finally {
-    if (popupRequest === request) popupRequest = null;
+    if (popupRequest === request) {
+      popupRequest = null;
+      if (!useUsagesPopup.getState().open && !popupTarget?.hintUntil) popupTarget = null;
+    }
   }
 }
 

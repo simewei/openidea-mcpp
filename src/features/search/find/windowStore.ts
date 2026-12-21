@@ -3,6 +3,7 @@
  * IDEA a new search replaces the selected tab unless that tab is pinned.
  */
 import { create } from "zustand";
+import { clearPreviewCache } from "./preview";
 import { call, commands, nextRequestId, type SearchQuery } from "@/platform/ipc";
 import type { FindResultsSource } from "@/workbench/contributions";
 import type { MenuItem } from "@/ui";
@@ -141,10 +142,14 @@ export function closeFindTab(id: number) {
     return { tabs, active };
   });
   // As in IDEA, the tool window and its stripe button go away with its last tab.
-  if (!useFindWindow.getState().tabs.length) maybeToolWindowService()?.hide("find", { removeFromStripe: true });
+  if (!useFindWindow.getState().tabs.length) {
+    clearPreviewCache();
+    maybeToolWindowService()?.hide("find", { removeFromStripe: true });
+  }
 }
 
 export function disposeFindWindow() {
+  clearPreviewCache();
   sessions.forEach((s) => s.dispose());
   sessions.clear();
   useFindWindow.setState({ tabs: [], active: null });

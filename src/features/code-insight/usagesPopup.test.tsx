@@ -100,6 +100,8 @@ describe("Show Usages popup", () => {
     expect(useUsagesPopup.getState().open).toBe(true);
     fireEvent.keyDown(body, { key: "Escape" });
     expect(useUsagesPopup.getState().open).toBe(false);
+    expect(useUsagesPopup.getState().groups).toEqual([]);
+    expect(useUsagesPopup.getState().symbol).toBeNull();
   });
 
   it("limits the list to the chosen file set without searching again", async () => {

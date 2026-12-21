@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HIDDEN_FLUSH_MS,
   OutputGate,
@@ -108,6 +108,18 @@ describe("OutputGate", () => {
     notifyTerminalVisibility();
     expect(writes).toEqual(["x", "y"]);
     gate.dispose();
+  });
+
+  it("drops the last batch when the terminal closes", () => {
+    const write = vi.fn();
+    const { clock, advance } = fakeClock();
+    const gate = new OutputGate({ maxFps: () => "30", hidden: () => true, write, clock });
+    gate.push("pending");
+    gate.dispose();
+    notifyTerminalVisibility();
+    advance(1000);
+    expect(write).not.toHaveBeenCalled();
+    expect(gate.buffered).toBe("");
   });
 
   it("clear drops buffered output without writing", () => {

@@ -347,7 +347,7 @@ export class TerminalSession {
   private outputTail = "";
   private readonly outputGate = new OutputGate({
     maxFps: () => workflowSettings().terminal.maxFps as TerminalMaxFps,
-    hidden: () => typeof document !== "undefined" && document.hidden,
+    hidden: () => (this.opened && !this.host.isConnected) || document.hidden,
     write: (data) => this.term.write(data),
   });
   private lastSize = { cols: 0, rows: 0 };
@@ -758,6 +758,7 @@ export class TerminalSession {
   attach(container: HTMLElement) {
     if (this.disposed) return;
     if (this.host.parentElement !== container) container.appendChild(this.host);
+    this.outputGate.onVisibilityChange();
     this.resizeObserver?.disconnect();
     this.resizeObserver = new ResizeObserver(() => {
       this.fitAttempts = 0;
@@ -1339,6 +1340,9 @@ export class TerminalSession {
     this.fitter.cancel();
     this.ptyResize.cancel();
     this.outputGate.dispose();
+    this.outputTail = "";
+    this.queuedWrite = null;
+    this.searchListeners.clear();
     if (this.activityTimer !== null) clearTimeout(this.activityTimer);
     this.pendingInput = "";
     this.resizeObserver?.disconnect();

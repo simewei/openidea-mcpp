@@ -161,13 +161,15 @@ describe("FindSession", () => {
       // 1000 files, one per millisecond: 1s of streaming.
       running[0]!.onFile(file("f0.kt", [1]));
       await vi.advanceTimersByTimeAsync(0);
-      expect(last().files).toHaveLength(1);
+      const first = last().files;
+      expect(first).toHaveLength(1);
       for (let i = 1; i < 1000; i++) {
         running[0]!.onFile(file(`f${i}.kt`, [1]));
         // oxlint-disable-next-line no-await-in-loop -- fake timers must advance 1ms per file to exercise the batching window
         await vi.advanceTimersByTimeAsync(1);
       }
       await vi.advanceTimersByTimeAsync(100);
+      expect(first).toHaveLength(1);
       expect(last().files).toHaveLength(1000);
       expect(last().matchCount).toBe(1000);
       expect(last().status).toBe("searching");
@@ -186,8 +188,13 @@ describe("FindSession", () => {
       running[0]!.onFile(file("a.kt", [1]));
       await vi.advanceTimersByTimeAsync(0);
       running[0]!.onFile(file("b.kt", [1]));
-      session.dispose();
       const seen = states.length;
+      session.dispose();
+      expect(session.current.files).toEqual([]);
+      expect(session.current.status).toBe("idle");
+      expect(vi.getTimerCount()).toBe(0);
+      running[0]!.onFile(file("late.kt", [3]));
+      running[0]!.finish(summary(3));
       await vi.advanceTimersByTimeAsync(200);
       expect(states.length).toBe(seen);
     });

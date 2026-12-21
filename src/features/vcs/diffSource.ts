@@ -24,7 +24,7 @@ export interface DiffSource {
   show?(options?: { newWindow: boolean }): void | Promise<void>;
 }
 
-const sources = new Map<Element, DiffSource>();
+const sources = new WeakMap<Element, DiffSource>();
 
 /** Makes `source` the diff of `element`'s selection while the focus is inside it; returns the unregister. */
 export function registerDiffSource(element: Element, source: DiffSource): () => void {
