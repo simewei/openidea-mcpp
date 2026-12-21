@@ -2748,6 +2748,8 @@ export const commands = {
 	scaffoldCreate: (req: CreateRequest, request: RequestId, onEvent: Channel<ScaffoldEvent>) => typedError<IpcPath, IdeError>(__TAURI_INVOKE("scaffold_create", { req, request, onEvent })),
 	/**  The first of `base`, `base1`, `base2`, … that names nothing in `location` yet. */
 	scaffoldFreeName: (location: string, base: string) => typedError<string, IdeError>(__TAURI_INVOKE("scaffold_free_name", { location, base })),
+	/**  Installed native toolchains, default first. None means that MCPP could not report its inventory. */
+	scaffoldMcppToolchains: () => typedError<string[] | null, IdeError>(__TAURI_INVOKE("scaffold_mcpp_toolchains")),
 	/**
 	 *  The fields a generator's project service adds for `values`; cancellable with
 	 *  `cancel_request(request)`.

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usePlatform } from "@/platform/platformInfo";
 import { useRemote } from "@/platform/remote";
 import type { Field, GeneratorInfo } from "@/bindings";
 import { NewProjectDialog, NewProjectOverlay, showNewProject } from "../NewProject";
@@ -16,7 +17,13 @@ const mocks = vi.hoisted(() => ({
   xcodeIcon: vi.fn(),
   requirements: vi.fn(),
   toolsInfo: vi.fn(),
+  toolchains: vi.fn(),
+  copy: vi.fn(),
   options: vi.fn(),
+}));
+vi.mock("@/platform/clipboard", async (original) => ({
+  ...(await original<typeof import("@/platform/clipboard")>()),
+  writeClipboardText: mocks.copy,
 }));
 const empty: GeneratorInfo = {
   id: "empty",
@@ -140,6 +147,7 @@ vi.mock("@/platform/ipc", async (original) => {
       sdkDetect: mocks.detect,
       scaffoldRequirements: mocks.requirements,
       toolsInfo: mocks.toolsInfo,
+      scaffoldMcppToolchains: mocks.toolchains,
       scaffoldFreeName: mocks.freeName,
       scaffoldTargetTaken: mocks.taken,
       scaffoldCreate: mocks.create,
@@ -162,6 +170,7 @@ vi.mock("../windows", async (original) => ({
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 beforeEach(() => {
+  mocks.toolchains.mockImplementation(() => ok(["llvm 22.1.8"]));
   mocks.requirements.mockImplementation(() => ok([]));
   mocks.toolsInfo.mockImplementation(() => ok({ status: "onPath" }));
 });
@@ -187,6 +196,13 @@ describe("File › New Project… name and location", () => {
     mocks.toolsInfo.mockImplementation((name: string) => ok({ status: name === "mcppls" ? "missing" : "installed" }));
     render(<NewProjectDialog onClose={() => {}} />);
     expect(await screen.findByText(/mcpp .*required.*Detected/)).toBeInTheDocument();
+    expect(await screen.findByText(/llvm 22.1.8/)).toBeVisible();
+    const guide = screen.getByRole("button", { name: "Set up MCPP and the compiler" });
+    expect(guide).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(guide);
+    expect(screen.getByText("mcpp toolchain list")).toBeVisible();
+    fireEvent.click(guide);
+    expect(screen.queryByText("mcpp toolchain list")).toBeNull();
     expect(screen.getByText(/mcpp-ide .*optional.*Detected/)).toBeInTheDocument();
     expect(screen.getByText(/mcppls .*optional.*Missing/)).toBeInTheDocument();
     expect(screen.getByText(/Language Servers › MCPP/)).toBeInTheDocument();
@@ -210,6 +226,79 @@ describe("File › New Project… name and location", () => {
     expect(await screen.findByText(/Install MCPP and add mcpp to PATH/)).toBeInTheDocument();
     expect(screen.getByText(/mcpp-ide .*Unknown/)).toBeInTheDocument();
     expect(createButton()).toBeDisabled();
+  });
+
+  it.each([
+    ["windows", "xlings install mcpp -y", "gcc 16"],
+    [
+      "macos",
+      "curl -fsSL https://github.com/mcpp-community/mcpp/releases/latest/download/install.sh | bash",
+      "llvm 22",
+    ],
+    ["linux", "curl -fsSL https://github.com/mcpp-community/mcpp/releases/latest/download/install.sh | bash", "gcc 16"],
+  ])("guides %s users through installing MCPP and rechecking the native compiler", async (os, install, compiler) => {
+    const previous = usePlatform.getState().os;
+    usePlatform.setState({ os });
+    mocks.requirements
+      .mockImplementationOnce(() => ok([{ program: "mcpp", satisfied: false }]))
+      .mockImplementation(() => ok([{ program: "mcpp", satisfied: true }]));
+    mocks.toolchains.mockImplementationOnce(() => ok([]));
+    mocks.copy.mockResolvedValue(undefined);
+    try {
+      render(<NewProjectDialog onClose={() => {}} />);
+      expect(await screen.findByText(install)).toBeVisible();
+      expect(mocks.toolchains).not.toHaveBeenCalled();
+      expect(createButton()).toBeDisabled();
+      expect(screen.getByText("mcpp --version")).toBeVisible();
+      if (os === "windows") expect(screen.getByText(/irm https:/)).toBeVisible();
+      const retry = () => fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      retry();
+      expect(await screen.findByText(/toolchains for this host .*Missing/)).toBeVisible();
+      expect(screen.queryByText(install)).toBeNull();
+      expect(createButton()).toBeEnabled();
+      const command = "mcpp toolchain install " + compiler;
+      fireEvent.click(screen.getByRole("button", { name: "Copy " + command }));
+      expect(mocks.copy).toHaveBeenCalledWith(command);
+      expect(await screen.findByText("Copied")).toBeVisible();
+      retry();
+      expect(await screen.findByText(/llvm 22.1.8/)).toBeVisible();
+      expect(screen.queryByText(command)).toBeNull();
+      expect(mocks.create).not.toHaveBeenCalled();
+    } finally {
+      usePlatform.setState({ os: previous });
+    }
+  });
+
+  it("keeps local tools out of the installation guide for older remote hosts", async () => {
+    const previous = useRemote.getState().session;
+    useRemote.setState({
+      session: {
+        target: { kind: "wsl", distro: "Debian" },
+        root: "/work",
+        host: "Debian",
+        os: "linux",
+        commands: ["scaffold_requirements"],
+      },
+    });
+    mocks.requirements.mockImplementation(() => ok([{ program: "mcpp", satisfied: true }]));
+    try {
+      render(<NewProjectDialog onClose={() => {}} />);
+      expect(await screen.findByText(/Remote C\+\+ toolchains .*Unknown/)).toBeVisible();
+      expect(screen.getByText("Run these commands on the remote host.")).toBeVisible();
+      expect(screen.getByText("mcpp toolchain install gcc 16")).toBeVisible();
+      expect(mocks.toolchains).not.toHaveBeenCalled();
+    } finally {
+      useRemote.setState({ session: previous });
+    }
+  });
+
+  it("offers manual inspection when MCPP cannot report the toolchain list", async () => {
+    mocks.requirements.mockImplementation(() => ok([{ program: "mcpp", satisfied: true }]));
+    mocks.toolchains.mockImplementationOnce(() => ok(null));
+    render(<NewProjectDialog onClose={() => {}} />);
+    expect(await screen.findByText(/Could not read the toolchain list/)).toBeVisible();
+    expect(screen.getByText("mcpp toolchain list")).toBeVisible();
+    expect(createButton()).toBeEnabled();
   });
 
   it("defaults to an MCPP application and validates module library names", async () => {

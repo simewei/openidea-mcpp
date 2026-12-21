@@ -42,6 +42,47 @@ pub async fn scaffold_requirements(host: &Host, generator: String, values: Value
     .await
 }
 
+/// Installed native toolchains, default first. None means that MCPP could not report its inventory.
+#[command(trust = outside_restricted)]
+pub async fn scaffold_mcpp_toolchains() -> IdeResult<Option<Vec<String>>> {
+    blocking_value(|| {
+        let search = ide_core::process::host_var_os("PATH")?;
+        let program = ide_core::process::find_executable("mcpp", &search)?;
+        // Keep the query independent of project manifests and build scripts.
+        let dir = tempfile::tempdir().ok()?;
+        let mut command = std::process::Command::new(program);
+        command.current_dir(dir.path()).env("PATH", search).args(["toolchain", "list", "--format", "json"]);
+        let (ok, output) = ide_tools::run_quiet(command, std::time::Duration::from_secs(10))?;
+        ok.then(|| native_toolchains(&output)).flatten()
+    })
+    .await
+}
+
+// MCPP machine output, mcpp.toolchain.list. An available cross target need not be installed.
+fn native_toolchains(output: &str) -> Option<Vec<String>> {
+    let report: serde_json::Value = serde_json::Deserializer::from_str(output).into_iter().next()?.ok()?;
+    if report["kind"] != "mcpp.toolchain.list" {
+        return None;
+    }
+    let data = &report["data"];
+    let host = data["host"].as_str()?;
+    let mut names = Vec::new();
+    for row in data["targets"].as_array()? {
+        if row["status"] != "installed" || (row["target"] != host && row["note"] != "host") {
+            continue;
+        }
+        let name = row["toolchain"].as_str()?.trim().to_owned();
+        if !name.is_empty() && !names.contains(&name) {
+            if row["default"] == true {
+                names.insert(0, name);
+            } else {
+                names.push(name);
+            }
+        }
+    }
+    Some(names)
+}
+
 /// The GOROOT chosen in the global settings (those of new projects).
 fn configured_goroot(host: &Host) -> Option<PathBuf> {
     host.global_settings.read_effective(|s| ide_sdk::apply::absolute_setting_path(&s.languages.go.goroot))
@@ -107,7 +148,33 @@ ide_command::domain!(
     scaffold_catalog,
     scaffold_create,
     scaffold_free_name,
+    scaffold_mcpp_toolchains,
     scaffold_options,
     scaffold_requirements,
     scaffold_target_taken,
 );
+
+#[cfg(test)]
+mod tests {
+    use super::native_toolchains;
+
+    #[test]
+    fn mcpp_native_toolchains() {
+        let report = |targets| {
+            format!(r#"{{"kind":"mcpp.toolchain.list","data":{{"host":"aarch64-macos","targets":[{targets}]}}}}"#)
+        };
+        assert_eq!(native_toolchains(&report("")), Some(vec![]));
+        assert_eq!(native_toolchains("not a report"), None);
+        assert_eq!(
+            native_toolchains(&report(
+                r#"
+            {"target":"aarch64-macos","status":"available","toolchain":"llvm 23"},
+            {"target":"other","status":"installed","toolchain":"gcc 16"},
+            {"target":"aarch64-macos","status":"installed","toolchain":"llvm 20"},
+            {"target":"aarch64-macos","status":"installed","toolchain":"llvm 22","default":true}
+        "#
+            )),
+            Some(vec!["llvm 22".to_owned(), "llvm 20".to_owned()])
+        );
+    }
+}

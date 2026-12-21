@@ -298,3 +298,38 @@
 .windowBody .chooserBar {
   padding-top: 0;
 }
+
+.setup {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+.setupBar,
+.setupCommand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.setupSteps {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.setupCommand {
+  background: var(--bg-hover);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+.setupCommand code {
+  font-family: var(--font-mono);
+  user-select: text;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+.setupCommand button {
+  flex-shrink: 0;
+}
