@@ -1,4 +1,12 @@
-import { activeEditor, attachDocument, onEditorEvent, openEditorPaths } from "@/editor/api";
+import {
+  activeEditor,
+  attachDocument,
+  onEditorEvent,
+  openEditorPaths,
+  registerEditorContribution,
+  registerRenameProvider,
+} from "@/editor/api";
+import { diagnosticsFor } from "@/editor/lsp/diagnostics";
 import { choosePath } from "@/platform/choosePath";
 import { registerAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
@@ -9,6 +17,7 @@ import { useRemote } from "@/platform/remote";
 import {
   editorService,
   notifications,
+  onBuildCompleted,
   registerEditorKind,
   registerToolWindow,
   toolWindowService,
@@ -19,6 +28,8 @@ import {
 import { lazyComponent } from "@/ui";
 import { create } from "zustand";
 import { confirm } from "@/workbench/messages";
+import { moduleImports } from "./moduleImports";
+import { moduleRename } from "./moduleRename";
 import type { GraphKind } from "./moduleGraph";
 import { upsertTaskSoon } from "@/workbench/tasks";
 
@@ -175,6 +186,8 @@ export type DiagramInput = { root: string; kind: GraphKind };
 const diagramTitle = (kind: GraphKind) =>
   kind === "modules" ? tx("Module dependency graph") : tx("Package dependency graph");
 export function activate() {
+  const offRename = registerRenameProvider(moduleRename);
+  const offImports = registerEditorContribution({ id: "mcpp.import", extensions: moduleImports });
   const unregisterDiagram = registerEditorKind({
     kind: "mcpp-diagram",
     component: lazyComponent(() => import("./Diagram").then((m) => m.Diagram)),
@@ -264,6 +277,23 @@ export function activate() {
       };
     }
     const off = [
+      onBuildCompleted(({ system, file }) => {
+        if (system !== "mcpp") return;
+        const root = ipcPath(file ?? useProject.getState().project?.root ?? "");
+        if (root === useMcpp.getState().root) refresh();
+        // A newly added module may be missing from the running server's compilation database.
+        const ctx = activeEditor()?.ctx;
+        if (!ctx || ctx.language !== "cpp" || owner(ctx.path) !== root) return;
+        const missing = () => diagnosticsFor(ctx.path).some((d) => d.code === "module_not_found");
+        if (!missing()) return;
+        void call(commands.lspServers())
+          .then((servers) => {
+            const server = servers.find((s) => s.name === "mcppls" && ipcPath(s.root) === root);
+            if (server && activeEditor()?.ctx.doc === ctx.doc && owner(ctx.path) === root && missing())
+              return call(commands.lspRestart(server.id));
+          })
+          .catch(() => {});
+      }),
       register(id, title, "libraries"),
       register("mcpp.manageDependencies", manageTitle, "project"),
       register("mcpp.moduleGraph", "C++ Module Graph", "modules"),
@@ -297,6 +327,8 @@ export function activate() {
   });
   sync();
   return () => {
+    offRename();
+    offImports();
     unregisterDiagram();
     offSave();
     offRun?.();

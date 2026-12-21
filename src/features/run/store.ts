@@ -70,7 +70,8 @@ import { XcodeReports, xcresultEvents } from "./testing/xcode";
 import { moveToReportedClasses } from "./testing/jvm";
 import { RubyTestOutput } from "./testing/ruby";
 import { TeamcityOutput } from "./testing/teamcity";
-import type { TestStdout } from "./testing/types";
+import { mcppParser } from "./testing/mcpp";
+import { TestStdout } from "./testing/types";
 import { flutterMachineOutput, isFlutterMachineRun } from "./flutterMachine";
 import { recordTestStates } from "./testing/states";
 import { packageScript, watchLaunch } from "./testing/watch";
@@ -921,11 +922,11 @@ function createTerminalOutput(rt: SessionRuntime): TerminalOutput {
 function newRuntime(config: RunConfig): SessionRuntime {
   const tests = config.isTest ? new TestResults() : null;
   const program = mcppTestProgram(config);
-  const builtIn: TestOutputParser | null = !tests
-    ? null
-    : program
-      ? { feed: (line) => [{ type: "output", path: [program], line }] }
-      : createTestParser(config);
+  const mcpp =
+    tests && config.kind === "mcpp" && config.params?.mcppAction === "test"
+      ? mcppParser(program, config.params.mcppCase)
+      : null;
+  const builtIn: TestOutputParser | null = !tests ? null : (mcpp ?? createTestParser(config));
   const pluginTests =
     tests && builtIn && config.params?.framework === "plugin"
       ? new PluginTestOutput(config.id, builtIn, (events) => {
@@ -945,8 +946,9 @@ function newRuntime(config: RunConfig): SessionRuntime {
   const framework = tests && parser ? frameworkFor(config) : null;
   // PHPUnit `--teamcity` and Gradle's test init script report through service messages, Minitest,
   // node:test, Mocha, Jasmine and Python's unittest and doctest through the IDE's own reporters (RSpec has none: its progress dots must show as they come).
-  const stdout =
-    framework === "go"
+  const stdout = mcpp
+    ? new TestStdout(feed, () => mcpp.display)
+    : framework === "go"
       ? new GoTestOutput(feed)
       : framework === "phpunit" || framework === "jvm" || framework === "cypress" || framework === "catch2" // Cypress, Catch2: their `teamcity` reporter
         ? new TeamcityOutput(feed, framework !== "phpunit")
@@ -1611,7 +1613,10 @@ async function startRunIn(
     // "Redirect input from": stdin is the file, the console takes no input.
     patchSession(sessionId, { runId: info.id, status: "running", stdinClosed: !!launch.stdinFile });
     const program = mcppTestProgram(config);
-    if (program) rt.tests?.apply([{ type: "start", path: [program] }]);
+    if (program)
+      rt.tests?.apply([
+        { type: "start", path: config.params?.mcppCase ? [program, config.params.mcppCase] : [program] },
+      ]);
     if (exited !== undefined) {
       pendingExits.delete(info.id);
       finishSession(sessionId, exited);
@@ -1740,7 +1745,11 @@ function finishSession(sessionId: string, code: number | null) {
         const program = mcppTestProgram(session.config);
         if (program) {
           const status = session.stopped ? "skipped" : code === 0 ? "passed" : "failed";
-          rt.tests.apply([{ type: "result", path: [program], status }]);
+          const selected = session.config.params?.mcppCase;
+          const path = selected ? [program, selected] : [program];
+          if (!selected || rt.tests.get(path.join("\0"))?.own !== "skipped") {
+            rt.tests.apply([{ type: "result", path, status }]);
+          }
         }
         if (rt.dotnetReports) {
           try {

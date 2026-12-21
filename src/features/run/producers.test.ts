@@ -2377,6 +2377,26 @@ describe("MCPP file context", () => {
     };
     const file = { ...input, path, configs: [build, run, named, test] };
     expect(produceContext(file, OPTIMISTIC)?.config).toEqual(named);
+    const content = [
+      '/* UTest commented{"ignored", [] {}}; */',
+      'UTest example{"network connect", [] {',
+      "  expect(eq(1 + 1, 2));",
+      "}};",
+      'mcpplibs::mtest::UTest other{"network connect slow", [] {}};',
+    ].join("\n");
+    expect(fileTargets(file, content).map((t) => [t.line, t.name])).toEqual([
+      [1, "network connect"],
+      [4, "network connect slow"],
+    ]);
+    const one = produceContext({ ...file, content, line: 2 }, OPTIMISTIC)?.config;
+    expect(one).toMatchObject({
+      args: ["test", "check"],
+      debugAdapter: "lldb-dap",
+      params: { mcppCase: "network connect", mcppTest: "check" },
+    });
+    expect(produceContext({ ...file, content, line: 4 }, OPTIMISTIC)?.config?.params?.mcppCase).toBe(
+      "network connect slow",
+    );
     expect(produceContext({ ...file, path: owner + "/tests/other.cpp" }, OPTIMISTIC)?.config).toBeUndefined();
     expect(produceDirectory({ ...file, path: owner + "/tests" })?.config).toEqual(test);
     expect(produceDirectory({ ...file, path: owner })?.config).toEqual(test);

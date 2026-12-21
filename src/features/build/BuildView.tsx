@@ -309,9 +309,26 @@ function BuildConsole() {
   );
 }
 
+function mcppBuildHint({ severity, text }: BuildMessage) {
+  if (severity !== "error" || /did you mean|did you forget|(?:help|hint|suggestion):/i.test(text)) return null;
+  if (/expected ['‘];['’]/i.test(text))
+    return tx("Check whether the preceding statement or declaration needs a semicolon.");
+  if (/use of undeclared identifier|was not declared in this scope|unknown type name/i.test(text))
+    return tx("Check the spelling and scope of the name, and make sure its declaration is visible before use.");
+  if (/module ['‘]std['’] not found/i.test(text))
+    return tx("Check that the selected toolchain supports import std and provides the standard library module.");
+  if (/module ['‘][^'’]+['’] not found/i.test(text))
+    return tx("Match the import to the exported module name and check the dependencies in mcpp.toml.");
+  if (/['‘][^'’]+['’] file not found|\.(?:h|hh|hpp|hxx): No such file or directory/i.test(text))
+    return tx("Check the header name, its include path and the dependency that provides it.");
+  return null;
+}
+
 /** Full text and location of the selected message (IDEA shows the node's own console). */
 function MessageDetail({ message }: { message: BuildMessage }) {
   const root = useProject((s) => s.project?.root ?? "");
+  const mcpp = useBuildRun((s) => s.system === "mcpp");
+  const hint = mcpp ? mcppBuildHint(message) : null;
   const start = message.range?.start;
   const location = message.path
     ? `${relativeDir(root, message.path) ? `${relativeDir(root, message.path)}/` : ""}${basename(message.path)}${
@@ -328,10 +345,12 @@ function MessageDetail({ message }: { message: BuildMessage }) {
     >
       {location && (
         <button type="button" className={styles.detailLocation} onClick={() => navigateToMessage(message, true)}>
+          {mcpp && <>{tx("Jump to Source")} · </>}
           {location}
         </button>
       )}
       <div className={clsx(styles.detailText, message.severity === "error" && styles.err)}>{message.text}</div>
+      {hint && <div className={styles.detailHint}>{hint}</div>}
     </div>
   );
 }

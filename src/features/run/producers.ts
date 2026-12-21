@@ -16,7 +16,7 @@ import { currentRoots } from "@/platform/projectRoots";
 import { applicationConfig, jvmModuleDir } from "./application";
 import { gradleTestFolder, inGradleModule, androidTestUnavailable } from "./gradleModuleTests";
 import { formatArgs } from "./configs";
-import { mcppAllTests, mcppFileConfigs, mcppRootFor } from "./mcpp";
+import { mcppCaseTargets, mcppSelection, mcppTestProgram, mcppAllTests, mcppFileConfigs, mcppRootFor } from "./mcpp";
 import { goGenerateConfig } from "./goGenerate";
 import { goTestParts } from "./goArguments";
 import {
@@ -1290,7 +1290,10 @@ export function fileTargets(
     if (matches) {
       if (!matches.length) return [];
       const name = matches.length === 1 ? matches[0]!.name : baseName(input.path);
-      return standaloneTargets(content, input.path).map((target) => ({ ...target, name }));
+      const targets = standaloneTargets(content, input.path).map((target) => ({ ...target, name }));
+      const programs = matches.map(mcppTestProgram).filter(Boolean);
+      if (programs.length) targets.push(...mcppCaseTargets(content, programs.length === 1 ? programs[0] : undefined));
+      return targets;
     }
     if (!/\.(c|cpp|cc|cxx)$/.test(input.path)) return [];
     // Tests of a CMake test executable built from this file (GoogleTest, Catch2, doctest).
@@ -1373,6 +1376,18 @@ function elementProduction(input: ContextInput, env: ToolEnv, target: RunTarget)
     return compiled(input, env, s, "rust", { name, filter });
   }
   if (!s.inProject) return null;
+  if (CPP_SOURCE.test(input.path)) {
+    const matches = mcppFileConfigs(input.path, input.configs, input.root!);
+    if (matches) {
+      const choices = matches.flatMap((config) => {
+        const program = mcppTestProgram(config);
+        return program ? [mcppSelection(config, program, target.name)] : [];
+      });
+      if (choices.length > 1) return { name: target.name, scope: "element", alternatives: choices };
+      if (choices[0]) return { name: target.name, scope: "element", config: choices[0] };
+      return null;
+    }
+  }
   if (/\.(c|cpp|cc|cxx)$/.test(input.path)) return cppTestProduction(input, rel, target);
   const found = targetConfig(target, rel, [...input.configs], input.content);
   const config = found && goTestNamed(found, input, target.name);

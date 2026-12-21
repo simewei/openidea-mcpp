@@ -4,10 +4,11 @@ import { onServerSettled } from "@/editor/lsp/availability";
 import { tx } from "@/platform/i18n";
 import { call, commands, type McppDependency, type McppLibrary } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
-import { basename } from "@/platform/project";
+import { basename, relativePath } from "@/platform/project";
 import { Button, Icon, IconButton, SearchField, SegmentedControl, Select } from "@/ui";
-import { editorService } from "@/workbench/contributions";
+import { editorService, notifications } from "@/workbench/contributions";
 import { change, openManifest, select, useMcpp, refresh, type Page } from ".";
+import { readCompileTimes, localFile } from "./compileTimes";
 import { graph, type Link } from "./moduleGraph";
 import { useRead } from "./useRead";
 import { executeAction } from "@/platform/actions";
@@ -98,6 +99,39 @@ function DepDetails({ row, root }: { row: McppDependency; root: string }) {
   );
 }
 
+function CompileTimes({ root }: { root: string }) {
+  const { data, notice } = useRead(root, (_, signal) => readCompileTimes(root, signal));
+  async function open(path: string) {
+    const available = await localFile(path);
+    if (useMcpp.getState().root !== root) return;
+    if (!available) {
+      notifications().notify({ level: "warning", title: tx`Cannot open build source ${path}.` });
+      return;
+    }
+    await editorService().openFile(path, { focus: true });
+  }
+  if (!data) return notice;
+  if (!data.length)
+    return <div className={s.note}>{tx("No compile times available. Build the project and refresh.")}</div>;
+  return (
+    <div className={s.branch}>
+      <div className={s.note}>
+        {tx("Times are from each file’s most recent compilation, which may be from an earlier build.")}
+      </div>
+      {data.map(({ path, module, ms }) => (
+        <button type="button" className={s.row} title={path} key={path} onClick={() => void open(path)}>
+          <Icon name={module ? "module" : "file"} />
+          <span className={s.grow}>
+            {module && <span className={s.name}>{module}</span>}
+            <span className={module ? s.meta : s.name}>{relativePath(root, path)}</span>
+          </span>
+          <span>{tx`${ms} ms`}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type Summary = {
   targets?: { name: string; configuration?: string }[];
   toolchain?: string;
@@ -105,6 +139,7 @@ type Summary = {
 };
 function Project({ root, rows }: { root: string; rows?: McppDependency[] }) {
   const [open, setOpen] = useState("");
+  const [times, setTimes] = useState(false);
   const { data, notice } = useRead(
     "summary",
     async (id) => JSON.parse(await call(commands.mcppView(root, "summary", id))) as Summary,
@@ -134,6 +169,14 @@ function Project({ root, rows }: { root: string; rows?: McppDependency[] }) {
           {tx("Last build")} · {data.lastBuild.status === "ok" ? tx("Success") : data.lastBuild.status}
         </div>
       )}
+      <details className={s.group} onToggle={(e) => setTimes(e.currentTarget.open)}>
+        <summary>
+          <Icon name="chevron-right" size={12} />
+          <Icon name="clock" />
+          {tx("Compile times")}
+        </summary>
+        {times && <CompileTimes root={root} />}
+      </details>
       <Heading
         extra={
           <Button size="small" icon="plus" onClick={() => select(root, "libraries")}>

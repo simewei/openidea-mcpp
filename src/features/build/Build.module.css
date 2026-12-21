@@ -165,6 +165,7 @@
   color: var(--link);
   cursor: pointer;
   text-align: left;
+  overflow-wrap: anywhere;
 }
 .detailLocation:hover {
   color: var(--link-hover);
@@ -173,4 +174,8 @@
 .detailText {
   white-space: pre-wrap;
   tab-size: 4;
+}
+.detailHint {
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
 }

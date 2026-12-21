@@ -23,7 +23,7 @@ pub async fn debug_start(host: &Host, window: &str, mut config: LaunchConfig) ->
         verify_plugin_run(host, window, run, Some(&config.adapter)).await?;
     }
     let cancel = project.closed.child_token();
-    super::mcpp::prepare_debug(host, window, &mut config, &cancel).await?;
+    let mtest_dir = super::mcpp::prepare_debug(host, window, &mut config, &cancel).await?;
     let unity_pid = if config.adapter == "unity" {
         if config.request != "attach" {
             return Err(ide_core::IdeError::invalid("Unity debugging only supports attachment to a running Editor"));
@@ -88,6 +88,13 @@ pub async fn debug_start(host: &Host, window: &str, mut config: LaunchConfig) ->
         && project.require_trust().is_ok()
     {
         window_sink = plugins.wrap_debug_output_sink(label, None, window_sink);
+    }
+    if let Some(dir) = mtest_dir {
+        let sink = window_sink;
+        window_sink = std::sync::Arc::new(move |event| {
+            let _keep_selection_alive = &dir;
+            sink.emit(event);
+        });
     }
     let (sink, flush_output) = output::coalescing_sink(window_sink);
     let owner = SessionOwner::new(host.owner_window(label), sink);

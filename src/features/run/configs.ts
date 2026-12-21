@@ -16,7 +16,8 @@ export function newConfigurationTypes(types: Map<string, RunConfigTypeContributi
 export function projectDebugUnavailable(config: RunConfig): boolean {
   return (
     cmakeDebugUnavailable(config) ||
-    (config.kind === "mcpp" && (config.params?.mcppAction !== "run" || config.debugAdapter !== "lldb-dap"))
+    (config.kind === "mcpp" &&
+      ((config.params?.mcppAction !== "run" && !config.params?.mcppCase) || config.debugAdapter !== "lldb-dap"))
   );
 }
 

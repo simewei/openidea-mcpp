@@ -437,3 +437,124 @@ async fn package_graph_follows_declared_requests_and_preserves_distinct_versions
     assert!(query().await.is_err());
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires MCPP, mcpplibs.mtest 0.11.3 and permission to debug a child process"]
+async fn mcpp_case_run_and_debug_select_the_same_id() {
+    use ide_core::{IdeEvent, event::DebugEvent};
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("mtest demo");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("tests")).unwrap();
+    fs::write(
+        root.join("mcpp.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\n[dev-dependencies]\nmcpplibs.mtest='0.11.3'\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/main.cpp"), "int main() {}").unwrap();
+    let source = r#"import mcpplibs.mtest;
+using namespace mcpplibs::mtest;
+UTest first{"connect", [] { expect(eq(1 + 1, 2)); }};
+UTest second{"connect slow", [] { expect(eq(1 + 1, 3)); }};
+"#;
+    fs::write(root.join("tests/network.cpp"), source).unwrap();
+    fs::write(root.join("tests/network_extra.cpp"), source.replace("eq(1 + 1, 2)", "eq(1 + 1, 3)")).unwrap();
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let mut config = common::host_config(temp.path());
+    config.sink_for = Box::new(move |_| {
+        let tx = tx.clone();
+        Arc::new(move |e| {
+            if let IdeEvent::Debug { session, event: DebugEvent::Exited { code, .. } } = e {
+                let _ = tx.send((session, code));
+            }
+        })
+    });
+    let host = Arc::new(Host::new(config));
+    host.trust.decide(&root, true, false).unwrap();
+    host.open_project("main", &root).unwrap();
+    let items = run::run_configs(&host, "main").await.unwrap();
+    let program = items.iter().find(|c| c.args == ["test", "network"]).unwrap();
+    let all = items.iter().find(|c| c.args == ["test"]).unwrap();
+    for (base, id, count) in
+        [(program, Some("connect"), 1), (program, Some("connect slow"), 1), (program, None, 2), (all, None, 2)]
+    {
+        let mut cfg = base.clone();
+        if let Some(id) = id {
+            cfg.extras.params.insert("mcppCase".into(), id.into());
+        }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let output = ops::Channel::new(move |chunk| {
+            if let ide_run::OutputChunk::Stdout { text } = chunk {
+                let _ = tx.send(text);
+            }
+        });
+        run::run_start(&host, "main", cfg, output, Some(RequestId::next())).await.unwrap();
+        let result = timeout(Duration::from_secs(20), async {
+            let mut stdout = String::new();
+            while let Some(chunk) = rx.recv().await {
+                stdout.push_str(&chunk);
+                for line in stdout.lines() {
+                    if let Ok(record) = serde_json::from_str::<serde_json::Value>(line)
+                        && record["test"] == "network"
+                    {
+                        return record;
+                    }
+                }
+            }
+            panic!("missing mtest report: {stdout}");
+        })
+        .await
+        .unwrap();
+        let cases = result["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), count, "{result}");
+        if let Some(id) = id {
+            assert_eq!(cases[0]["id"], id);
+            if id == "connect" {
+                assert_eq!(result["exit_code"], 0);
+            } else {
+                assert_eq!(cases[0]["failures"][0]["line"], 4);
+                assert_eq!(cases[0]["failures"][0]["actual"], "2");
+            }
+        }
+    }
+    let launch = ide_dap::LaunchConfig {
+        name: "connect".into(),
+        adapter: "lldb-dap".into(),
+        request: "launch".into(),
+        program: None,
+        args: vec![],
+        cwd: Some(root.clone().into()),
+        env: Default::default(),
+        extra_json: Some(serde_json::json!({"mcpp":{"args":["test","network"],"case":"connect"}}).to_string()),
+    };
+    let session = ops::debug::debug_start(&host, "main", launch).await.unwrap();
+    let (id, code) = timeout(Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
+    assert_eq!(id, session);
+    assert_eq!(code, 0);
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn invalid_mtest_selections_never_fall_back_to_a_broader_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("demo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("mcpp.toml"), "[package]\nname='demo'\nversion='0.1.0'\n").unwrap();
+    let host = open(temp.path(), &root);
+    let mut config = run::configs(&host, "main").unwrap().into_iter().find(|c| c.args == ["test"]).unwrap();
+    config.extras.params.insert("mcppTest".into(), "network".into());
+    for id in ["connect", "", "a\nb", "!other", "?optional"] {
+        config.extras.params.insert("mcppCase".into(), id.into());
+        let err = run::run_start(&host, "main", config.clone(), ops::Channel::new(|_| {}), None).await.unwrap_err();
+        if id == "connect" {
+            assert!(err.message.contains("selected MCPP test program"));
+            config.args.push("network".into());
+        } else {
+            assert!(err.message.contains("single mtest case"));
+        }
+    }
+    host.shutdown().await;
+}

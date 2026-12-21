@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setFileDiagnostics } from "@/editor/lsp/diagnostics";
 import { setContext } from "@/platform/context";
 import { executeAction, getAction } from "@/platform/actions";
 import type { RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import {
   menuGroupItems,
+  notifyBuildCompleted,
   notifications,
   provideRunConfigurationChecks,
   provideNotificationService,
@@ -18,6 +20,8 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { activate, useMcpp, change } from ".";
 
 const mocks = vi.hoisted(() => ({
+  servers: vi.fn(),
+  restart: vi.fn(),
   graph: vi.fn(),
   openFile: vi.fn(),
   openInput: vi.fn(),
@@ -40,6 +44,8 @@ vi.mock("@/platform/ipc", async (original) => {
     ...ipc,
     commands: {
       ...ipc.commands,
+      lspServers: mocks.servers,
+      lspRestart: mocks.restart,
       mcppView: mocks.view,
       mcppModuleGraph: mocks.graph,
       mcppLibrarySearch: mocks.search,
@@ -396,4 +402,38 @@ it("shows the immediate dependencies and dependents of a matching package", () =
     edges: edges.slice(0, 2),
   });
   expect(layoutInput({ nodes, edges }).children[0]?.height).toBe(58);
+});
+
+it("refreshes only the matching MCPP server after building a newly added module", async () => {
+  const path = "/app/lib/src/main.cpp";
+  const pos = { line: 0, col: 7 };
+  const built = (file: string) => notifyBuildCompleted({ kind: "build", system: "mcpp", file, userInitiated: true });
+  mocks.servers.mockResolvedValue({
+    status: "ok",
+    data: [
+      { id: 1, name: "mcppls", root: "/app/lib" },
+      { id: 2, name: "clangd", root: "/app" },
+      { id: 3, name: "mcppls", root: "/app" },
+    ],
+  });
+  mocks.restart.mockResolvedValue({ status: "ok", data: null });
+  built("/app");
+  expect(mocks.servers).not.toHaveBeenCalled();
+  try {
+    setFileDiagnostics(path, "mcppls", [
+      {
+        range: { start: pos, end: pos },
+        code: "module_not_found",
+        source: "clang",
+        severity: "error",
+        message: "Module not found",
+      },
+    ]);
+    built("/app/lib");
+    expect(mocks.servers).not.toHaveBeenCalled();
+    built("/app");
+    await vi.waitFor(() => expect(mocks.restart).toHaveBeenCalledExactlyOnceWith(3));
+  } finally {
+    setFileDiagnostics(path, "mcppls", []);
+  }
 });

@@ -59,6 +59,13 @@ it("asks the host for the MCPP executable and passes only application arguments 
   expect(named).toMatchObject({ cwd: "/work/score", args: ["two words", "--"] });
   expect(extra(named).mcpp).toEqual({ args: ["run", "viewer"] });
   expect(launchConfigFor({ ...run, params: { mcppAction: "build" } }, "/work")).toBeNull();
+  const test = {
+    ...run,
+    args: ["test", "network"],
+    params: { mcppRoot: "/work/score", mcppAction: "test", mcppTest: "network", mcppCase: "network connect" },
+  };
+  expect(extra(launchConfigFor(test, "/work")).mcpp).toEqual({ args: test.args, case: "network connect" });
+  expect(launchConfigFor({ ...test, args: ["test"] }, "/work")).toBeNull();
 });
 
 describe("Flutter device", () => {

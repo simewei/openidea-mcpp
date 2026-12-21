@@ -335,6 +335,55 @@ function Frame({ title = "New Project", standalone, onClose, buttons, children, 
   );
 }
 
+function useMcppTool(name: string) {
+  const [status, setStatus] = useState("Checking…");
+  useEffect(() => {
+    let live = true;
+    call(commands.toolsInfo(name))
+      .then((tool) => live && setStatus(tool.status === "missing" ? "Missing" : "Detected"))
+      .catch(() => live && setStatus("Unknown"));
+    return () => {
+      live = false;
+    };
+  }, [name]);
+  return status;
+}
+
+function McppGuide({ library, requirements }: { library: boolean; requirements?: Requirement[] }) {
+  const tx = useTx();
+  const backend = useMcppTool("mcpp-ide");
+  const language = useMcppTool("mcppls");
+  const cli = requirements?.find((r) => r.program === "mcpp");
+  const status = !requirements ? "Checking…" : !cli ? "Unknown" : cli.satisfied ? "Detected" : "Missing";
+  return (
+    <div className={styles.description}>
+      <div aria-live="polite">
+        <div>
+          {tx("mcpp (required to create projects)")} · {tx(status)}
+        </div>
+        <div>
+          {tx("mcpp-ide (optional, project tools)")} · {tx(backend)}
+        </div>
+        <div>
+          {tx("mcppls (optional, C++ code completion)")} · {tx(language)}
+        </div>
+      </div>
+      {[backend, language].some((state) => state === "Missing" || state === "Unknown") && (
+        <div className={styles.fieldHint}>
+          {tx(
+            "Install any missing optional tools and check their paths in Settings › Languages & Frameworks › Language Servers › MCPP.",
+          )}
+        </div>
+      )}
+      <div className={styles.fieldHint}>
+        {library
+          ? tx("After creation, select MCPP · build and click Run. A module library has no standalone program.")
+          : tx("After creation, select MCPP · run in the toolbar and click Run to start your first program.")}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The wizard. `standalone`: it fills the New Project window, and the created project opens in
  * `parent` (the window's project window) instead of here.
@@ -760,6 +809,12 @@ export function NewProjectDialog({
           </>
         )}
       </div>
+      {generator?.id === "mcpp" && (
+        <McppGuide
+          library={values.kind === "lib"}
+          requirements={requirements.generator === "mcpp" ? requirements.list : undefined}
+        />
+      )}
       {missing.map((r) => (
         <div key={r.program} className={styles.missing}>
           <Icon name="warning" />

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   tauri: false,
   xcodeIcon: vi.fn(),
   requirements: vi.fn(),
+  toolsInfo: vi.fn(),
   options: vi.fn(),
 }));
 const empty: GeneratorInfo = {
@@ -138,6 +139,7 @@ vi.mock("@/platform/ipc", async (original) => {
       scaffoldOptions: mocks.options,
       sdkDetect: mocks.detect,
       scaffoldRequirements: mocks.requirements,
+      toolsInfo: mocks.toolsInfo,
       scaffoldFreeName: mocks.freeName,
       scaffoldTargetTaken: mocks.taken,
       scaffoldCreate: mocks.create,
@@ -161,6 +163,7 @@ vi.mock("../windows", async (original) => ({
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 beforeEach(() => {
   mocks.requirements.mockImplementation(() => ok([]));
+  mocks.toolsInfo.mockImplementation(() => ok({ status: "onPath" }));
 });
 const nameInput = () => screen.getByLabelText("Name:");
 const createButton = () => screen.getByRole("button", { name: "Create" });
@@ -177,6 +180,36 @@ describe("File › New Project… name and location", () => {
   afterEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+  });
+
+  it("checks MCPP tools without creating anything and distinguishes a program from a library", async () => {
+    mocks.requirements.mockImplementation(() => ok([{ program: "mcpp", satisfied: true }]));
+    mocks.toolsInfo.mockImplementation((name: string) => ok({ status: name === "mcppls" ? "missing" : "installed" }));
+    render(<NewProjectDialog onClose={() => {}} />);
+    expect(await screen.findByText(/mcpp .*required.*Detected/)).toBeInTheDocument();
+    expect(screen.getByText(/mcpp-ide .*optional.*Detected/)).toBeInTheDocument();
+    expect(screen.getByText(/mcppls .*optional.*Missing/)).toBeInTheDocument();
+    expect(screen.getByText(/Language Servers › MCPP/)).toBeInTheDocument();
+    expect(screen.getByText(/MCPP · run/)).toBeInTheDocument();
+    expect(createButton()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Module library" }));
+    expect(screen.getByText(/MCPP · build/)).toBeInTheDocument();
+    expect(screen.queryByText(/MCPP · run/)).toBeNull();
+    expect(mocks.toolsInfo).toHaveBeenCalledTimes(2);
+    expect(mocks.create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("option", { name: "Empty Project" }));
+    expect(screen.queryByText(/MCPP · build/)).toBeNull();
+  });
+
+  it("explains how to install the required CLI and distinguishes an unavailable check", async () => {
+    mocks.requirements.mockImplementation(() =>
+      ok([{ program: "mcpp", satisfied: false, hint: "Install MCPP and add mcpp to PATH." }]),
+    );
+    mocks.toolsInfo.mockRejectedValue(new Error("unavailable"));
+    render(<NewProjectDialog onClose={() => {}} />);
+    expect(await screen.findByText(/Install MCPP and add mcpp to PATH/)).toBeInTheDocument();
+    expect(screen.getByText(/mcpp-ide .*Unknown/)).toBeInTheDocument();
+    expect(createButton()).toBeDisabled();
   });
 
   it("defaults to an MCPP application and validates module library names", async () => {

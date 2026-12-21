@@ -1,5 +1,7 @@
 //! MCPP project operations. The editor owns trust and process lifetime; mcpp-ide
 //! owns the catalogue and writes manifests (mcpp-community/mcpp-ide, protocol 2).
+mod mtest;
+
 use crate::{Host, Project};
 use ide_build::compile::{BuildEvent, BuildKind, BuildMessage, BuildResult, BuildSystem};
 use ide_command::command;
@@ -782,6 +784,7 @@ struct Launch {
     cwd: PathBuf,
     env: std::collections::BTreeMap<String, String>,
     via: Option<String>,
+    protocol: Option<u32>,
 }
 
 /// Resolve through the CLI when the editor backend is missing or a launch has custom CLI options.
@@ -834,19 +837,34 @@ pub(super) async fn prepare_debug(
     window: &str,
     config: &mut ide_dap::LaunchConfig,
     token: &CancellationToken,
-) -> IdeResult<()> {
+) -> IdeResult<Option<tempfile::TempDir>> {
     if config.request != "launch" || config.adapter != "lldb-dap" {
-        return Ok(());
+        return Ok(None);
     }
     let Some(mut extra) = config.extra_json.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()) else {
-        return Ok(());
+        return Ok(None);
     };
-    let Some(mcpp) = extra.as_object_mut().and_then(|o| o.remove("mcpp")) else { return Ok(()) };
+    let Some(mcpp) = extra.as_object_mut().and_then(|o| o.remove("mcpp")) else { return Ok(None) };
     let args: Vec<String> =
         serde_json::from_value(mcpp["args"].clone()).map_err(|e| IdeError::invalid(e.to_string()))?;
-    if args.first().map(String::as_str) != Some("run") || args.iter().any(|a| a == "--") {
-        return Err(IdeError::invalid("Expected mcpp run"));
-    }
+    let case = if let Some(value) = mcpp.get("case") {
+        let id = value.as_str().ok_or_else(|| IdeError::invalid("Invalid mtest case"))?;
+        mtest::check_case(id)?;
+        if args.len() != 2
+            || args[0] != "test"
+            || args[1].is_empty()
+            || args[1].starts_with('-')
+            || !config.args.is_empty()
+        {
+            return Err(IdeError::invalid("Expected one MCPP test program"));
+        }
+        Some(id)
+    } else {
+        if args.first().map(String::as_str) != Some("run") || args.iter().any(|a| a == "--") {
+            return Err(IdeError::invalid("Expected mcpp run"));
+        }
+        None
+    };
     let cwd = config.cwd.as_ref().ok_or_else(|| IdeError::invalid("MCPP requires a project folder"))?;
     let root = checked_root(host, window, cwd.to_path_buf()).await?;
     if !project_roots::uses_mcpp(&root) {
@@ -856,7 +874,8 @@ pub(super) async fn prepare_debug(
     let simple = args.len() == 1 || (args.len() == 2 && !args[1].starts_with('-'));
     let session = if simple {
         match project.mcpp.get(&project, &root, token).await {
-            Ok(s) => Some(s),
+            Ok(s) if case.is_none() || s.streaming_launch => Some(s),
+            Ok(_) => None,
             Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         }
@@ -866,9 +885,12 @@ pub(super) async fn prepare_debug(
     let mut launch = if let Some(session) = session {
         let mut params = json!({"root":root,"engine":"lldb-dap","args":config.args,"runner":""});
         if let Some(bin) = args.get(1) {
-            params["bin"] = json!(bin);
+            params[if case.is_some() { "test" } else { "bin" }] = json!(bin);
         }
         let mut result = session.request("mcpp-ide/debug/configuration", params, token).await?;
+        if case.is_some() && result["launch"]["test"] != args[1] {
+            return Err(IdeError::invalid("MCPP did not resolve the selected test program"));
+        }
         parse_launch(result["launch"].take())?
     } else {
         cli_launch(&project, &root, &args, &config.args, token).await?
@@ -881,10 +903,11 @@ pub(super) async fn prepare_debug(
     config.args = launch.argv;
     config.cwd = Some(launch.cwd.into());
     launch.env.extend(std::mem::take(&mut config.env));
+    let dir = mtest::prepare(&mut launch.env, launch.protocol, case)?;
     config.env = launch.env;
     extra["env"] = json!(config.env.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>());
     config.extra_json = Some(extra.to_string());
-    Ok(())
+    Ok(dir)
 }
 
 /// Keep interactive stdin and process termination in the host. Protocol 2 predates
@@ -894,6 +917,7 @@ pub(super) async fn prepare_run(
     config: &mut ide_run::RunConfig,
     token: &CancellationToken,
     output: &super::Emit<ide_run::OutputChunk>,
+    sink: &mut ide_core::event::SharedSink,
 ) -> IdeResult<()> {
     let root = project.root.join(config.cwd.as_deref().unwrap_or(Path::new("")));
     if config.kind == "cmake"
@@ -907,15 +931,32 @@ pub(super) async fn prepare_run(
     if !project_roots::uses_mcpp(&root) {
         return Err(IdeError::invalid("Select MCPP for this project first"));
     }
+    // A plain `mcpp test name` is a substring filter. Resolve an exact launch
+    // so selecting "network" cannot also run "network_extra".
+    let test = config
+        .extras
+        .params
+        .get("mcppTest")
+        .filter(|name| !name.is_empty() && !name.starts_with('-') && config.args == ["test", name.as_str()]);
+    if let Some(id) = config.extras.params.get("mcppCase") {
+        mtest::check_case(id)?;
+        if test.is_none()
+            || config.command != "mcpp"
+            || config.extras.params.get("mcppRoot") != Some(&ide_core::ipc_path::to_ipc(&root))
+        {
+            return Err(IdeError::invalid("Expected the selected MCPP test program"));
+        }
+    }
     if config.command != "mcpp" {
         return Ok(());
     }
     if let Some(path) = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp") {
         config.command = path.to_string_lossy().into_owned();
     }
-    // A plain `mcpp test name` is a substring filter. Resolve an exact launch
-    // so selecting "network" cannot also run "network_extra".
-    let test = config.extras.params.get("mcppTest").filter(|name| config.args == ["test", name.as_str()]);
+    if config.args == ["test"] && !config.extras.params.contains_key("mcppTest") {
+        config.args.extend(["--message-format".into(), "json".into()]);
+        return Ok(());
+    }
     if test.is_none() && config.args.first().map(String::as_str) != Some("run") {
         return Ok(());
     }
@@ -934,7 +975,7 @@ pub(super) async fn prepare_run(
             return Ok(());
         }
         let launch = cli_launch(project, &root, &config.args, &[], token).await?;
-        return apply_launch(project, config, launch, token);
+        return apply_launch(project, config, launch, token, output, sink);
     };
     let mut params =
         json!({"kind":"launch","root":root,"args":config.args.get(end+1..).unwrap_or_default(),"color":false});
@@ -956,7 +997,7 @@ pub(super) async fn prepare_run(
     if test.is_some_and(|name| result["launch"]["test"].as_str() != Some(name.as_str())) {
         return Err(IdeError::invalid("MCPP did not resolve the selected test program"));
     }
-    apply_launch(project, config, parse_launch(result["launch"].take())?, token)
+    apply_launch(project, config, parse_launch(result["launch"].take())?, token, output, sink)
 }
 
 fn apply_launch(
@@ -964,6 +1005,8 @@ fn apply_launch(
     config: &mut RunConfig,
     mut launch: Launch,
     token: &CancellationToken,
+    output: &super::Emit<ide_run::OutputChunk>,
+    sink: &mut ide_core::event::SharedSink,
 ) -> IdeResult<()> {
     project.require_trust()?;
     if token.is_cancelled() || project.closed.is_cancelled() {
@@ -973,6 +1016,12 @@ fn apply_launch(
     config.args = launch.argv;
     config.cwd = Some(launch.cwd.into());
     launch.env.extend(std::mem::take(&mut config.env));
+    if let Some(test) = config.extras.params.get("mcppTest")
+        && let Some(dir) =
+            mtest::prepare(&mut launch.env, launch.protocol, config.extras.params.get("mcppCase").map(String::as_str))?
+    {
+        *sink = mtest::on_exit(dir, test.clone(), output.clone(), sink.clone());
+    }
     config.env = launch.env;
     Ok(())
 }

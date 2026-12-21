@@ -551,13 +551,15 @@ export function launchConfigFor(
   if (!adapter || debugUnsupportedReason(rc)) return null;
   const cwd = rc.cwd ? join(root, rc.cwd) : root;
   if (rc.kind === "mcpp") {
-    if (rc.params?.mcppAction !== "run" || adapter !== "lldb-dap") return null;
+    const testCase = rc.params?.mcppAction === "test" ? rc.params.mcppCase : undefined;
+    if ((rc.params?.mcppAction !== "run" && !testCase) || adapter !== "lldb-dap") return null;
+    if (testCase && (rc.args.length !== 2 || rc.args[0] !== "test" || rc.args[1] !== rc.params?.mcppTest)) return null;
     const [args, programArgs] = splitAtDashDash(rc.args);
     return {
-      ...base(rc, adapter, rc.params.mcppRoot || cwd),
+      ...base(rc, adapter, rc.params?.mcppRoot || cwd),
       args: programArgs,
       extraJson: JSON.stringify({
-        mcpp: { args },
+        mcpp: { args, case: testCase },
         env: Object.entries(rc.env).map(([k, v]) => `${k}=${v}`),
       }),
     };

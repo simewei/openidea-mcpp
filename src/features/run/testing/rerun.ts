@@ -5,6 +5,7 @@
 import { selectPluginTests } from "@/workbench/contributions";
 import { phpunitArgs, phpunitFilter } from "./phpunit";
 import type { RunConfig } from "@/platform/ipc";
+import { mcppSelection, selectableCase } from "../mcpp";
 import { formatArgs, parseArgs } from "../configs";
 import { isJunitRunner } from "../application";
 import { JUNIT_RUNNER_MAIN } from "@/platform/javaLaunch";
@@ -227,6 +228,13 @@ export function rerunFailedConfigs(config: RunConfig, paths: string[][]): RunCon
  */
 export function testsConfigs(config: RunConfig, paths: string[][], name: string): RunConfig[] | Promise<RunConfig[]> {
   if (!paths.length) return [];
+  if (config.kind === "mcpp" && config.params?.mcppAction === "test") {
+    return paths.flatMap(([program, id]) =>
+      program && !program.startsWith("-") && (id === undefined || selectableCase(id))
+        ? [mcppSelection(config, program, id)]
+        : [],
+    );
+  }
   if (config.params?.framework === "plugin") {
     const selected = testsConfig(config, paths, name);
     const list = (config: RunConfig | null) => (config ? [config] : []);

@@ -995,6 +995,39 @@ describe("build feature", () => {
     expect(useBuildRun.getState().status).toBe("success");
   });
 
+  it("opens an MCPP error at its editor position from the suggested fix", () => {
+    // Clang reports byte column 19 after "/*中文*/return 1". The host sends UTF-16 offsets.
+    const start = { line: 1, col: 14 };
+    const messages = [
+      { ...err("/p/tools/src/入口.cpp", 1, "expected ';' after return statement"), range: { start, end: start } },
+    ];
+    useBuildRun.setState({ system: "mcpp", status: "failed", messages, selected: firstError(messages)!.key });
+    render(<BuildView />);
+    expect(screen.getByText(/needs a semicolon/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Jump to Source · tools/src/入口.cpp:2:15" }));
+    expect(openFile).toHaveBeenCalledWith(
+      "/p/tools/src/入口.cpp",
+      expect.objectContaining({ focus: true, selection: start }),
+    );
+  });
+
+  it.each([
+    ["mcpp", "module 'std' not found", "supports import std"],
+    ["mcpp", "module 'math' not found", "dependencies in mcpp.toml"],
+    ["mcpp", "'math.h' file not found", "include path"],
+    ["mcpp", "use of undeclared identifier 'a'", "spelling and scope"],
+    ["mcpp", "use of undeclared identifier 'a'; did you mean 'b'?", null],
+    ["mcpp", "linker command failed", null],
+    ["cmake", "module 'math' not found", null],
+  ] as const)("shows only relevant advice for %s errors — %s", (system, text, hint) => {
+    const messages = [err(null, 0, text)];
+    useBuildRun.setState({ system, status: "failed", messages, selected: firstError(messages)!.key });
+    render(<BuildView />);
+    const detail = screen.getByRole("document", { name: "Build message" });
+    if (hint) expect(detail).toHaveTextContent(hint);
+    else expect(detail.textContent).toBe(text);
+  });
+
   it("shows a message on single click and navigates on F4", async () => {
     const messages = [err("/p/src/A.java", 11, "first problem"), warn("/p/src/B.java", 2)];
     const run = startBuild("build");

@@ -1,5 +1,6 @@
 import type { RunConfig } from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
+import type { RunTarget } from "./targets";
 import { joinPath } from "./links";
 
 /** A nested project owns its files even when the enclosing workspace also has a launch target. */
@@ -60,6 +61,7 @@ export function mcppFileConfigs(
   path = ipcPath(path);
   const member = configs.filter((c) => c.kind === "mcpp" && ipcPath(c.params?.mcppRoot ?? "") === root);
   const matches = member.filter(({ params }) => {
+    if (params?.mcppCase) return false;
     if (params?.mcppAction === "run") return !!params.mcppMain && ipcPath(params.mcppMain) === path;
     return params?.mcppAction === "test" && params.mcppTest && includesFile(params.mcppFiles, path);
   });
@@ -73,4 +75,38 @@ export function mcppFileConfigs(
     if (runs.length === 1 && !params?.mcppBin && params?.mcppMain === undefined) return runs;
   }
   return [];
+}
+
+export function selectableCase(id: string) {
+  return !!id.trim() && !/^[!?]|[\n\r\0]/.test(id);
+}
+
+export function mcppCaseTargets(content: string, program?: string): RunTarget[] {
+  const targets: RunTarget[] = [];
+  const source = content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"/g, (token) =>
+    token.startsWith("/") ? token.replace(/[^\n]/g, " ") : token,
+  );
+  const declaration =
+    /^\s*(?:(?:static|inline|const)\s+)*(?:(?:mcpplibs::)?mtest::)?UTest\s+\w+\s*[{(]\s*"([^"\\\n]+)"\s*,/;
+  source.split("\n").forEach((text, line) => {
+    const name = declaration.exec(text)?.[1];
+    if (name && selectableCase(name))
+      targets.push({ line, kind: "test", name, path: program ? [program, name] : [name] });
+  });
+  return targets;
+}
+
+export function mcppSelection(config: RunConfig, program: string, id?: string): RunConfig {
+  const params: Record<string, string> = { ...config.params, mcppTest: program };
+  delete params.mcppCase;
+  return {
+    ...config,
+    id: `context:mcpp:${JSON.stringify([params.mcppRoot, program, id])}`,
+    name: [program, id].filter(Boolean).join(" · "),
+    args: ["test", program],
+    params: id ? { ...params, mcppCase: id } : params,
+    debugAdapter: id ? "lldb-dap" : null,
+    detected: true,
+    isTest: true,
+  };
 }

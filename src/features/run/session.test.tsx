@@ -505,7 +505,7 @@ describe("MCPP test programs", () => {
     });
     const session = (await startRun(test))!;
     const rt = runtime(session.id)!;
-    rt.console.append({ kind: "stdout", text: "network only\n" });
+    for (const chunk of rt.stdout!.feed("network only\n")) rt.console.append(chunk);
     const runId = 4321 as NonNullable<RunSession["runId"]>;
     useRun.setState((s) => ({ sessions: s.sessions.map((x) => ({ ...x, runId, stopped })) }));
     onRunExited(runId, code);

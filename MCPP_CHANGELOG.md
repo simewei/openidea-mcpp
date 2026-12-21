@@ -15,6 +15,13 @@
 | 2026-12-21 | 035–036 | [分开绘制命名模块与包的直接依赖](#direct-graphs)      | 接续 034，按文件历史追溯             |
 | 2026-12-21 | 037–039 | [双平台构建和发布](#mcpp-release)                     | 接续 036，按文件历史追溯             |
 | 2026-12-21 | 040–041 | [构建脚本高亮和诊断](#build-script)                   | 接续 012、019 和 025，按文件历史追溯 |
+| 2026-12-21 | 042     | [MCPP 单条用例](#mcpp-cases)                          | 接续 026，按文件历史追溯             |
+| 2026-12-21 | 043     | [补上缺少的 C++ 模块导入](#mcpp-imports)              | 接续 030–033，按文件历史追溯         |
+| 2026-12-21 | 044     | [MCPP 编译错误定位](#mcpp-build-hints)                | 按文件历史追溯                       |
+| 2026-12-21 | 045     | [重命名 C++ 模块](#mcpp-rename)                       | 接续 043，按文件历史追溯             |
+| 2026-12-21 | 046     | [查看编译耗时](#mcpp-times)                           | 按文件历史追溯                       |
+| 2026-12-21 | 047     | [首次使用引导](#mcpp-guide)                           | 按文件历史追溯                       |
+| 2026-12-21 | 048     | [构建后刷新模块](#mcpp-refresh)                       | 接续 043、046，按文件历史追溯        |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -357,6 +364,72 @@ IDE 读取 S3 状态，显示工程来源、语言标准和目标平台。“C++
 浏览器的内存后端此前只看扩展名，导致 `build.mcpp` 显示为纯文本。现在打开文件、查询语言和另存为时都按完整文件名识别，其他 `.mcpp` 文件保留原有行为。颜色由 C++ 语法规则和当前主题提供。
 
 见[内存后端](src/editor/core/backend.ts)和[编辑器用例](src/editor/core/cm/languageDescriptionFor.test.ts)。前端 93 项通过，覆盖 `import mcpp;`、`import protogen;` 和 `protogen::generate_all()` 的语法着色。同步修正该文件中 `void` 的预期分类，沿用现有的 C++ 关键字规则。
+
+<a id="mcpp-cases"></a>
+
+## 2026-12-21　MCPP 单条用例
+
+### 042　按程序和用例名运行、调试和重跑
+
+同一个用例程序里可能有多条名称相近的用例。[行旁入口](src/features/run/producers.ts)从源码识别静态 `UTest` 名称。[运行后端](crates/ide-host/src/ops/mcpp.rs)先核对程序，再按 [mtest 协议 1](crates/ide-host/src/ops/mcpp/mtest.rs)传递单条标识。运行和 LLDB 共用选取方式。[结果树](src/features/run/testing/mcpp.ts)读取耗时、失败位置、预期值和实际值，[重跑](src/features/run/testing/rerun.ts)沿用所属成员和程序。
+
+在 macOS 上用 MCPP 2026.12.13.2、mcpp-ide 1.6.0、mtest 0.11.3 和 LLDB 核对两个近似名程序及其中的近似名用例。单条运行、失败定位、整个程序、整组和单条调试均通过。前端 5 个文件共 239 项通过。桌面版分别点两条用例，结果各有一条。双击失败项跳到第 4 行，重跑后仍只执行失败的那条。单条执行限本机，行旁入口要求工程服务给出文件归属。协议保留的前缀 `!` 和 `?` 不能用作单条选择。
+
+<a id="mcpp-imports"></a>
+
+## 2026-12-21　补上缺少的 C++ 模块导入
+
+### 043　从未声明的符号找到导出它的模块
+
+在 `main.cpp` 调用 `bonus(21)` 时，开发者需要知道哪个模块导出了 `bonus`。[编辑器入口](src/features/mcpp/index.ts)把导入建议接到 `Alt+Enter`。[智能导入](src/features/mcpp/moduleImports.ts)按完整符号名查当前成员的索引，再用[模块图](src/features/mcpp/moduleGraph.ts)定位主接口，读取命中的文件，核对导出和命名空间。选择模块后，编辑器把导入语句放在模块声明和已有导入之后。已有导入、当前模块和已失效的诊断会跳过。同名候选需要用户选择。
+
+[智能导入用例](src/features/mcpp/moduleImports.test.ts)和原有 MCPP 前端用例共 43 项通过。macOS 上用真实 `openidea-server`、`mcppls 0.25.0` 和 CodeMirror 验证了未声明的 `bonus`，应用建议后文件新增 `import score;`，离线运行 `mcpp run` 得到预期结果 42。建议限当前成员索引已收录的主接口直接导出，文件开头有条件编译指令时跳过。
+
+在 macOS 桌面版临时工程中删除 `import score;`，把光标放在 `bonus` 上，按 `⌥Enter` 选择“从 'score' 导入 'bonus'”，首行恢复了导入语句。
+
+<a id="mcpp-build-hints"></a>
+
+## 2026-12-21　MCPP 编译错误定位
+
+### 044　从构建详情跳到报错位置并查看修改建议
+
+[构建窗口](src/features/build/BuildView.tsx)展示编译器原文和可点击的文件、行、列。常见英文错误会提示检查分号、名称和作用域、标准库模块、普通模块或头文件。编译器已给出具体建议时优先显示原文。
+
+在 macOS 桌面工程的 `src/main.cpp` 中，含中文注释的 `return` 语句缺少分号。构建详情给出分号提示，定位到第 2 行第 18 列。补齐后构建成功。[前端检查](src/features/build/build.test.tsx)及语言目录检查共 108 项通过、9 项跳过。
+
+<a id="mcpp-rename"></a>
+
+## 2026-12-21　模块重构、构建和首次使用
+
+### 045　重命名 C++ 模块
+
+[模块重命名](src/features/mcpp/moduleRename.ts)接入 `Shift+F6` 和原有跨文件预览。mcppls 可能漏掉实现文件，IDE 因此会补查工程里的模块声明和导入，并按 C++ 语法核对。当前只处理可信成员中有唯一接口的普通命名模块。发现分区、跨成员引用、名称冲突或读取过程中源码变化时停止。
+
+[28 项检查](src/features/mcpp/moduleRename.test.ts)覆盖接口、实现和导入等情况。macOS 桌面版把 `score` 改为 `game.score`，预览列出两个文件，执行后接口和引用均已更新，构建成功。
+
+<a id="mcpp-times"></a>
+
+### 046　从项目页查看编译耗时
+
+[项目页](src/features/mcpp/Panel.tsx)展开后读取当前成员的[编译记录](src/features/mcpp/compileTimes.ts)，支持 `mcpp.last-result` v1、`steps.tsv` v2 和 Ninja 日志 v5–v7。每个源文件按最近实际编译耗时排序，增量构建可能显示早前记录。同一步的多个输出只计一次。缺少可读记录时显示提示。
+
+桌面版实测 `game.score` 148 毫秒，`main.cpp` 55 毫秒，与 Ninja 日志一致。点击模块打开了 `src/score.cppm`。
+
+<a id="mcpp-guide"></a>
+
+### 047　新建工程时显示工具状态和操作提示
+
+[新建窗口](src/features/app/NewProject.tsx)区分创建所需的 `mcpp` 与可选的工程和语言服务。缺失时提示安装或设置路径。检查范围是工具可发现性，编译器是否能构建工程需通过实际构建确认。
+
+在桌面版新建窗口中，三个工具均显示已找到。选择应用时提示运行 `MCPP · run`，切到模块库时改为 `MCPP · build`。[窗口用例](src/features/app/__tests__/newProjectDialog.test.tsx)覆盖缺失工具和切换模板。
+
+<a id="mcpp-refresh"></a>
+
+### 048　构建成功后刷新面板并处理过期的模块报错
+
+已打开的工程新增模块时，旧编译数据库会让编辑器在构建成功后仍提示找不到模块。[构建完成处理](src/features/mcpp/index.ts)刷新对应面板。仅当当前 C++ 文件属于刚构建的成员且仍报 `module_not_found` 时，重启该成员的 `mcppls`。
+
+在桌面版临时工程新增 `game.level`，首次构建成功后红线自动消失。第二次正常构建时语言服务进程保持不变。前端 14 个相关文件共 487 项通过、9 项跳过，后端 3 项定向检查通过。
 
 <a id="maintenance"></a>
 

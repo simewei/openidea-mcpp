@@ -621,6 +621,12 @@ async fn start_inner(
     if config.extras.target.as_deref().is_some_and(|t| !t.is_empty()) {
         add_java_agents(&mut config, &on_output, None);
     }
+    if config.kind == "mcpp"
+        && config.extras.params.contains_key("mcppCase")
+        && config.extras.target.as_deref().is_some_and(|t| !t.is_empty())
+    {
+        return Err(IdeError::invalid("An mtest case requires a local launch"));
+    }
     // Settings › Run Targets: over SSH, or in a container.
     if config.kind == "tomcat" && config.extras.target.as_deref().is_some_and(|t| !t.is_empty()) {
         return Err(IdeError::invalid("Tomcat Local requires the local machine"));
@@ -731,7 +737,7 @@ async fn start_inner(
             .await?;
     }
     let root = &root;
-    super::mcpp::prepare_run(&project, &mut config, cancel, &on_output).await?;
+    super::mcpp::prepare_run(&project, &mut config, cancel, &on_output, &mut sink).await?;
     // Configurations made in the UI name bare tools (`godot`) that may live outside PATH.
     // Maven re-applies too: a config listed before a settings change (daemon toggle,
     // Maven home) keeps the launcher that was current then; re-resolving at launch is
