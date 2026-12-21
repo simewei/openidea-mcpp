@@ -3,6 +3,8 @@ title: "语言支持总览"
 description: "OpenIDEA 支持哪些语言、各语言使用哪个语言服务器和调试器，以及它们如何安装。"
 ---
 
+**MCPP 版**默认加载 C、C++、Objective-C、Objective-C++ 和 CMake 工具。Python、Lua、Shell、TOML 等辅助文件可以编辑。下方列出上游的语言定义，实际可用的语言服务和调试器取决于当前构建和本机工具。MCPP 工程请先看 [C 与 C++](/zh/languages/cpp)。
+
 OpenIDEA 用一个小的定义文件 `languages/<id>.toml` 描述每种语言：哪些文件属于这种语言、怎么高亮，以及由哪个语言服务器和调试适配器提供代码智能和调试。语言服务器提供的能力（补全、导航、诊断、重构）对所有语言都通过同一套编辑器功能呈现。
 
 ## 语言支持的工作方式

@@ -1,20 +1,28 @@
 ---
 title: "C and C++"
-description: "Code intelligence with clangd, CMake and Makefile run configurations, single-file runs and native debugging with lldb-dap, CodeLLDB or GDB."
+description: "C++ modules, dependencies, builds and LLDB debugging with MCPP, plus CMake and Makefile support."
 ---
 
-OpenIDEA supports C, C++, Objective-C and Objective-C++ through [clangd](https://clangd.llvm.org). Highlighting, folding and the outline work without any setup. Completion, navigation, diagnostics and refactorings come from clangd, and how good they are depends on clangd knowing your compile flags. For the other languages, see the [support matrix](/en/languages/index).
+For MCPP projects, `mcpp-ide` handles the manifest and build jobs. The `mcppls` language server provides C++ completions, navigation and module relationships. Other C++ projects use [clangd](https://clangd.llvm.org). Highlighting, folding and the outline work independently.
 
-| Language      | Extensions                                                                                            | Language server | Debugger (default) |
-| ------------- | ----------------------------------------------------------------------------------------------------- | --------------- | ------------------ |
-| C             | `.c`, `.h`                                                                                            | clangd          | lldb-dap           |
-| C++           | `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx`, `.h++`, `.ipp`, `.tpp`, `.inl`, `.ixx`, `.cppm` | clangd          | lldb-dap           |
-| Objective-C   | `.m`                                                                                                  | clangd          | lldb-dap           |
-| Objective-C++ | `.mm`                                                                                                 | clangd          | lldb-dap           |
+| Language      | Extensions                                                                                                    | Language server  | Debugger (default) |
+| ------------- | ------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------ |
+| C             | `.c`, `.h`                                                                                                    | clangd           | lldb-dap           |
+| C++           | `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx`, `.h++`, `.ipp`, `.tpp`, `.inl`, `.ixx`, `.cppm`, `.mpp` | mcppls or clangd | lldb-dap           |
+| Objective-C   | `.m`                                                                                                          | clangd           | lldb-dap           |
+| Objective-C++ | `.mm`                                                                                                         | clangd           | lldb-dap           |
 
 `.h` files open as C. To treat headers as C++, or Objective-C headers as Objective-C so the outline shows their `@interface` and `@protocol` blocks, change the association in **Settings › Editor › File Types**.
 
 The outline of Objective-C files lists `@interface`, `@implementation` and `@protocol` blocks, categories, methods by selector (`initWithName:age:`), properties, instance variables, C functions and `#pragma mark` labels. Objective-C++ files use the same grammar, so their C++ declarations outside Objective-C blocks (namespaces, classes) are not listed.
+
+## MCPP projects
+
+1. Open the directory containing `mcpp.toml`. Review the project before trusting it and select MCPP. See the [quickstart](/en/guide/quickstart) to create a new project.
+2. Select a workspace member in the **MCPP** tool window. Use **Modules** to find interfaces, implementations and references. Add dependencies under **Libraries**. Inspect module and package graphs and compilation times under **Project**.
+3. Save the manifest and select an executable to run or debug with `lldb-dap`. For a module library, select `MCPP · build`. To run one case, click the gutter icon beside its `UTest` declaration.
+
+The editor highlights `build.mcpp` as C++. If `mcppls` is unavailable, clangd can provide basic completions and navigation. Module relationships require `mcppls`.
 
 ## Language server
 

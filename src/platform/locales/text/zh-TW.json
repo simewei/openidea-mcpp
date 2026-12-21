@@ -3456,7 +3456,7 @@
   "Warn when committing in detached HEAD or during rebase": "在分離的 HEAD 中或重定基底期間提交時發出警告",
   "Warning": "警告",
   "Welcome": "歡迎",
-  "Welcome to OpenIDEA": "歡迎使用 OpenIDEA",
+  "Welcome to OpenIDEA MCPP Edition": "歡迎使用 OpenIDEA MCPP Edition",
   "What's New": "新功能",
   "When caret is moved": "移動游標時",
   "When files are created": "建立檔案時",

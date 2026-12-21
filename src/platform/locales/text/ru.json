@@ -3811,7 +3811,7 @@
   "Warn when committing in detached HEAD or during rebase": "Предупреждать при коммите в состоянии detached HEAD или во время rebase",
   "Warning": "Предупреждение",
   "Welcome": "Добро пожаловать",
-  "Welcome to OpenIDEA": "Добро пожаловать в OpenIDEA",
+  "Welcome to OpenIDEA MCPP Edition": "Добро пожаловать в OpenIDEA MCPP Edition",
   "What's New": "Что нового",
   "When caret is moved": "При перемещении каретки",
   "When files are created": "При создании файлов",

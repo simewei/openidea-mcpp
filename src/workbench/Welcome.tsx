@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { executeAction } from "@/platform/actions";
+import { useT } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
 import { Button, Spinner, T } from "@/ui";
@@ -11,15 +12,14 @@ import { WindowGroupTabs } from "./WindowGroupTabs";
 import styles from "./Welcome.module.css";
 
 function WelcomeFallback() {
+  const t = useT();
   const opening = useProject((s) => s.opening);
   const version = usePlatform((s) => s.version);
   const [busy, setBusy] = useState(false);
   return (
     <div className={styles.fallback}>
       <div className={styles.brand}>
-        <span className={styles.name}>
-          <T>OpenIDEA</T>
-        </span>
+        <span className={styles.name}>{t("app.title.default")}</span>
         {version && <span className={styles.version}>{version}</span>}
       </div>
       <div className={styles.actions}>
@@ -55,7 +55,7 @@ export function Welcome() {
   const Provided = useWorkbenchSlots((s) => s.welcome);
   return (
     <div className={styles.root}>
-      <TitleBar minimal title="Welcome to OpenIDEA" />
+      <TitleBar minimal title="Welcome to OpenIDEA MCPP Edition" />
       <WindowGroupTabs />
       <main className={styles.main}>
         {Provided ? (

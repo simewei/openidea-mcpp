@@ -2,6 +2,7 @@ import { ContributedToolbar } from "./ContributedToolbar";
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useActions } from "@/platform/actions";
+import { useT } from "@/platform/i18n";
 import { isWebMode } from "@/platform/webBridge";
 import { shortcutLabel, useKeymap } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
@@ -69,6 +70,7 @@ export function TitleItem({ item }: { item: TitleItemContribution }) {
 }
 
 export function ProjectButton() {
+  const t = useT();
   const name = useProject((s) =>
     s.openingPath ? openingDisplayName(s.openingPath) : s.project?.displayName || s.project?.name,
   );
@@ -91,7 +93,7 @@ export function ProjectButton() {
     list.push({ kind: "separator" }, { kind: "action", action: "file.closeProject" });
     return list;
   }, [actions]);
-  const label = name ?? "OpenIDEA";
+  const label = name ?? t("app.title.default");
   return (
     <>
       <BarButton

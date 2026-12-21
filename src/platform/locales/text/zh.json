@@ -13397,7 +13397,7 @@
   "Weekly limit": "每周限额",
   "Weekly · Mon 09:00 · Isolated Git worktree": "每周 · 周一 09:00 · 独立 Git worktree",
   "Welcome": "欢迎",
-  "Welcome to OpenIDEA": "欢迎使用 OpenIDEA",
+  "Welcome to OpenIDEA MCPP Edition": "欢迎使用 OpenIDEA MCPP Edition",
   "What Reformat Code and format on save run on PHP files. Auto uses PHP-CS-Fixer when the project has its configuration and vendor/bin/php-cs-fixer, else Laravel Pint when it has vendor/bin/pint and pint.json or the configuration file set below, else the language server.": "重新格式化代码和保存时格式化 PHP 文件所用的工具。自动：项目有 PHP-CS-Fixer 配置和 vendor/bin/php-cs-fixer 时用 PHP-CS-Fixer，否则在有 vendor/bin/pint 以及 pint.json 或下方设置的配置文件时用 Laravel Pint，否则用语言服务器。",
   "What should the agent do?": "让智能体做点什么？",
   "What the session has cost so far, as the agent reports it": "智能体报告的本会话目前花费",

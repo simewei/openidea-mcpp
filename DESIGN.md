@@ -1,6 +1,6 @@
 ---
-name: OpenIDEA
-description: The IDE you know, rebuilt in Rust.
+name: OpenIDEA MCPP Edition
+description: A C++ IDE for MCPP projects.
 colors:
   workbench-blue: "#3871e1"
   link-blue: "#2f5eb9"

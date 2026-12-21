@@ -3,18 +3,18 @@ title: "Data directories and logs"
 description: "Where OpenIDEA keeps its settings, user data, caches, downloaded tools and logs, and how to move the rebuildable data to another drive."
 ---
 
-OpenIDEA's application id is `ai.l0ng.openidea`, and every directory below is named after it.
+Release builds of MCPP Edition use the application ID `io.github.simewei.openidea-mcpp`. Development builds may use a different location. Check **About OpenIDEA MCPP Edition** for the exact path.
 
 ## Locations
 
-|                          | macOS                                            | Windows                                | Linux                                  |
-| ------------------------ | ------------------------------------------------ | -------------------------------------- | -------------------------------------- |
-| Configuration            | `~/Library/Application Support/ai.l0ng.openidea` | `%APPDATA%\ai.l0ng.openidea`           | `~/.config/ai.l0ng.openidea`           |
-| User data                | `~/Library/Application Support/ai.l0ng.openidea` | `%APPDATA%\ai.l0ng.openidea`           | `~/.local/share/ai.l0ng.openidea`      |
-| Local data (rebuildable) | `~/Library/Application Support/ai.l0ng.openidea` | `%LOCALAPPDATA%\ai.l0ng.openidea`      | `~/.local/share/ai.l0ng.openidea`      |
-| Logs                     | `~/Library/Logs/ai.l0ng.openidea`                | `%LOCALAPPDATA%\ai.l0ng.openidea\logs` | `~/.local/share/ai.l0ng.openidea/logs` |
+|                          | macOS                                                           | Windows                                               |
+| ------------------------ | --------------------------------------------------------------- | ----------------------------------------------------- |
+| Configuration            | `~/Library/Application Support/io.github.simewei.openidea-mcpp` | `%APPDATA%\io.github.simewei.openidea-mcpp`           |
+| User data                | `~/Library/Application Support/io.github.simewei.openidea-mcpp` | `%APPDATA%\io.github.simewei.openidea-mcpp`           |
+| Local data (rebuildable) | `~/Library/Application Support/io.github.simewei.openidea-mcpp` | `%LOCALAPPDATA%\io.github.simewei.openidea-mcpp`      |
+| Logs                     | `~/Library/Logs/io.github.simewei.openidea-mcpp`                | `%LOCALAPPDATA%\io.github.simewei.openidea-mcpp\logs` |
 
-On macOS and Linux some of these are the same folder. **About OpenIDEA** shows the configuration directory and has **Open Configuration Folder**.
+Use **Open Configuration Folder** to open the directory.
 
 ### Configuration
 
@@ -55,7 +55,7 @@ Each project keeps its own files in `.openidea/` at the project root:
 
 ## Move the local data
 
-The local data can grow large (JDKs, language servers, indexes). To keep it on another drive, set `OPENIDEA_LOCAL_DATA_DIR` to an absolute path before starting OpenIDEA. The IDE then uses `<OPENIDEA_LOCAL_DATA_DIR>/ai.l0ng.openidea` and creates it if missing.
+The local data can grow large (JDKs, language servers, indexes). To keep it on another drive, set `OPENIDEA_LOCAL_DATA_DIR` to an absolute path before starting OpenIDEA. The IDE then uses `<OPENIDEA_LOCAL_DATA_DIR>/io.github.simewei.openidea-mcpp` and creates it if missing.
 
 On Windows, for example:
 
@@ -71,7 +71,7 @@ On macOS and Linux, set it in the environment OpenIDEA starts from.
 
 ## Move configuration, user data or logs
 
-Each of the other directories has its own variable, set the same way as `OPENIDEA_LOCAL_DATA_DIR`: an absolute path, read when OpenIDEA starts. OpenIDEA then uses `<path>/ai.l0ng.openidea` and creates it if missing.
+Each of the other directories has its own variable, set the same way as `OPENIDEA_LOCAL_DATA_DIR`: an absolute path, read when OpenIDEA starts. OpenIDEA then uses `<path>/io.github.simewei.openidea-mcpp` and creates it if missing.
 
 | Variable              | Moves         |
 | --------------------- | ------------- |
@@ -85,7 +85,7 @@ Each of the other directories has its own variable, set the same way as `OPENIDE
 
 ## Portable install
 
-Instead of setting variables, put a file named `openidea.properties` next to the OpenIDEA executable (on Linux, next to the AppImage file; on macOS, in the folder that holds `OpenIDEA.app`). Each line sets one of the four variables above; `#` starts a comment, and a relative path is taken from the file's folder. For example, to keep everything in a `data` folder beside the executable on a USB drive:
+Instead of setting variables, put a file named `openidea.properties` next to the OpenIDEA executable (on Linux, next to the AppImage file; on macOS, in the folder that holds `OpenIDEA MCPP Edition.app`). Each line sets one of the four variables above; `#` starts a comment, and a relative path is taken from the file's folder. For example, to keep everything in a `data` folder beside the executable on a USB drive:
 
 ```properties
 OPENIDEA_CONFIG_DIR=data
@@ -101,7 +101,7 @@ OPENIDEA_LOCAL_DATA_DIR=data
 
 OpenIDEA writes one log file per day, `openidea.<date>.log`, and keeps the last 7. Panics are written to the current log too.
 
-- Open the folder with **Help › Show Log in Finder** (macOS), **Help › Show Log in Explorer** (Windows) or **Help › Show Log in Files** (Linux). The same link is in **About OpenIDEA**.
+- Open the folder with **Help › Show Log in Finder** (macOS), **Help › Show Log in Explorer** (Windows) or **Help › Show Log in Files** (Linux). The same link is in **About OpenIDEA MCPP Edition**.
 - For more detail, start OpenIDEA with the `RUST_LOG` environment variable set, for example `RUST_LOG=debug`. The default is `info`, with debug output from the app itself.
 
-Attach the log when you [report a problem](/en/reference/troubleshooting#report-a-problem).
+Use these logs alongside the [troubleshooting guide](/en/reference/troubleshooting).

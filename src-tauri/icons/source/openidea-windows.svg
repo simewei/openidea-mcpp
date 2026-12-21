@@ -1,17 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="OpenIDEA">
-<g transform="translate(-20 -20) scale(1.078125)"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="OpenIDEA MCPP Edition">
+<g transform="translate(-20 -20) scale(1.078125)"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="OpenIDEA MCPP Edition">
   <defs>
     <rect id="plate" x="34" y="34" width="444" height="444" rx="100"/>
+    <linearGradient id="edge" x2=".4" y2="1">
+      <stop stop-color="#516789"/>
+      <stop offset="1" stop-color="#121B2B"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".4" y2="1">
+      <stop stop-color="#2B3B59"/>
+      <stop offset=".52" stop-color="#131E33"/>
+      <stop offset="1" stop-color="#060E1C"/>
+    </linearGradient>
   </defs>
-  <use href="#plate" fill="#EAE7E0"/>
-  <g transform="translate(256 256) scale(6.9375) translate(-50 -52)">
-    <rect x="22" y="26" width="56" height="52" rx="12" fill="#D9582C"/>
-    <rect x="27" y="26" width="46" height="42" rx="9" fill="#1B1A1A"/>
-    <circle cx="44" cy="47.4" r="4.1" fill="none" stroke="#EAE7E0" stroke-width="2.7"/>
-    <rect x="54.3" y="42" width="2.8" height="10.5" fill="#EAE7E0"/>
-    <rect x="51.2" y="42" width="5.9" height="2.5" fill="#EAE7E0"/>
-    <rect x="51.2" y="50" width="9.4" height="2.5" fill="#EAE7E0"/>
-    <circle cx="55.7" cy="38.4" r="1.8" fill="#EAE7E0"/>
+  <use href="#plate" fill="url(#edge)"/>
+  <use href="#plate" transform="translate(256 255) scale(.987) translate(-256 -256)" fill="url(#face)"/>
+  <g id="mark">
+    <defs>
+      <linearGradient id="amber" gradientUnits="userSpaceOnUse" x1="160" y1="130" x2="256" y2="291">
+        <stop stop-color="#FFE77F"/>
+        <stop offset=".5" stop-color="#FFB023"/>
+        <stop offset="1" stop-color="#FF7118"/>
+      </linearGradient>
+      <linearGradient id="orange" gradientUnits="userSpaceOnUse" x1="164" y1="185" x2="98" y2="344">
+        <stop stop-color="#B13208"/>
+        <stop offset=".5" stop-color="#F6670A"/>
+        <stop offset="1" stop-color="#FFAF17"/>
+      </linearGradient>
+      <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="356" y1="130" x2="256" y2="291">
+        <stop stop-color="#78F4FF"/>
+        <stop offset=".5" stop-color="#2EC2FF"/>
+        <stop offset="1" stop-color="#0C7DFF"/>
+      </linearGradient>
+      <linearGradient id="ocean" gradientUnits="userSpaceOnUse" x1="330" y1="185" x2="406" y2="360">
+        <stop stop-color="#0934C1"/>
+        <stop offset=".5" stop-color="#106AFD"/>
+        <stop offset="1" stop-color="#1DCDFF"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#orange)" d="M100 363V181Q100 171 110 166L167 184V335Q167 341 162 344L112 373Q100 379 100 363Z"/>
+    <path fill="url(#ocean)" d="M412 363V181Q412 171 402 166L345 184V335Q345 341 350 344L400 373Q412 379 412 363Z"/>
+    <path fill="url(#amber)" d="M100 184Q100 169 110 162L158 134Q164 130 171 135L256 200L260 197V285L256 288L110 177Q100 170 100 184Z"/>
+    <path fill="url(#sky)" d="M412 184Q412 169 402 162L354 134Q348 130 341 135L256 200V288L402 177Q412 170 412 184Z"/>
+    <g fill="#F8FAFF">
+      <rect x="208" y="316" width="20" height="58" rx="3"/>
+      <rect x="189" y="335" width="58" height="20" rx="3"/>
+      <rect x="284" y="316" width="20" height="58" rx="3"/>
+      <rect x="265" y="335" width="58" height="20" rx="3"/>
+    </g>
   </g>
 </svg></g>
 </svg>

@@ -86,13 +86,14 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
       <div className={styles.about}>
         <img className={styles.logo} src={logo} alt="" width={64} height={64} />
         <div className={styles.aboutBody}>
-          <div className={clsx(styles.productName, selectableText)}>OpenIDEA {build?.version ?? ""}</div>
+          <div className={clsx(styles.productName, selectableText)}>
+            {t("app.title.default")} {build?.version ?? ""}
+          </div>
           {build && (
             <div className={clsx(styles.aboutLine, selectableText)}>
               {t("app.about.build")} #{build.build} ({build.profile})
             </div>
           )}
-          <div className={clsx(styles.tagline, selectableText)}>{t("app.about.tagline")}</div>
           <dl className={styles.facts}>
             {rows
               .filter(([k]) => k !== t("app.about.version") && k !== t("app.about.build"))
@@ -122,11 +123,9 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               className={styles.link}
-              onClick={() =>
-                void openExternalUrl("https://github.com/l0ng-ai/openidea/issues/new/choose").catch(() => {})
-              }
+              onClick={() => void openExternalUrl("https://github.com/simewei/openidea-mcpp").catch(() => {})}
             >
-              {t("app.about.reportIssue")}
+              {t("app.about.project")}
             </button>
           </div>
           <div className={clsx(styles.license, selectableText)}>

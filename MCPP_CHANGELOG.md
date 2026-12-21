@@ -24,6 +24,8 @@
 | 2026-12-21 | 048     | [构建后刷新模块](#mcpp-refresh)                       | 接续 043、046，按文件历史追溯        |
 | 2026-12-21 | 049     | [引导安装 MCPP 和编译器](#mcpp-install)               | 接续 047，按文件历史追溯             |
 | 2026-12-21 | 050–052 | [终端绘制与编辑器、搜索资源释放](#webcontent-memory)  | 按文件历史追溯                       |
+| 2026-12-21 | 053     | [MCPP 版桌面图标和横版标志](#mcpp-logo)               | 按文件历史追溯                       |
+| 2026-12-21 | 054–055 | [MCPP 版项目介绍与桌面界面](#mcpp-identity)           | 接续 053，按文件历史追溯             |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -480,6 +482,34 @@ macOS 桌面版完成 30 次全文搜索和 30 次 C++ 引用查询与定义跳�
 | escort_server_ai_go |         351 |             358 |         349 |
 
 主窗口在 18:10 至 19:11 之间维持在 509～537 MiB。19:15:10 采到 767 MiB，两分钟后回落至 542 MiB。19:43:10 再次升至 743 MiB，三分钟后回落至 548 MiB。最后一次上涨后停在约 700 MiB，结束时仍开着两个文件。终端绘制和关闭场景的对象分配已减少。实际工程操作后仍有高位占用，采样无法区分仍被引用的对象和 WebKit 留作复用的内存。
+
+<a id="mcpp-logo"></a>
+
+## 2026-12-21　MCPP 版桌面图标和横版标志
+
+### 053　为改造版绘制独立的 M++ 图标
+
+同时安装上游 OpenIDEA 和 MCPP 版时，原先很难从图标分辨两个应用。新的[矢量图标](src/assets/openidea-logo.svg)保留圆角键帽轮廓，橙色和蓝色两块折面拼成 M，代表 MCPP 的模块。下方两个加号呼应 C++。启动页、欢迎页和关于窗口共用这张图。
+
+[图标脚本](scripts/gen-icons.ts)用同一份图稿生成桌面图标、macOS 分层图标的前景、文档站图标和深浅两版横标。[中文介绍](README.zh-CN.md)和[英文介绍](README.md)在页首展示 MCPP 版横标，上游介绍保留原标志。重新生成资源可运行 `pnpm gen:icons`。
+
+在 Chrome 中查看了浅色和深色启动页，并核对了 README 的主题切换。解码检查了 14 张 PNG、ICNS 中的 10 张图和 ICO 中的 6 张图。16 像素时两个加号接近亮点。图标相关的 5 项用例通过。Xcode 插件加载失败，未验证 [Icon Composer 图层](src-tauri/icons/icon.icon/icon.json)的编译效果。MCPP [发布脚本](.github/scripts/mcpp-release.mjs)沿用 [Tauri 配置](src-tauri/tauri.conf.json)中的 ICNS 和 ICO，本次未重新打包安装。
+
+<a id="mcpp-identity"></a>
+
+## 2026-12-21　MCPP 版项目介绍与桌面界面
+
+### 054　按 MCPP 版的实际功能介绍项目
+
+接续 053。上游通用版的介绍、下载链接和安装步骤容易让读者选错版本。各语言的 README 现在先介绍本仓库的用途，再列出下载入口和许可。[中文介绍](README.zh-CN.md)和[英文介绍](README.md)列出了常见操作在 MCPP 版中的位置。GitHub 仓库简介已同步更新。
+
+[文档首页](docs/zh/index.mdx)、[安装](docs/zh/guide/install.mdx)、[快速上手](docs/zh/guide/quickstart.mdx)和 [C++ 指南](docs/zh/languages/cpp.mdx)按 MCPP 工程组织内容。[配置目录](docs/zh/reference/data-directories.mdx)采用[发布脚本](.github/scripts/mcpp-release.mjs)中的应用标识。核对了发布页的 macOS Apple 芯片与 Windows x64 文件名。6 份 README 可解析，18 份中英文 MDX 文档编译通过。
+
+### 055　在桌面端显示完整版本名称
+
+[启动页](index.html)、[欢迎页](src/features/welcome/WelcomeView.tsx)、[项目打开页](src/workbench/Workbench.tsx)、[菜单](crates/ide-host/src/menu.rs)和[关于窗口](src/features/app/AboutDialog.tsx)显示 OpenIDEA MCPP Edition。项目定位写在 README，欢迎页侧栏显示图标、名称和版本号。“关于”里的“项目主页”打开本仓库。[新功能页](src/features/whats-new/WhatsNew.tsx)使用 MCPP 版的发布标签。
+
+在 macOS 开发版 0.1.64 中核对了欢迎页和关于窗口。在 Chrome 中查看了中英文、浅色和深色界面，窗口宽度为 1060 和 440 像素。相关前端用例 210 项通过，9 项跳过，另有 3 项浏览器用例通过。前端类型、改动文件格式和静态检查通过。本次未发布文档站或安装包。
 
 <a id="maintenance"></a>
 

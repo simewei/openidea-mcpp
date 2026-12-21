@@ -1,6 +1,6 @@
 [package]
 name = "openidea"
-description = "OpenIDEA desktop shell: an open-source IDE inspired by IntelliJ IDEA"
+description = "OpenIDEA MCPP Edition is an open-source C++ IDE for MCPP projects with module navigation, package management, build tools and LLDB debugging."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

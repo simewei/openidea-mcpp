@@ -5096,7 +5096,7 @@
   "Warn if CRLF line separators are about to be committed": "CRLF satır sonları commit edileceğinde uyar",
   "Warn when committing in detached HEAD or during rebase": "Ayrık HEAD veya rebase sırasında commit edilirken uyar",
   "Welcome": "Hoş Geldiniz",
-  "Welcome to OpenIDEA": "OpenIDEA'ya Hoş Geldiniz",
+  "Welcome to OpenIDEA MCPP Edition": "OpenIDEA MCPP Edition'a Hoş Geldiniz",
   "What's New": "Yenilikler",
   "When caret is moved": "İmleç taşındığında",
   "When files are created": "Dosyalar oluşturulduğunda",

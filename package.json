@@ -1,7 +1,7 @@
 {
   "name": "openidea",
   "private": true,
-  "description": "An open-source IDE inspired by IntelliJ IDEA",
+  "description": "OpenIDEA MCPP Edition is an open-source C++ IDE for MCPP projects with module navigation, package management, build tools and LLDB debugging.",
   "version": "0.1.64",
   "license": "Apache-2.0",
   "type": "module",

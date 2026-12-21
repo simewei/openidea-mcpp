@@ -26,9 +26,14 @@ function writeBrandAssets() {
   function mark(x: number, size: number) {
     return `<g transform="translate(${x} ${x}) scale(${size / 512})">${artwork}</g>`;
   }
-  function svg(width: number, height: number, viewBox: string, body: string, label = "OpenIDEA") {
+  function svg(width: number, height: number, viewBox: string, body: string, label = "OpenIDEA MCPP Edition") {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}" role="img" aria-label="${label}">\n${body}\n</svg>\n`;
   }
+  // Icon Composer draws the background and masks the foreground itself.
+  const foreground = artwork.match(/<g id="mark">[\s\S]*<\/g>/)?.[0];
+  if (!foreground) throw new Error("The logo is missing its foreground mark");
+  writeFileSync(join(icons, "icon.icon/Assets/mark.svg"), svg(1024, 1024, "34 34 444 444", foreground));
+
   // Fit the continuous-corner plate in the centered 824 × 824 macOS icon grid.
   const macPlate =
     '<path id="plate" d="M174 34h164c108 0 140 32 140 140v164c0 108-32 140-140 140H174c-108 0-140-32-140-140V174c0-108 32-140 140-140Z"/>';
@@ -47,7 +52,7 @@ function writeBrandAssets() {
     const grey = `<defs><filter id="grey"><feColorMatrix type="saturate" values="0"/></filter></defs>\n<g filter="url(#grey)">${icon}</g>`;
     writeFileSync(
       join(source, `openidea-dogfood${suffix}.svg`),
-      svg(1024, 1024, "0 0 512 512", grey, "OpenIDEA Dogfood"),
+      svg(1024, 1024, "0 0 512 512", grey, "OpenIDEA MCPP Edition Dogfood"),
     );
   }
   copyFileSync(join(source, "openidea.svg"), join(source, "openidea-small.svg"));
@@ -56,17 +61,22 @@ function writeBrandAssets() {
   writeFileSync(join(root, "docs/favicon.svg"), favicon);
 
   const letters = readFileSync(join(source, "lettering.svg"), "utf8").trim();
-  for (const [theme, suffix, fill, secondary] of [
-    ["light", "", "#0E0E10", "#5F6470"],
-    ["dark", "-dark", "#FFFFFF", "#A3A7B0"],
+  const edition = readFileSync(join(source, "lettering-mcpp.svg"), "utf8").trim();
+  for (const [theme, suffix, fill, secondary, accent] of [
+    ["light", "", "#0E0E10", "#5F6470", "#0865C9"],
+    ["dark", "-dark", "#FFFFFF", "#A3A7B0", "#52CDFF"],
   ] as const) {
     const wordmark = svg(
       435,
       128,
       "0 0 435 128",
-      `${mark(12, 104)}\n<g fill="${fill}" color="${secondary}">${letters}</g>`,
+      [
+        mark(2, 118),
+        `<g transform="translate(0 -20)" fill="${fill}" color="${secondary}">${letters}</g>`,
+        `<g stroke="${secondary}" color="${accent}">${edition}</g>`,
+      ].join("\n"),
     );
-    writeFileSync(join(source, `openidea-wordmark${suffix}.svg`), wordmark);
+    writeFileSync(join(source, `openidea-wordmark-mcpp${suffix}.svg`), wordmark);
     writeFileSync(join(root, `docs/logo/${theme}.svg`), wordmark);
   }
 }

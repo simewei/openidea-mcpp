@@ -2526,7 +2526,7 @@
   "Warn when committing in detached HEAD or during rebase": "분리된 HEAD 상태 또는 리베이스 중에 커밋하면 경고",
   "Warning": "경고",
   "Welcome": "시작",
-  "Welcome to OpenIDEA": "OpenIDEA에 오신 것을 환영합니다",
+  "Welcome to OpenIDEA MCPP Edition": "OpenIDEA MCPP Edition에 오신 것을 환영합니다",
   "What's New": "새로운 기능",
   "When caret is moved": "캐럿이 이동될 때",
   "When files are created": "파일이 생성될 때",

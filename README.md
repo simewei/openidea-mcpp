@@ -1,107 +1,35 @@
-# OpenIDEA MCPP Edition
-
-A desktop IDE for C++ and MCPP with module navigation, dependency graphs, package management, run configurations and LLDB debugging.
-
-[Downloads](https://github.com/simewei/openidea-mcpp/releases/latest) · [Usage](MCPP.md) · [Change log](MCPP_CHANGELOG.md) · [CI](https://github.com/simewei/openidea-mcpp/actions/workflows/mcpp.yml)
-
-## Upstream OpenIDEA overview
-
-<p align="center">
+<h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-mcpp-dark.svg">
+    <img src="src-tauri/icons/source/openidea-wordmark-mcpp.svg" alt="OpenIDEA MCPP Edition" height="88">
   </picture>
-</p>
+</h1>
 
-<p align="center">
-  The IDE you know, rebuilt in Rust.
-</p>
+English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.ru.md">Русский</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a>
 
-<p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.ru.md">Русский</a> · <a href="README.ja.md">日本語</a> · <a href="README.ar.md">العربية</a>
-</p>
+**OpenIDEA MCPP Edition** is a fork of [OpenIDEA](https://github.com/l0ng-ai/openidea) tailored to [MCPP](https://github.com/mcpp-community/mcpp) projects. Its goal is to replace **CLion** for everyday C++ development with MCPP.
 
-<p align="center">
-  <a href="https://github.com/simewei/openidea-mcpp/releases/latest"><b>Download</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://openidea.sh">Website</a>
-  &nbsp;·&nbsp;
-  <a href="https://openidea.sh/en/introduction">Docs</a>
-  &nbsp;·&nbsp;
-  <a href="#benchmark">Benchmark</a>
-  &nbsp;·&nbsp;
-  <a href="#plugins">Plugins</a>
-  &nbsp;·&nbsp;
-  <a href="#community">Community</a>
-</p>
+Open a folder containing `mcpp.toml` to navigate modules, manage dependencies, build programs and debug them in the IDE. Existing CMake projects can keep using CMake. If both manifests are present, choose the build system on the first build.
 
-https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
+[Download MCPP Edition](https://github.com/simewei/openidea-mcpp/releases/latest) · [User guide](docs/en/guide/quickstart.mdx) · [Change log (Chinese)](MCPP_CHANGELOG.md) · [CI](https://github.com/simewei/openidea-mcpp/actions/workflows/mcpp.yml)
 
-OpenIDEA brings the IntelliJ IDEA way of working — its keymap, its tool windows,
-its search-everything habits — to a native app with a Rust core.
+## Moving from CLion
 
-Editor, code insight, debugger, Git, terminal, database and HTTP clients,
-for 60+ languages. Builds for macOS, Windows and Linux.
+| Task                                    | In MCPP Edition                                                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Create an application or module library | Choose MCPP in New Project. The wizard checks for MCPP and a C++ compiler.                                           |
+| Find modules and references             | Open Modules in the MCPP tool window to jump to interfaces, implementations and references.                          |
+| Add imports and rename modules          | Press `Alt+Enter` (`⌥↵` on macOS) to add a missing import. Use `Shift+F6` to preview a module rename.                |
+| Manage dependencies                     | Add packages from Libraries. Open the project view to inspect package and module graphs and compilation times.       |
+| Run and debug                           | Select a program in the toolbar and debug it locally with LLDB. Run individual `UTest` cases from the editor gutter. |
 
-On macOS you can also install it with Homebrew:
+## Installation
 
-```bash
-brew install --cask l0ng-ai/tap/openidea
-```
+The [releases page](https://github.com/simewei/openidea-mcpp/releases) lists installers for **macOS on Apple silicon** and **Windows x64**. Both include the `mcpp-ide` project service and the `mcppls` language server. The New Project wizard guides you through installing MCPP and a compiler. Local debugging requires `lldb-dap`.
 
-## Sponsors
+## Upstream and license
 
-<table>
-  <tr>
-    <td width="180" align="center"><a href="https://openidea.hualong-ai.com/"><img src=".github/assets/hualong.png" alt="HuaLongAI" width="150"></a></td>
-    <td>Thanks to <strong>HuaLongAI</strong> for sponsoring this project!<br>HuaLongAI is a stable, efficient API relay service for Codex, DeepSeek and Claude models, with 100% direct access to official sources, undiluted models and an average SLA above 99.2%. It offers transparent, token-level billing you can verify line by line, plus enterprise contracts and invoices. <a href="https://openidea.hualong-ai.com/">Sign up through OpenIDEA to get $2 in free credit.</a></td>
-  </tr>
-</table>
-
-## Benchmark
-
-Opening [freqtrade](https://github.com/freqtrade/freqtrade) (Python, ~770 files)
-with warm caches, median of 5 runs:
-
-|                             | OpenIDEA          | IntelliJ IDEA 2026.2.3 |
-| --------------------------- | ----------------- | ---------------------- |
-| Window with the project     | **0.9 s**         | 3.1 s                  |
-| Ready (CPU settled)         | **1.1 s**         | 13.2 s                 |
-| Memory (USS, all processes) | **169 MB**        | 2011 MB                |
-| CPU time until ready        | **2.4 s**         | 47.9 s                 |
-| Idle CPU                    | **4 %** of a core | 7 % of a core          |
-| Quit                        | **0.3 s**         | 5.9 s                  |
-
-A release build of OpenIDEA from `main` and IDEA with default settings and plugins, on
-Windows 11, 32-core AMD, 62 GB RAM.
-IDEA analyses Python more deeply, so "ready" doesn't mean the same work on
-both sides. Both are measured from the outside, the same way: see
-[`perf/compare`](perf/compare) to run it on your machine and projects.
-
-## Plugins
-
-Plugins add actions, completion, quick fixes, tool windows, custom editors,
-themes, file icons and languages. They run as sandboxed WebAssembly components;
-themes, icon themes and languages need no code at all.
-
-Install them from Settings › Plugins, or start your own with
-`openidea-plugin new` — see [Writing OpenIDEA plugins](https://openidea.sh/en/plugins).
-The plugin API is still a preview.
-
-## Community
-
-- [Discord](https://discord.gg/AsZqMgxZm) — questions, feedback and release news.
-- QQ group (ID `959996167`) — scan to join:
-
-  <img src=".github/assets/qq-group-qr.png" alt="OpenIDEA QQ group QR code" width="200">
-
-- WeChat group — scan to join:
-
-  <img src=".github/assets/wechat-group-8.png" alt="WeChat group QR code" width="200">
-
-- Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [contributor docs](https://openidea.sh/en/contribute/setup).
-
-## License
+Thanks to the [OpenIDEA](https://github.com/l0ng-ai/openidea) community for the editor, tool windows, Git, terminal and remote development support. This fork maintains the MCPP integration and publishes its own installers. See the [upstream project](https://github.com/l0ng-ai/openidea#readme) for the general-purpose edition.
 
 [Apache 2.0](LICENSE). Bundled third-party assets are listed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 

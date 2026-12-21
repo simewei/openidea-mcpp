@@ -23,15 +23,11 @@
   font-size: var(--fs-input-large);
   font-weight: 600;
 }
-.aboutLine,
-.tagline {
+.aboutLine {
   color: var(--fg);
 }
-.tagline {
-  margin-bottom: 10px;
-}
 .facts {
-  margin: 0 0 10px;
+  margin: 10px 0;
   display: grid;
   gap: 0;
 }

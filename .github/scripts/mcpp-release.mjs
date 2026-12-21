@@ -61,7 +61,7 @@ const config = {
   bundle: {
     createUpdaterArtifacts: false,
     icon: bundle.icon,
-    shortDescription: "OpenIDEA MCPP Edition for C++",
+    shortDescription: bundle.shortDescription,
     resources: { "../target/mcpp-desktop/": "mcpp/" },
     ...(!mac && { windows: { nsis: { template: null } } }),
   },

@@ -6,21 +6,20 @@
 
 web
 
-The IDE is a Tauri desktop app for macOS, Windows and Linux. Its UI is a web frontend (React, CSS Modules) inside the system webview, with its own design language rather than each operating system's native one. Scope: this record covers the IDE application only. The openidea.sh docs site and home page (`docs/`) are out of scope.
+OpenIDEA MCPP Edition is a Tauri desktop application with a React interface. The MCPP release workflow packages it for macOS on Apple silicon and Windows x64.
 
 ## Users
 
-- **Primary: JetBrains users who want something lighter.** They already know the IntelliJ IDEA keymap, tool windows and search-everything habits, and find IDEA heavy and slow. They do everyday multi-language development on the desktop: editing, navigating, refactoring, running and debugging, Git, terminal, database and HTTP clients.
-- **Primary: developers working with AI coding agents.** They run CLI agents (Claude Code, Codex, Gemini CLI, Copilot, Cursor and others over ACP) inside the IDE as tasks, often several at once, each in its own Git worktree or in the checkout. They review the agents' diffs, answer their permission requests, and give agents the IDE's own tools through the built-in MCP server.
-- **Secondary: people moving from VS Code or Eclipse.** Their keymaps are built in.
+- C++ developers working on MCPP applications, libraries and multi-member workspaces.
+- Developers moving between MCPP and CMake projects who want familiar IDE keymaps and tools.
 
 ## Product Purpose
 
-OpenIDEA brings the IntelliJ IDEA way of working to a native app with a Rust core: editor, code insight, debugger, Git, terminal, database and HTTP clients for 60+ languages. Success means people who know the IDEA way of working can switch without relearning anything, and it opens, responds and quits much faster while using a fraction of the memory.
+Open a folder containing `mcpp.toml`, navigate C++ modules, manage package dependencies and run or debug a program in the same window. The default workbench combines OpenIDEA’s editor, Git, terminal and remote tools with MCPP project support.
 
 ## Positioning
 
-"The IDE you know, rebuilt in Rust." The habits are familiar (keymap, tool windows, Search Everywhere, Alt+Enter), the app is open source (Apache 2.0), and performance is measured: on the published benchmark, the window opens in 0.9 s against 3.1 s and the app uses 169 MB against 2011 MB. Coding agents are part of the IDE (tasks, worktrees, diffs and the IDE's tools over MCP) rather than a separate chat app.
+The [project overview](README.md) describes this edition and its relationship to upstream OpenIDEA. The [MCPP guide](MCPP.md) covers build system selection, toolchain setup, project commands and LLDB debugging.
 
 ## Operating Context
 
@@ -48,15 +47,14 @@ Other facts:
 
 ## Brand Commitments
 
-- Name: OpenIDEA. Edit the logo in `src/assets/openidea-logo.svg` and run `pnpm gen:icons` to rebuild the desktop and documentation assets. Wordmarks are in `src-tauri/icons/source/` (`openidea-wordmark.svg` and `openidea-wordmark-dark.svg`).
+- OpenIDEA MCPP Edition uses `src/assets/openidea-logo.svg`. Run `pnpm gen:icons` to rebuild desktop icons and documentation assets. The edition wordmarks in `src-tauri/icons/source/` are `openidea-wordmark-mcpp.svg` and `openidea-wordmark-mcpp-dark.svg`. The [upstream project](https://github.com/l0ng-ai/openidea) maintains its own branding and releases.
 - Not affiliated with JetBrains. IntelliJ IDEA is a trademark of JetBrains s.r.o.
 - Voice is plain, short and factual. It states measurements with their conditions rather than superlatives.
 
 ## Evidence on Hand
 
-- Benchmark table and method: `README.md`, `perf/compare`. The conditions are stated with it: freqtrade, warm caches, median of 5 runs, Windows 11, 32-core AMD.
-- Demo video linked from `README.md`.
-- No testimonials, customer logos or user counts exist. Do not fabricate them.
+- [MCPP change log](MCPP_CHANGELOG.md) records the scope and results of project and desktop checks.
+- [Release workflow](.github/workflows/mcpp.yml) defines the supported installer targets.
 
 ## Product Principles
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "OpenIDEA",
-  "description": "The IDE you know, rebuilt in Rust.",
+  "name": "OpenIDEA MCPP Edition",
+  "description": "C++ development with MCPP, from module navigation to LLDB debugging.",
   "colors": {
     "primary": "#3871E1",
     "light": "#8FB3FF",
@@ -24,13 +24,13 @@
       },
       {
         "label": "GitHub",
-        "href": "https://github.com/l0ng-ai/openidea"
+        "href": "https://github.com/simewei/openidea-mcpp"
       }
     ],
     "primary": {
       "type": "button",
       "label": "Download",
-      "href": "https://github.com/l0ng-ai/openidea/releases/latest"
+      "href": "https://github.com/simewei/openidea-mcpp/releases/latest"
     }
   },
   "navigation": {
@@ -265,13 +265,13 @@
             },
             {
               "label": "GitHub",
-              "href": "https://github.com/l0ng-ai/openidea"
+              "href": "https://github.com/simewei/openidea-mcpp"
             }
           ],
           "primary": {
             "type": "button",
             "label": "下载",
-            "href": "https://github.com/l0ng-ai/openidea/releases/latest"
+            "href": "https://github.com/simewei/openidea-mcpp/releases/latest"
           }
         },
         "tabs": [
@@ -501,8 +501,7 @@
   ],
   "footer": {
     "socials": {
-      "github": "https://github.com/l0ng-ai/openidea",
-      "discord": "https://discord.gg/AsZqMgxZm"
+      "github": "https://github.com/simewei/openidea-mcpp"
     }
   }
 }

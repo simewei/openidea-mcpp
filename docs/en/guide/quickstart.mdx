@@ -1,13 +1,15 @@
 ---
 title: "Quickstart"
-description: "Open a project, let it index, find your way around, then run and debug it."
+description: "Create or open an MCPP project, build an application and debug it with LLDB."
 ---
 
-This page takes you from a fresh install to running and debugging a project. Shortcuts are for the default keymap: macOS first, then Windows and Linux.
+## Create an MCPP project
 
-## Open a project
+On the welcome screen, choose **New Project** and select **MCPP**. Choose an application to run your first program or a module library to create a module for other programs to import. The wizard checks for a compiler and the command-line tools. See [Install](/en/guide/install).
 
-OpenIDEA opens a folder as a project. Any of these works:
+## Open an existing project
+
+Open the folder containing `mcpp.toml`. If the same folder also contains `CMakeLists.txt`, select the build system to use. You can switch later with **Choose Build System…**.
 
 - On the Welcome screen, click **Open** and choose the folder, or drop the folder onto the window.
 - Use **File › Open…** (`⌥⇧⌘O` on macOS).
@@ -30,7 +32,7 @@ Manage trusted projects and trusted folders later in **Settings › Security ›
 
 After the project opens, the status bar shows an **Indexing** task with the number of files and symbols. Navigation by symbol and code insight need the index, so it can't be cancelled; on most projects it takes a few seconds.
 
-When a language needs a language server that isn't installed, a notification names it and offers **Install**. Manage servers in **Settings › Languages & Frameworks › Language Servers**. See [Languages](/en/languages/index) for what each language uses.
+Check MCPP, `mcpp-ide` and `mcppls` under **Settings › Languages & Frameworks › Language Servers**. See [C and C++](/en/languages/cpp) for module navigation and code completion.
 
 ## Find things
 
@@ -52,7 +54,7 @@ In the Project tool window, **Options › Appearance › File Details** shows ea
 
 ## Run
 
-OpenIDEA detects what can run in your project and shows a run icon in the gutter next to entry points and tests.
+Select an application target or `MCPP · run` in the toolbar and click **Run**. Use `MCPP · build` for a module library and `MCPP · test` for the test suite.
 
 - Click the gutter icon and choose **Run '…'**, or put the caret in the code and press `⌃⇧R` / `Ctrl+Shift+F10` (**Run Context Configuration**).
 - Choose a configuration in the toolbar and press `⌃R` / `Shift+F10` to run it again.
@@ -68,7 +70,7 @@ Output appears in the **Run** tool window (`⌘4` / `Alt+4`); `⌘F2` / `Ctrl+F2
 3. When the breakpoint hits, the **Debug** tool window shows frames and variables. Step with `F8` (Step Over), `F7` (Step Into) and `⇧F8` / `Shift+F8` (Step Out); resume with `F9` (on macOS also `⌥⌘R`).
 4. Evaluate an expression with `⌥F8` / `Alt+F8`.
 
-If the language's debugger isn't installed yet, OpenIDEA offers to install it and then starts the session. See [Debugging](/en/guide/debugging).
+Local debugging requires `lldb-dap`. See [Debugging](/en/guide/debugging).
 
 ## Next steps
 
