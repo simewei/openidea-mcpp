@@ -1,4 +1,5 @@
 {
+  "Clean MCPP Project": "清理 MCPP 构建产物",
   "Download and Continue": "下载并继续",
   "Could not refresh C++ modules in {name}.": "无法刷新 {name} 的 C++ 模块",
   "MCPP is preparing modules for {name}…": "MCPP 正在为 {name} 准备模块…",

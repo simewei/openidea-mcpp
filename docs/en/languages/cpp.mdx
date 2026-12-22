@@ -21,6 +21,7 @@ The outline of Objective-C files lists `@interface`, `@implementation` and `@pro
 1. Open the directory containing `mcpp.toml`. Review the project before trusting it and select MCPP. See the [quickstart](/en/guide/quickstart) to create a new project.
 2. Select a workspace member in the **MCPP** tool window. Use **Modules** to find interfaces, implementations and references. Add dependencies under **Libraries**. Inspect module and package graphs and compilation times under **Project**.
 3. Save the manifest and select an executable to run or debug with `lldb-dap`. For a module library, select `MCPP · build`. To run one case, click the gutter icon beside its `UTest` declaration.
+4. Choose **Build › Clean MCPP Project** or run the member’s `MCPP · clean` configuration. This removes the member’s entire `target/` directory and keeps the global cache.
 
 When you open a C++ file, `mcppls` reads the build settings offline. If a toolchain or dependency is missing, choose **Download and Continue** in the notification to allow a one-time download. The editor then refreshes the modules automatically, even before the first application build.
 

@@ -673,6 +673,7 @@ export function activate(): () => void {
     watchTestRuns(),
     // A build refreshes the window once it has listed the tests.
     onBuildCompleted((e) => {
+      if (e.system === "mcpp" && e.kind === "clean") scheduleReload();
       if (useUnitTests.getState().loaded && e.system === "dotnet") void discover();
     }),
     useProject.subscribe((s, prev) => {

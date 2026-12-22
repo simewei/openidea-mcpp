@@ -41,6 +41,7 @@ import { executeAction } from "@/platform/actions";
 import { workflowSettings } from "@/platform/workflowSettings";
 import {
   maybeEditorService,
+  notifyBuildCompleted,
   notifications,
   stripTransientPluginParams,
   toolWindowService,
@@ -1793,6 +1794,21 @@ function finishSession(sessionId: string, code: number | null) {
         }
       }
       patchSession(sessionId, { status: "finished", exitCode: code, endedAt: Date.now() });
+      const { config } = session;
+      if (
+        code === 0 &&
+        !getSession(sessionId)?.stopped &&
+        config.kind === "mcpp" &&
+        config.args[0] === "clean" &&
+        config.cwd
+      ) {
+        notifyBuildCompleted({
+          kind: "clean",
+          system: "mcpp",
+          file: config.cwd,
+          userInitiated: !session.backgroundCheck,
+        });
+      }
       if (session.config.kind === "tomcat") onTomcatSessionExit(sessionId, code, !!getSession(sessionId)?.stopped);
       bump(sessionId);
       if (!session.backgroundCheck) notifyExit(sessionId, code);

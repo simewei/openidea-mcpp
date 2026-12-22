@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setFileDiagnostics } from "@/editor/lsp/diagnostics";
 import { setContext } from "@/platform/context";
-import { executeAction, getAction } from "@/platform/actions";
+import { executeAction, getAction, registerAction } from "@/platform/actions";
 import { emitLocalIdeEvent, type RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import {
@@ -10,6 +10,7 @@ import {
   notifications,
   provideRunConfigurationChecks,
   provideNotificationService,
+  useMenuSlotItems,
 } from "@/workbench/contributions";
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
 import { createElement } from "react";
@@ -459,6 +460,46 @@ it("expires module downloads after recovery, server removal or loss of trust", (
   expect(mocks.expire).toHaveBeenCalledTimes(3);
   for (const [notice] of mocks.notify.mock.calls) notice.actions[0].run();
   expect(mocks.describe).not.toHaveBeenCalled();
+});
+
+it("cleans only the selected MCPP member and drops the menu when trust is lost", async () => {
+  const clean = (root: string) => ({
+    ...config(root),
+    args: ["clean"],
+    params: { mcppRoot: root, mcppAction: "clean" },
+  });
+  configs = [clean("/app"), clean("/app/lib")];
+  refresh();
+  const run = vi.fn();
+  const off = registerAction({ id: "run.runConfig", title: "Run", run });
+  setContext("projectOpen", true);
+  try {
+    expect(useMenuSlotItems.getState().slots.mcppBuild).toContainEqual(
+      expect.objectContaining({ action: "mcpp.clean" }),
+    );
+    setContext("run.mcppBuild", "/app/lib");
+    await executeAction("mcpp.clean");
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ arg: configs[1] }));
+    setContext("run.mcppBuild", "/app");
+    await executeAction("mcpp.clean");
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ arg: configs[0] }));
+    setContext("build.running", true);
+    expect(await executeAction("mcpp.clean")).toBe(false);
+    setContext("build.running", false);
+    setContext("run.mcppBuild", "/other");
+    expect(await executeAction("mcpp.clean")).toBe(false);
+    const revision = useMcpp.getState().revision;
+    notifyBuildCompleted({ kind: "clean", system: "mcpp", file: "/app", userInitiated: true });
+    expect(useMcpp.getState().revision).toBe(revision + 1);
+    expect(mocks.servers).not.toHaveBeenCalled();
+    project(false);
+    expect(useMenuSlotItems.getState().slots.mcppBuild).toEqual([]);
+    expect(getAction("mcpp.clean")).toBeUndefined();
+  } finally {
+    off();
+    setContext("run.mcppBuild", null);
+    setContext("build.running", false);
+  }
 });
 
 it("refreshes only the matching MCPP server after building a newly added module", async () => {

@@ -4,6 +4,7 @@ import { executeAction, getAction, isActionEnabled } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import type { RunConfig } from "@/platform/ipc";
 import {
+  onBuildCompleted,
   useDebugRunSessions,
   providePluginTestSelector,
   provideNotificationService,
@@ -488,6 +489,29 @@ describe("plugin test selection launches", () => {
       dispose();
     }
   });
+});
+
+it.each([0, 1])("refreshes MCPP after a successful clean (exit %s)", async (code) => {
+  const completed = vi.fn();
+  const off = onBuildCompleted(completed);
+  try {
+    const clean = config("mcpp:clean", { kind: "mcpp", command: "mcpp", args: ["clean"], cwd: "/app/lib" });
+    const session = (await startRun(clean))!;
+    const runId = 4322;
+    useRun.setState({ sessions: [{ ...session, runId }] });
+    onRunExited(runId, code);
+    await vi.waitFor(() => expect(useRun.getState().sessions[0]?.status).toBe("finished"));
+    if (code === 0)
+      expect(completed).toHaveBeenCalledExactlyOnceWith({
+        system: "mcpp",
+        kind: "clean",
+        file: "/app/lib",
+        userInitiated: true,
+      });
+    else expect(completed).not.toHaveBeenCalled();
+  } finally {
+    off();
+  }
 });
 
 describe("MCPP test programs", () => {

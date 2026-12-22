@@ -8,7 +8,7 @@ import {
 } from "@/editor/api";
 import { diagnosticsFor } from "@/editor/lsp/diagnostics";
 import { choosePath } from "@/platform/choosePath";
-import { registerAction } from "@/platform/actions";
+import { executeAction, registerAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { call, commands, isCancelled, nextRequestId, type McppDependencyAction, type RequestId } from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
@@ -37,6 +37,7 @@ import { upsertTaskSoon } from "@/workbench/tasks";
 const id = "mcpp.addLibrary";
 const title = "Add MCPP Library…";
 const manageTitle = "Manage MCPP Dependencies…";
+const cleanTitle = "Clean MCPP Project";
 export const manifestOf = (root: string) => root.replace(/\/$/, "") + "/mcpp.toml";
 
 function projectRoots() {
@@ -52,6 +53,13 @@ function projectRoots() {
     if (root && folders.some((folder) => isSameOrInside(root, folder))) roots.add(ipcPath(root));
   }
   return [...roots].filter((root) => !excluded.has(root));
+}
+
+function cleanConfig(root: unknown) {
+  if (typeof root !== "string" || !useMcpp.getState().roots.includes(root)) return;
+  return runConfigurationChecks()
+    ?.configurations()
+    .find((c) => c.detected && c.kind === "mcpp" && c.params?.mcppAction === "clean" && c.cwd === root);
 }
 
 async function savedManifest(manifest: string, signal: AbortSignal) {
@@ -281,10 +289,24 @@ export function activate() {
       };
     }
     const off = [
-      onBuildCompleted(({ system, file }) => {
+      registerAction({
+        id: "mcpp.clean",
+        title: cleanTitle,
+        category: "Build",
+        keywords: ["mcpp clean", "target"],
+        when: "projectOpen && !build.running",
+        enabled: ({ ctx, arg }) => !!cleanConfig(arg ?? ctx["run.mcppBuild"]),
+        async run({ ctx, arg }) {
+          const config = cleanConfig(arg ?? ctx["run.mcppBuild"]);
+          if (config) await executeAction("run.runConfig", config);
+        },
+      }),
+      registerMenuSlotItem("mcppBuild", { action: "mcpp.clean", label: cleanTitle }),
+      onBuildCompleted(({ system, file, kind }) => {
         if (system !== "mcpp") return;
         const root = ipcPath(file ?? useProject.getState().project?.root ?? "");
         if (root === useMcpp.getState().root) refresh();
+        if (kind === "clean") return;
         // A newly added module may be missing from the running server's compilation database.
         const ctx = activeEditor()?.ctx;
         if (!ctx || ctx.language !== "cpp" || owner(ctx.path) !== root) return;

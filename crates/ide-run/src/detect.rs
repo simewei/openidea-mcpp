@@ -2133,6 +2133,17 @@ mod mcpp_tests {
         let configs = detect();
         assert!(configs.iter().all(|c| matches!(c.kind.as_str(), "mcpp" | "cmake")));
         assert_eq!(configs.iter().filter(|c| c.kind == "mcpp" && c.is_test).count(), 2);
+        let clean = |c: &&RunConfig| c.kind == "mcpp" && c.args == ["clean"];
+        let member = root.join("src/intro");
+        let cleaners = configs.iter().filter(clean).collect::<Vec<_>>();
+        assert_eq!(cleaners.len(), 1);
+        let item = cleaners[0];
+        assert_eq!(item.command, "mcpp");
+        assert_eq!(item.cwd.as_deref(), Some(member.as_path()));
+        assert_eq!(item.extras.params["mcppRoot"], ide_core::ipc_path::to_ipc(&member));
+        assert_eq!(item.extras.params["mcppAction"], "clean");
+        assert_eq!(item.extras.target.as_deref(), Some(""));
+        assert!(!item.is_test && item.debug_adapter.is_none());
         assert!(
             configs
                 .iter()
@@ -2143,11 +2154,15 @@ mod mcpp_tests {
         fs::create_dir(root.join(".openidea")).unwrap();
         let choice = root.join(".openidea/build-system.local");
         fs::write(&choice, "mcpp").unwrap();
+        let selected = detect();
+        assert_eq!(selected.iter().filter(clean).count(), 2);
+        assert!(selected.iter().any(|c| c.id == "mcpp:clean" && c.cwd.as_deref() == Some(root)));
         assert!(
             detect().iter().any(|c| c.kind == "mcpp" && c.debug_adapter.is_some() && c.cwd.as_deref() == Some(root))
         );
         fs::write(&choice, "cmake").unwrap();
         let cmake = detect();
+        assert_eq!(cmake.iter().filter(clean).count(), 1);
         assert!(
             cmake
                 .iter()

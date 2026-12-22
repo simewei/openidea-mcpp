@@ -484,7 +484,7 @@ export function selectPluginTests(config: string, tests: string[][]) {
 }
 
 export interface BuildCompletedEvent {
-  kind: "compileFile" | BuildKind;
+  kind: "compileFile" | "clean" | BuildKind;
   file: string | null;
   system: string;
   userInitiated: boolean;

@@ -130,6 +130,12 @@ pub(super) fn detect(root: &Path, dir: &Path, choice: &str, out: &mut Vec<RunCon
     }
     out.push(make("build", None));
     out.push(make("test", None));
+    if choice == "mcpp" {
+        let mut clean = make("clean", None);
+        // Clean the member on its project host, even with a default SSH run target.
+        clean.extras.target = Some(String::new());
+        out.push(clean);
+    }
 }
 
 #[cfg(test)]

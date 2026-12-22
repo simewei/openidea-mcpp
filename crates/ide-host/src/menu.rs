@@ -183,6 +183,8 @@ pub const XCODE_BUILD_MENU: &str = "build.xcode";
 pub const DYNAMIC_CMAKE_BUILD: &str = "cmakeBuild";
 /// Id (and `menu.` label key) of the Build › CMake submenu.
 pub const CMAKE_BUILD_MENU: &str = "build.cmake";
+/// The selected MCPP member's clean action, next to Build Project.
+pub const DYNAMIC_MCPP_BUILD: &str = "mcppBuild";
 
 /// The submenu (id, English label) a dynamic slot is shown as when it has items, followed by a
 /// separator; `None`: its items are listed in place.
@@ -668,6 +670,7 @@ pub fn spec(os: Os) -> Vec<Entry> {
             Entry::Dynamic(DYNAMIC_CMAKE_BUILD),
             act("build.buildProject", "Build Project"),
             act("build.buildModule", "Build Module"),
+            Entry::Dynamic(DYNAMIC_MCPP_BUILD),
             #[cfg(feature = "full")]
             act("build.compileFile", "Recompile"),
             act("build.rebuildProject", "Rebuild Project"),

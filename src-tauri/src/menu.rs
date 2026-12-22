@@ -1538,6 +1538,7 @@ mod tests {
                     DYNAMIC_FLUTTER_BUILD,
                     DYNAMIC_XCODE_BUILD,
                     DYNAMIC_CMAKE_BUILD,
+                    DYNAMIC_MCPP_BUILD,
                     DYNAMIC_PLUGIN_TOOLS,
                     DYNAMIC_LAYOUTS
                 ],
