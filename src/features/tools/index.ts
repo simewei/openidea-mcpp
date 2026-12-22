@@ -56,7 +56,7 @@ export function activate(): () => void {
         title: "Language Servers…",
         category: "Tools",
         icon: "package",
-        keywords: ["lsp", "install", "debugger", "adapter", "mcpp", "mcpp-ide", "mcppls", "clangd"],
+        keywords: ["lsp", "install", "debugger", "adapter", "mcpp", "mcpp-ide", "mcppls", "clangd", "gopls"],
         run: ({ arg }) =>
           void executeAction(
             "file.settings",

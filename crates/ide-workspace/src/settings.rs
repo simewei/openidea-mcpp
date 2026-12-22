@@ -770,6 +770,11 @@ impl SettingsStore {
         let mut cursor = &defaults;
         let mut map_entry = false;
         for (i, seg) in segments.iter().enumerate() {
+            // Server names remain arbitrary even when a built-in server has defaults.
+            if i == 1 && segments[0] == "languageServers" {
+                map_entry = segments.len() == 2;
+                break;
+            }
             match cursor.get(seg) {
                 Some(next) => cursor = next,
                 // An entry of a map setting (`languageServers.rust-analyzer`): the merge below validates it.
@@ -1898,6 +1903,24 @@ mod tests {
     }
 
     #[test]
+    fn gopls_requires_explicit_opt_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path();
+        let proj = cfg.join("project");
+        std::fs::write(cfg.join("settings.toml"), "[languageServers.gopls]\ncommand = 'my-gopls'\n").unwrap();
+        let store = SettingsStore::load(cfg, Some(&proj));
+        let key = "languageServers.gopls.enabled";
+        assert!(!store.effective().language_servers["gopls"].enabled);
+        store.set(SettingsScope::Global, key, json!(true)).unwrap();
+        assert!(SettingsStore::load(cfg, Some(&proj)).effective().language_servers["gopls"].enabled);
+        assert!(!store.set(SettingsScope::Project, key, json!(false)).unwrap().language_servers["gopls"].enabled);
+        assert!(store.set(SettingsScope::Project, key, json!(null)).unwrap().language_servers["gopls"].enabled);
+        let reset = store.set(SettingsScope::Global, key, json!(null)).unwrap();
+        assert!(!reset.language_servers["gopls"].enabled);
+        assert_eq!(reset.language_servers["gopls"].command, "my-gopls");
+    }
+
+    #[test]
     fn set_preserves_comments_and_validates() {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = tmp.path().join("cfg");
@@ -1956,7 +1979,7 @@ mod tests {
             ide_core::error::ErrorKind::InvalidInput
         );
         let s = store.set(SettingsScope::Global, "languageServers.rust-analyzer", json!(null)).unwrap();
-        assert!(s.language_servers.is_empty());
+        assert_eq!(s.language_servers, Settings::default().language_servers);
         // New parent tables stay implicit: no empty `[languageServers]` header.
         let fresh = tmp.path().join("fresh");
         let s = SettingsStore::load(&fresh, None)

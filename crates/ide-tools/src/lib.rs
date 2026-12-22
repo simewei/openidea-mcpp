@@ -1144,6 +1144,7 @@ impl Tools {
             "mcpp-ide",
             "mcppls",
             "clangd",
+            "gopls",
             "clang-format",
             "clang-tidy",
             "lldb-dap",

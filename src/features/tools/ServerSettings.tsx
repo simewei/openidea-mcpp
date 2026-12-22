@@ -22,6 +22,7 @@ import {
   parseJsonObject,
   parseList,
   SERVER_NAME,
+  serverEnabledByDefault,
   serverKey,
   toolPathKey,
   type ServerEntry,
@@ -379,12 +380,9 @@ export function ToolSettings({ tool }: { tool: ToolInfo }) {
   );
 }
 
-/**
- * Stages a server on or off. On is the default, so only a project spells it out
- * (to win over a global "off").
- */
 export function setServerEnabled(form: ReturnType<typeof useSettingsForm>, name: string, on: boolean) {
-  form.set(serverKey(name, "enabled"), on ? (form.scope === "project" ? true : null) : false);
+  const defaultOn = serverEnabledByDefault(name);
+  form.set(serverKey(name, "enabled"), form.scope === "global" && on === defaultOn ? null : on);
 }
 
 /**

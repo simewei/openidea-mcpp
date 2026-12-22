@@ -1,6 +1,7 @@
 import { lazyPage } from "./lazyPage";
 import type { PageSpec } from "./spec";
 
+const GoPage = lazyPage("languages.go", () => import("../languages/LanguagePages").then((m) => m.GoPage));
 const XcodePage = lazyPage("languages.swift", () => import("../languages/XcodePage").then((m) => m.XcodePage));
 const MarkdownPage = lazyPage("languages.markdown", () =>
   import("../languages/MarkdownPage").then((m) => m.MarkdownPage),
@@ -28,6 +29,16 @@ export const LANGUAGE_PAGES: PageSpec[] = [
     order: 399,
     keywords: ["xcode", "xcode-select", "xcrun", "developer_dir", "sourcekit-lsp", "xcodebuild", "lldb-dap", "C++"],
     component: XcodePage,
+  },
+  {
+    id: "languages.go",
+    title: "Go",
+    group: LANGUAGES_GROUP,
+    projectScope: true,
+    defaultScope: "project",
+    order: 401,
+    keywords: ["Go SDK", "GOROOT", "GOPATH", "gofumpt"],
+    component: GoPage,
   },
   {
     id: "python",

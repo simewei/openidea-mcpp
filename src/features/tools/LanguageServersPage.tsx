@@ -43,7 +43,7 @@ import {
   useLanguageChoices,
 } from "./ServerSettings";
 import { runningServer, serverChoiceToggles, serverChoiceValue, VUE_HYBRID_SERVERS } from "./serverChoice";
-import { serverKey, type ServerEntry } from "./serverConfig";
+import { serverEnabledByDefault, serverKey, type ServerEntry } from "./serverConfig";
 import {
   cancelInstall,
   checkToolUpdates,
@@ -164,12 +164,14 @@ function popularity(name: string): number {
 /** One entry per language the tools serve, in name order; tools serving none come last. */
 export function groupByLanguage(tools: readonly ToolInfo[], locale?: string): LanguageEntry[] {
   const byName = new Map<string, ToolInfo[]>();
-  for (const t of tools)
-    for (const lang of MCPP_TOOLS.has(t.name) ? ["MCPP"] : t.languages.length ? t.languages : [OTHER]) {
+  for (const t of tools) {
+    const languages = MCPP_TOOLS.has(t.name) ? ["MCPP"] : t.name === "gopls" ? ["Go"] : t.languages;
+    for (const lang of languages.length ? languages : [OTHER]) {
       const list = byName.get(lang) ?? [];
       list.push(t);
       byName.set(lang, list);
     }
+  }
   return [...byName]
     .sort(([a], [b]) =>
       a === "MCPP" || b === OTHER ? -1 : b === "MCPP" || a === OTHER ? 1 : a.localeCompare(b, locale),
@@ -577,7 +579,7 @@ function LanguageDetails({
   const [tone, stateLabel] = STATE_BADGE[language.state];
   const installable = language.missing.filter((t) => t.canInstall && !jobs[t.name]);
   const count = installable.length;
-  const disabled = (t: ToolInfo) => servers[t.name]?.enabled === false;
+  const disabled = (t: ToolInfo) => !(servers[t.name]?.enabled ?? serverEnabledByDefault(t.name));
   const selected = language.tools.find((t) => t.name === selectedTool) ?? language.tools[0] ?? null;
   const pane = useRef<HTMLDivElement>(null);
   // The tool's row is already listed; its details open under its table.

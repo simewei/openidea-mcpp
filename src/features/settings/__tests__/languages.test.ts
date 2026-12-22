@@ -446,6 +446,7 @@ describe("language pages", () => {
       "Xcode",
       "Markdown",
       "JSON Schema Mappings",
+      "Go",
       "Python",
       "Prettier",
       "oxfmt",

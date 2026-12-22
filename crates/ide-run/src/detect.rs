@@ -182,6 +182,7 @@ pub(crate) fn detect_cpp(
         detect_projects(root, &["Makefile", "makefile", "GNUmakefile"], detect_make, &skip, &mut out);
         detect_projects(root, &["justfile", "Justfile", ".justfile"], detect_just, &skip, &mut out);
     }
+    detect_go(root, skip_dir, &mut out);
     crate::external::detect(root, &mut out);
     out
 }
@@ -2107,6 +2108,23 @@ mod tests {
 #[cfg(test)]
 mod mcpp_tests {
     use super::*;
+
+    #[test]
+    fn mcpp_edition_detects_go_workspace_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("app")).unwrap();
+        fs::write(root.join("app/go.mod"), "module example.com/app\n").unwrap();
+        fs::write(root.join("app/main.go"), "package main\nfunc main() {}\n").unwrap();
+        fs::write(root.join("go.work"), "go 1.22\nuse ./app\n").unwrap();
+        let configs = detect_cpp(root, &Default::default(), &[], &|_| false);
+        assert!(
+            configs
+                .iter()
+                .any(|c| c.command == "go" && c.args == ["run", "."] && c.cwd.as_deref() == Some(Path::new("app")))
+        );
+        assert!(configs.iter().any(|c| c.command == "go" && c.args == ["test", "./..."]));
+    }
 
     #[test]
     fn mcpp_routes_members_without_importing_sibling_toolchains() {

@@ -225,6 +225,10 @@ impl Smoke {
         }
         let events: Events = Arc::default();
         let app = tmp.path().join("app");
+        let mut config = common::host_config(&app);
+        if language == "go" {
+            config.languages = Arc::new(ide_language::LanguageRegistry::load_cpp(None).unwrap());
+        }
         let host = Arc::new(Host::new(HostConfig {
             sink_for: Box::new({
                 let events = events.clone();
@@ -233,8 +237,13 @@ impl Smoke {
                     Arc::new(move |e: IdeEvent| events.lock().unwrap().push(e))
                 }
             }),
-            ..common::host_config(&app)
+            ..config
         }));
+        if language == "go" {
+            host.global_settings
+                .set(ide_workspace::settings::SettingsScope::Global, "languageServers.gopls.enabled", true.into())
+                .unwrap();
+        }
         if language == "java" {
             // The Java checks assert jdtls diagnostics, actions and restart events.
             host.global_settings

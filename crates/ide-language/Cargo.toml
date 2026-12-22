@@ -9,7 +9,6 @@ license.workspace = true
 full = [
     "dep:tree-sitter-rust",
     "dep:tree-sitter-javascript",
-    "dep:tree-sitter-go",
     "dep:tree-sitter-kotlin-ng",
     "dep:tree-sitter-c-sharp",
     "dep:tree-sitter-fsharp",
@@ -54,7 +53,7 @@ tree-sitter-rust = { version = "0.24.2", optional = true }
 tree-sitter-typescript = "0.23.2"
 tree-sitter-javascript = { version = "0.25.0", optional = true }
 tree-sitter-python = "0.25.0"
-tree-sitter-go = { version = "0.25.0", optional = true }
+tree-sitter-go = "0.25.0"
 tree-sitter-java = "0.23.5"
 tree-sitter-kotlin-ng = { version = "1.1.0", optional = true }
 tree-sitter-c = "0.24.2"
@@ -97,7 +96,6 @@ blake3.workspace = true
 # The grammar catalogue tests cover every bundled language.
 tree-sitter-rust = "0.24.2"
 tree-sitter-javascript = "0.25.0"
-tree-sitter-go = "0.25.0"
 tree-sitter-kotlin-ng = "1.1.0"
 tree-sitter-c-sharp = "0.23.5"
 tree-sitter-fsharp = "0.3.13"

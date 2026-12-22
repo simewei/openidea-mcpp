@@ -1200,7 +1200,10 @@ impl Default for Settings {
             actions_on_save: ActionsOnSaveSettings::default(),
             external_tools: Vec::new(),
             tools: BTreeMap::new(),
-            language_servers: BTreeMap::new(),
+            language_servers: BTreeMap::from([(
+                "gopls".into(),
+                LanguageServerSettings { enabled: false, ..Default::default() },
+            )]),
             tool_downloads: ToolDownloadSettings::default(),
             inspections: InspectionSettings::default(),
             spelling: SpellingSettings::default(),

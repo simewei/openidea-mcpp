@@ -314,10 +314,10 @@ fn cpp_tools_follow_project_markers_and_keep_named_lookup() {
     let tools = env.tools().with_work_dir(Some(env.sys.clone()));
     let langs = langs();
     let list = tools.list_cpp(&langs);
-    for name in ["mcpp", "mcppls", "mcpp-ide", "clangd", "lldb-dap", "git", "gh"] {
+    for name in ["mcpp", "mcppls", "mcpp-ide", "clangd", "gopls", "lldb-dap", "git", "gh"] {
         assert!(list.iter().any(|t| t.name == name), "{name}");
     }
-    assert!(!list.iter().any(|t| matches!(t.name.as_str(), "gopls" | "ninja" | "cmake")));
+    assert!(!list.iter().any(|t| matches!(t.name.as_str(), "ninja" | "cmake")));
     assert!(tools.info("gopls", &langs).is_ok());
     fs::write(env.sys.join("CMakeLists.txt"), "").unwrap();
     assert!(tools.list_cpp(&langs).iter().any(|t| t.name == "ninja"));

@@ -9,6 +9,8 @@ import type { LanguageServerSettings } from "@/bindings";
 export type ServerEntry = Partial<LanguageServerSettings>;
 export type ServerField = keyof LanguageServerSettings;
 
+export const serverEnabledByDefault = (name: string) => name !== "gopls";
+
 /** Settings keys of a server's entry and of a tool's executable. */
 export const serverKey = (name: string, field?: ServerField) =>
   field ? `languageServers.${name}.${field}` : `languageServers.${name}`;

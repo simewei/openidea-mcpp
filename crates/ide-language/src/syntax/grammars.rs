@@ -98,7 +98,6 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_statement", "import_from_statement", "future_import_statement"],
         constructors: &["__init__"],
     },
-    #[cfg(any(test, feature = "full"))]
     Spec {
         name: "go",
         language: tree_sitter_go::LANGUAGE,

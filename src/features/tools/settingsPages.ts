@@ -21,6 +21,8 @@ export function activateSettingsPages(): () => void {
       "mcpp-ide",
       "mcppls",
       "clangd",
+      "Go",
+      "gopls",
       "C++",
     ],
     projectScope: true,

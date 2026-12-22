@@ -29,6 +29,7 @@
 | 2026-12-21 | 056–058 | [首次打开工程时识别 MCPP 模块](#mcpp-module-startup)  | 接续 048、049，按文件历史追溯        |
 | 2026-12-22 | 059     | [清理所选 MCPP 成员的构建产物](#mcpp-clean)           | 接续 046、048，按文件历史追溯        |
 | 2026-12-22 | 060     | [要求 MCPP 2026.12.20.2 或更高版本](#mcpp-version)    | 接续 049、056–059，按文件历史追溯    |
+| 2026-12-22 | 061–062 | [打开 Go 工程并按需启用 gopls](#go-projects)          | 按文件历史追溯                       |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -559,6 +560,20 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 在 macOS 上用 `2026.12.13.2` 核对了库面板、浅色和深色新建窗口的升级提示与创建按钮。用 `2026.12.20.2` 和安装包自带的两个服务验证了应用与模块库创建、依赖增删、构建、运行、LLDB 调试和模块识别。相关 Rust 检查 25 项通过，前端 183 项通过、9 项跳过。运行目标命令用本机 POSIX shell 验证。Windows 和远程主机未实测。
 
 <a id="maintenance"></a>
+
+<a id="go-projects"></a>
+
+## 2026-12-22　打开 Go 工程并按需启用 gopls
+
+### 061　识别 Go 模块和工作区
+
+为了让开发者直接打开已有 Go 工程，桌面版在[语言注册表](crates/ide-language/src/registry.rs)中加载 Go 源码、模块、工作区和模板定义，并启用 [Go 语法解析](crates/ide-language/src/syntax/grammars.rs)。[运行配置](crates/ide-run/src/detect.rs)按 `go.mod` 和 `go.work` 识别主程序和包用例。[Go 设置页](src/features/settings/pages/languages.tsx)可选择 SDK、配置 GOPATH 和 gofumpt。
+
+### 062　按需启用 Go 语言服务器
+
+为了让用户自行决定何时启动代码分析，[默认设置](crates/ide-core/src/settings.rs)关闭 `languageServers.gopls.enabled`。[语言服务器页](src/features/tools/LanguageServersPage.tsx)把 Go 文件共用的开关放在 Go 分组，可全局或按项目设置。[配置读写](crates/ide-workspace/src/settings.rs)保留其他服务器的自定义名称，只指定 gopls 路径时仍默认关闭。
+
+本机通过 139 项前端用例、前端类型检查和 8 项 Rust 用例，覆盖工作区命令、语言识别、旧配置、开关和项目覆盖。在 [go-app](fixtures/go-app) 中执行 `go build ./...` 和 `go test ./...` 均通过。使用桌面版语言列表和 gopls v0.24.0 运行 [language_smoke](crates/ide-host/tests/language_smoke.rs) 的 Go 用例，1 项通过。未在桌面窗口手动操作或验证远程主机。
 
 ## 后续如何记录
 

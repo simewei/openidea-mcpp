@@ -281,7 +281,10 @@ impl LanguageRegistry {
     fn load_builtins(user_dir: Option<&Path>, cpp: bool) -> IdeResult<Self> {
         let mut configs = Vec::new();
         for &(name, src) in BUILTIN {
-            let native = matches!(name, "c" | "cpp" | "objective-c" | "objective-cpp" | "cmake");
+            let native = matches!(
+                name,
+                "c" | "cpp" | "objective-c" | "objective-cpp" | "cmake" | "go" | "gomod" | "gowork" | "gotmpl"
+            );
             if cpp
                 && !native
                 && !matches!(

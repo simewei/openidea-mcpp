@@ -153,7 +153,14 @@ describe("Language Servers page settings", () => {
     // The language is in the label already, so names drop a "(Python)" suffix.
     expect(group.getByText("First available: basedpyright → Pyright → ty → Pyrefly")).toBeInTheDocument();
     const go = await open(user, "Go");
-    expect(go.getByRole("checkbox", { name: "Use gopls" })).toBeInTheDocument();
+    const toggle = go.getByRole("checkbox", { name: "Use gopls" });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(stagedFor("languageServers.gopls.enabled")).toBe(true);
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(stagedFor("languageServers.gopls.enabled")).toBeNull();
+    expect(toggle).not.toBeChecked();
     expect(go.queryByRole("radiogroup")).toBeNull();
   });
 

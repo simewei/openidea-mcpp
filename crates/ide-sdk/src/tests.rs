@@ -1430,6 +1430,22 @@ fn persisting_a_maven_goal_keeps_explicit_options_equal_to_the_defaults() {
 }
 
 #[test]
+fn gopls_in_mcpp_requires_opt_in_for_each_file_type() {
+    let reg = ide_language::LanguageRegistry::load_cpp(None).unwrap();
+    let mut settings = Settings::default();
+    for (file, id) in [("main.go", "go"), ("go.mod", "go.mod"), ("go.work", "go.work"), ("view.gotmpl", "gotmpl")] {
+        let language = reg.detect(Path::new(file), None);
+        assert_eq!(language.as_str(), id);
+        let defined = reg.get(&language).unwrap().language_servers;
+        let servers = |s: &Settings| crate::apply::language_servers(id, &defined, s);
+        assert!(servers(&settings).is_empty());
+        settings.language_servers.get_mut("gopls").unwrap().enabled = true;
+        assert_eq!(servers(&settings)[0].name, "gopls");
+        settings.language_servers.get_mut("gopls").unwrap().enabled = false;
+    }
+}
+
+#[test]
 fn language_server_settings_disable_add_and_override() {
     use crate::apply::{language_servers, server_launch_overrides, server_protocol_overrides, with_custom_servers};
     use ide_core::settings::LanguageServerSettings;

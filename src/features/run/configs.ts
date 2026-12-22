@@ -9,7 +9,7 @@ export function newConfigurationTypes(types: Map<string, RunConfigTypeContributi
   return runConfigTypes(types).filter(
     ({ id }) =>
       id.startsWith("plugin:") ||
-      ["program", "shell", "compound", "unreal", "xcode", "cmake", "mcpp", "make"].includes(id),
+      ["program", "shell", "compound", "unreal", "xcode", "cmake", "mcpp", "make", "go", "go-test"].includes(id),
   );
 }
 
