@@ -144,6 +144,11 @@ impl ide_jsonrpc::Handler for Notifications {
     }
 }
 
+async fn checked_cli(root: &Path, configured: Option<PathBuf>, token: &CancellationToken) -> IdeResult<PathBuf> {
+    let (dir, cancel) = (root.to_owned(), token.clone());
+    super::blocking(move || ide_core::mcpp::checked_path(&dir, configured.as_deref(), Some(&cancel))).await
+}
+
 impl Backend {
     pub(crate) fn stop(&self) {
         for (_, session) in self.sessions.lock().drain() {
@@ -158,7 +163,10 @@ impl Backend {
             return Err(IdeError::invalid("This project does not use MCPP"));
         }
         let settings = project.settings.effective();
-        let tools = ["mcpp-ide", "mcpp"].map(|name| ide_sdk::apply::tool_command(&project.root, &settings, name));
+        let configured = ide_sdk::apply::tool_command(&project.root, &settings, "mcpp");
+        let cli = checked_cli(root, configured, token).await?;
+        project.require_trust()?;
+        let tools = [ide_sdk::apply::tool_command(&project.root, &settings, "mcpp-ide"), Some(cli)];
         if let Some(session) = self.sessions.lock().get(root)
             && session.tools == tools
             && !session.peer.is_closed()
@@ -809,10 +817,9 @@ async fn cli_launch(
     token: &CancellationToken,
 ) -> IdeResult<Launch> {
     use ide_core::cli_process::{CliTool, Decoding};
-    let path = ide_core::tool_path::search_path_in(root);
-    let mcpp = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")
-        .or_else(|| ide_core::tool_path::find_command("mcpp", &path, root))
-        .ok_or_else(|| IdeError::missing_tool("mcpp"))?;
+    let configured = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp");
+    let mcpp = checked_cli(root, configured, token).await?;
+    project.require_trust()?;
     let mut cmd = std::process::Command::new(mcpp);
     cmd.current_dir(root).arg(&args[0]).arg("--print-launch").args(&args[1..]);
     if !program_args.is_empty() {
@@ -960,32 +967,32 @@ pub(super) async fn prepare_run(
             return Err(IdeError::invalid("Expected the selected MCPP test program"));
         }
     }
-    if config.command != "mcpp" {
-        return Ok(());
-    }
-    if let Some(path) = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp") {
-        config.command = path.to_string_lossy().into_owned();
-    }
-    if config.args == ["test"] && !config.extras.params.contains_key("mcppTest") {
-        config.args.extend(["--message-format".into(), "json".into()]);
-        return Ok(());
-    }
-    if test.is_none() && config.args.first().map(String::as_str) != Some("run") {
-        return Ok(());
-    }
     let end = config.args.iter().position(|s| s == "--").unwrap_or(config.args.len());
-    if end > 2 || (end == 2 && config.args[1].starts_with('-')) {
-        return Ok(());
-    }
-    let session = match project.mcpp.get(project, &root, token).await {
-        Ok(s) if s.streaming_launch => Some(s),
-        Ok(_) => None,
-        Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+    let simple = config.command == "mcpp"
+        && (test.is_some() || config.args.first().is_some_and(|arg| arg == "run"))
+        && (end == 1 || (end == 2 && !config.args[1].starts_with('-')));
+    let session = if simple {
+        match project.mcpp.get(project, &root, token).await {
+            Ok(s) if s.streaming_launch => Some(s),
+            Ok(_) => None,
+            Err(e) if e.kind == ide_core::error::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        }
+    } else {
+        None
     };
     let Some(session) = session else {
         if test.is_none() {
-            return Ok(());
+            let configured = if config.command == "mcpp" {
+                if config.args == ["test"] && !config.extras.params.contains_key("mcppTest") {
+                    config.args.extend(["--message-format".into(), "json".into()]);
+                }
+                ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")
+            } else {
+                Some(config.command.clone().into())
+            };
+            config.command = checked_cli(&root, configured, token).await?.to_string_lossy().into_owned();
+            return project.require_trust();
         }
         let launch = cli_launch(project, &root, &config.args, &[], token).await?;
         return apply_launch(project, config, launch, token, output, sink);

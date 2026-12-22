@@ -923,7 +923,7 @@ impl Tools {
         let languages = usage.map(|u| u.languages.clone()).unwrap_or_default();
         let install_hint = usage.and_then(|u| u.install_hint.clone());
         let env_ok = usage.is_none_or(|u| self.required_env_set(u));
-        let info = if let Some(spec) = spec {
+        let mut info = if let Some(spec) = spec {
             let (status, path, version) = self.detect(spec);
             let unavailable_reason = self.unavailable_reason(spec);
             let bundled = matches!(spec.method, Method::Bundled { .. });
@@ -979,6 +979,19 @@ impl Tools {
         };
         if !env_ok {
             return Some(ToolInfo { status: ToolStatus::Missing, path: None, version: None, ..info });
+        }
+        if name == "mcpp"
+            && let Some(path) = info.path.as_deref()
+        {
+            let mut command = self.command(path);
+            if let Some(root) = &self.work_dir {
+                command.current_dir(root);
+            }
+            let version = ide_core::mcpp::version(command, None);
+            info.version = version.as_ref().ok().cloned();
+            if let Err(error) = version.and_then(|found| ide_core::mcpp::check_version(&found)) {
+                info.unavailable_reason = Some(error.message);
+            }
         }
         Some(info)
     }

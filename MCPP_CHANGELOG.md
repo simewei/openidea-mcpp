@@ -28,6 +28,7 @@
 | 2026-12-21 | 054–055 | [MCPP 版项目介绍与桌面界面](#mcpp-identity)           | 接续 053，按文件历史追溯             |
 | 2026-12-21 | 056–058 | [首次打开工程时识别 MCPP 模块](#mcpp-module-startup)  | 接续 048、049，按文件历史追溯        |
 | 2026-12-22 | 059     | [清理所选 MCPP 成员的构建产物](#mcpp-clean)           | 接续 046、048，按文件历史追溯        |
+| 2026-12-22 | 060     | [要求 MCPP 2026.12.20.2 或更高版本](#mcpp-version)    | 接续 049、056–059，按文件历史追溯    |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -544,6 +545,18 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 开发者之前需要打开终端清理构建产物。现在[运行配置](crates/ide-run/src/detect/mcpp.rs)为每个已选用 MCPP 的成员提供 `MCPP · clean`。[构建菜单](crates/ide-host/src/menu.rs)里的“清理 MCPP 构建产物”复用[同一配置](src/features/mcpp/index.ts)，根据工具栏选择确定成员。选择“当前文件”时按文件归属确定成员。命令在工程所在主机执行，删除该成员整个 `target/`，保留全局缓存。
 
 [运行窗口](src/features/run/store.ts)显示命令输出。成功后，[运行目标](src/features/run/index.ts)和当前成员的 MCPP 面板会刷新。在 macOS 上用两个入口分别清理临时工程成员，根工程的产物保留。对“游戏 client”执行实际构建后，清理了 14.1 MiB，面板里的上次构建结果和 108 毫秒的编译记录随即消失。前端 171 项通过、9 项跳过，运行配置 3 项和桌面菜单 1 项通过。Windows 和远程工程未实测。
+
+<a id="mcpp-version"></a>
+
+## 2026-12-22　要求 MCPP 2026.12.20.2 或更高版本
+
+### 060　在执行 MCPP 命令前检查实际版本
+
+旧版 MCPP 从 PATH 复制新版 xlings 的启动程序后，缺少配套的 `xlings.okb`。这时查库可能返回空列表，更新索引和下载依赖会报错 `127`。OpenIDEA 现在通过 [mcpp --version](crates/ide-core/src/mcpp.rs) 检查四段版本号。版本低于 `2026.12.20.2` 或读不到版本时，会停止该次 MCPP 操作。
+
+[新建项目](src/features/app/McppSetup.tsx)显示当前版本与最低要求，检查通过后才能创建。[项目模板](generators/mcpp.toml)使用 PATH 中的命令。[已有工程](crates/ide-host/src/ops/mcpp.rs)可在设置里指定路径，查库、依赖管理、[构建](crates/ide-host/src/ops/build.rs)、运行、清理和调试都会检查实际调用的程序。[语言服务](crates/ide-lsp/src/launch.rs)启动时也会检查版本，并把选定的路径传给 mcppls，避免它从登录终端找到其他版本。[SSH、WSL 和容器](crates/ide-remote/src/target.rs)在运行目标内检查。普通编辑和 CMake 可独立使用。
+
+在 macOS 上用 `2026.12.13.2` 核对了库面板、浅色和深色新建窗口的升级提示与创建按钮。用 `2026.12.20.2` 和安装包自带的两个服务验证了应用与模块库创建、依赖增删、构建、运行、LLDB 调试和模块识别。相关 Rust 检查 25 项通过，前端 183 项通过、9 项跳过。运行目标命令用本机 POSIX shell 验证。Windows 和远程主机未实测。
 
 <a id="maintenance"></a>
 

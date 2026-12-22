@@ -171,7 +171,9 @@ vi.mock("../windows", async (original) => ({
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 beforeEach(() => {
   mocks.toolchains.mockImplementation(() => ok(["llvm 22.1.8"]));
-  mocks.requirements.mockImplementation(() => ok([]));
+  mocks.requirements.mockImplementation((id: string) =>
+    ok(id === "mcpp" ? [{ program: "mcpp", satisfied: true }] : []),
+  );
   mocks.toolsInfo.mockImplementation(() => ok({ status: "onPath" }));
 });
 const nameInput = () => screen.getByLabelText("Name:");
@@ -215,6 +217,23 @@ describe("File › New Project… name and location", () => {
     expect(mocks.create).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("option", { name: "Empty Project" }));
     expect(screen.queryByText(/MCPP · build/)).toBeNull();
+  });
+
+  it("blocks an old MCPP until the minimum release is detected", async () => {
+    const cli = { program: "mcpp", min: "2026.12.20.2" };
+    mocks.requirements
+      .mockImplementationOnce(() => ok([{ ...cli, found: "2026.12.13.2", satisfied: false }]))
+      .mockImplementation(() => ok([{ ...cli, found: cli.min, satisfied: true }]));
+    render(<NewProjectDialog onClose={() => {}} />);
+    await screen.findByRole("option", { name: "MCPP" });
+    expect(createButton()).toBeDisabled();
+    expect(await screen.findByText(/2026.12.13.2 .*Upgrade required/)).toBeVisible();
+    expect(screen.getByText(/requires MCPP 2026.12.20.2/)).toBeVisible();
+    expect(mocks.toolchains).not.toHaveBeenCalled();
+    expect(createButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/2026.12.20.2 .*Detected/)).toBeVisible();
+    expect(createButton()).toBeEnabled();
   });
 
   it("explains how to install the required CLI and distinguishes an unavailable check", async () => {
@@ -308,7 +327,7 @@ describe("File › New Project… name and location", () => {
     fireEvent.change(nameInput(), { target: { value: "bad name" } });
     expect(createButton()).toBeDisabled();
     fireEvent.change(nameInput(), { target: { value: "score.123" } });
-    expect(createButton()).toBeEnabled();
+    await waitFor(() => expect(createButton()).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Module library" }));
     expect(createButton()).toBeDisabled();
     fireEvent.change(nameInput(), { target: { value: "score.lib-2" } });

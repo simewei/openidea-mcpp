@@ -57,7 +57,7 @@ import {
 } from "./store";
 import { downloadAllToolUpdates } from "./autoUpdate";
 import styles from "./LanguageServersPage.module.css";
-import { LOCALES, resolveLocale, tx, useI18n } from "@/platform/i18n";
+import { LOCALES, resolveLocale, tx, txTemplate, useI18n } from "@/platform/i18n";
 
 const STATUS_TONE: Record<ToolInfo["status"], "success" | "accent" | "warning"> = {
   installed: "success",
@@ -241,7 +241,8 @@ function JobRow({ tool, job }: { tool: ToolInfo; job: InstallJob }) {
 /** "1.40.2 · On PATH", or the status alone. */
 function statusText(tool: ToolInfo, pending: boolean): string {
   if (pending) return tx("New");
-  const status = tx(STATUS_LABEL[tool.status]);
+  const status =
+    tool.name === "mcpp" && tool.unavailableReason ? tx("Upgrade required") : tx(STATUS_LABEL[tool.status]);
   return tool.version ? `${tool.version} · ${status}` : status;
 }
 
@@ -488,6 +489,11 @@ function ToolDetails({ tool, language, pending }: { tool: ToolInfo; language: st
       </div>
       {shared.length > 0 && (
         <div className={styles.comment}>{tx`Also used for ${others}; settings apply to all of them.`}</div>
+      )}
+      {tool.name === "mcpp" && tool.unavailableReason && (
+        <div className={styles.error} role="alert">
+          {txTemplate(tool.unavailableReason)}
+        </div>
       )}
       {update && !job && (
         <div className={styles.notice} role="note">

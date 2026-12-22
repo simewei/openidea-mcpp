@@ -1512,6 +1512,15 @@ pub fn configure_server_with_trust(
     let name = cfg.name.clone();
     let name = name.as_str();
 
+    if matches!(name, "mcppls" | "mcpp-ide")
+        && let Some(cli) = tool_command(root, s, "mcpp")
+    {
+        if name == "mcpp-ide" {
+            merge_init_options(cfg, json!({"settings": {"mcpp.path": cli}}));
+        } else if !cfg.args.iter().any(|arg| arg == "--mcpp" || arg.starts_with("--mcpp=")) {
+            cfg.args.extend(["--mcpp".into(), cli.to_string_lossy().into_owned()]);
+        }
+    }
     if PYTHON_SERVERS.contains(&name) {
         let python = python_server_interpreter(root, server_root, s);
         if let Some(python) = python {

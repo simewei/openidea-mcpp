@@ -50,7 +50,8 @@ function CommandLine({ command }: { command: string }) {
   );
 }
 
-function InstallSteps({ hasCli, hasCompiler }: { hasCli: boolean; hasCompiler: boolean }) {
+function InstallSteps({ cli, hasCompiler }: { cli?: Requirement; hasCompiler: boolean }) {
+  const hasCli = !!cli?.satisfied;
   const tx = useTx();
   const os = hostOs();
   const windows = os === "windows";
@@ -64,7 +65,7 @@ function InstallSteps({ hasCli, hasCompiler }: { hasCli: boolean; hasCompiler: b
       </div>
       {!hasCli && (
         <>
-          <strong>{tx("1. Install MCPP")}</strong>
+          <strong>{cli?.found ? tx("1. Upgrade MCPP") : tx("1. Install MCPP")}</strong>
           {windows ? (
             <>
               <div>{tx("If xlings is missing, install it first, then reopen PowerShell.")}</div>
@@ -124,7 +125,15 @@ export function McppGuide({
   const backend = useMcppTool("mcpp-ide");
   const language = useMcppTool("mcppls");
   const cli = requirements?.find((r) => r.program === "mcpp");
-  const status = !requirements ? "Checking…" : !cli ? "Unknown" : cli.satisfied ? "Detected" : "Missing";
+  const status = !requirements
+    ? "Checking…"
+    : !cli
+      ? "Unknown"
+      : cli.satisfied
+        ? "Detected"
+        : cli.found
+          ? "Upgrade required"
+          : "Missing";
   const remote = useRemote((s) => s.session);
   const supported = !remote || remote.commands.includes("scaffold_mcpp_toolchains");
   const [inventory, setTools] = useState<string[] | null>();
@@ -152,7 +161,9 @@ export function McppGuide({
       </div>
       <div aria-live="polite">
         <div>
-          {tx("mcpp (required to create projects)")} · {tx(status)}
+          {tx("mcpp (required to create projects)")} · {cli?.found && `${cli.found} · `}
+          {tx(status)}
+          {cli?.min && <div>{tx`OpenIDEA requires MCPP ${cli.min} or later.`}</div>}
         </div>
         {cli?.satisfied && (
           <div>
@@ -193,7 +204,7 @@ export function McppGuide({
         >
           {tx("Set up MCPP and the compiler")}
         </Button>
-        {open && <InstallSteps hasCli={!!cli?.satisfied} hasCompiler={!!tools?.length} />}
+        {open && <InstallSteps cli={cli} hasCompiler={!!tools?.length} />}
       </div>
       {cli?.satisfied && (
         <div className={styles.fieldHint}>

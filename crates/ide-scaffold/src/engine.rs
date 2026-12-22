@@ -159,6 +159,9 @@ fn check_requirement(
         Err(_) => (None, None),
     };
     let found = found_path.as_ref().and_then(|path| {
+        if owner.is_none() && program == "mcpp" {
+            return ide_core::mcpp::version(tools.command(path), None).ok();
+        }
         if r.version_args.is_empty() {
             return Some(String::new());
         }
@@ -340,6 +343,11 @@ fn run_step(
         Cwd::Parent => project.parent().unwrap_or(project).to_path_buf(),
     };
     let mut cmd = tools.command(&program);
+    if owner.is_none() && argv[0] == "mcpp" {
+        cmd.current_dir(&cwd);
+        ide_core::mcpp::require(cmd, Some(cancel))?;
+        cmd = tools.command(&program);
+    }
     cmd.args(&argv[1..]).current_dir(cwd);
     // Official CLIs take their defaults instead of asking when they see a CI run.
     cmd.env("CI", "1").env("NO_COLOR", "1").env("FORCE_COLOR", "0").env("npm_config_yes", "true");

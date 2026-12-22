@@ -175,7 +175,31 @@ impl Launcher for ProcessLauncher {
             .map(|peer| (peer, None));
         }
         let binary = binary.ok_or(LaunchError::Missing)?;
-        Peer::spawn(&binary.to_string_lossy(), &config.args, root, &env, handler, on_stderr)
+        let mut args = std::borrow::Cow::Borrowed(&config.args);
+        if matches!(config.name.as_str(), "mcppls" | "mcpp-ide") {
+            let configured = mcpp_command(config);
+            let cli = configured.unwrap_or("mcpp");
+            let program = ide_core::tool_path::find_command(cli, &search, root).ok_or_else(|| {
+                LaunchError::Config(format!(
+                    "Install MCPP {} or later and add mcpp to PATH.",
+                    ide_core::mcpp::MIN_VERSION
+                ))
+            })?;
+            let mut command = std::process::Command::new(&program);
+            command.current_dir(root).envs(env.iter().map(|(k, v)| (k, v)));
+            ide_core::mcpp::require(command, Some(cancel)).map_err(|e| LaunchError::Config(e.message))?;
+            // mcppls otherwise searches the login shell again and can select a different mcpp.
+            if config.name == "mcppls" {
+                if configured.is_none() {
+                    args.to_mut().extend(["--mcpp".into(), program.to_string_lossy().into_owned()]);
+                }
+                if !config.args.iter().any(|arg| arg == "--tool-environment" || arg.starts_with("--tool-environment="))
+                {
+                    args.to_mut().extend(["--tool-environment".into(), "editor".into()]);
+                }
+            }
+        }
+        Peer::spawn(&binary.to_string_lossy(), &args, root, &env, handler, on_stderr)
             .map(|peer| (peer, Some(binary.clone())))
             .map_err(|e| LaunchError::Failed(format!("failed to start {}: {e}", binary.display())))
     }
@@ -189,6 +213,22 @@ impl Launcher for ProcessLauncher {
         }
         ide_core::tool_path::find_command(&config.command, &server_search_path(config, root), root).is_some()
     }
+}
+
+fn mcpp_command(config: &LanguageServerConfig) -> Option<&str> {
+    if config.name == "mcpp-ide" {
+        return config.initialization_options.as_ref()?.get("settings")?.get("mcpp.path")?.as_str();
+    }
+    let mut args = config.args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--mcpp" {
+            return args.next().map(String::as_str);
+        }
+        if let Some(path) = arg.strip_prefix("--mcpp=") {
+            return Some(path);
+        }
+    }
+    None
 }
 
 fn required_env_set(config: &LanguageServerConfig, root: &Path) -> bool {

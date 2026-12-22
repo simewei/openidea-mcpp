@@ -4,13 +4,15 @@
 
 桌面版默认使用 MCPP，保留 CMake、Make、外部命令和已有运行配置。新建窗口提供 MCPP、CMake 和空目录。MCPP 的“应用”和“模块库”都由官方 `mcpp new` 生成。
 
+使用 MCPP 功能需要 **MCPP 2026.12.20.2 或更高版本**。在工程所在主机执行 `mcpp --version` 查看版本。新建项目使用 PATH 中的命令。已有工程可到“设置 → 语言和框架 → 语言服务器 → MCPP”指定 `mcpp` 的路径。旧版或无法读取版本时，先升级或更正路径，再重新检查。CMake 工程和普通文件编辑可独立使用。
+
 ## 第一次创建项目
 
 在“新建项目”中选择 MCPP，查看“MCPP 环境”。缺少命令行工具或本机工具链时，窗口会展开“安装 MCPP 和编译器”。每条命令都可以单独复制，确认内容后在终端运行。远程工程请在远程主机操作。
 
 1. 缺少 `mcpp` 时，macOS 和 Linux 使用官方安装脚本。Windows 在 PowerShell 中先安装 xlings，再运行 `xlings install mcpp -y`。已有 xlings 时可直接安装 MCPP。打开新终端执行 `mcpp --version`。
 2. 用 `mcpp toolchain list` 查看本机编译器。可以让首次构建自动下载，或按引导提前安装。macOS 用 `mcpp toolchain install llvm 22`，Windows 和 Linux 用 `mcpp toolchain install gcc 16`。已有可用工具链时跳过这一步。
-3. 点击“重新检查”。如果终端能运行 `mcpp`，但 IDE 依旧找不到它，请完全退出并重新打开 IDE。工具链列表读取失败时，可在终端手动检查。只有缺少创建所需的 `mcpp` 才会因环境问题禁用创建。
+3. 点击“重新检查”。如果终端能运行 `mcpp`，但 IDE 依旧找不到它，请完全退出并重新打开 IDE。工具链列表读取失败时，可在终端手动检查。新建窗口会显示当前版本，检测到符合要求的 `mcpp` 后才允许创建。
 
 正式安装包提供 `mcpp-ide` 和 `mcppls`，这两个服务分别负责工程工具和 C++ 代码补全。安装说明见 [MCPP 官方指南](https://github.com/mcpp-community/mcpp#install)。
 
@@ -36,7 +38,7 @@ mcppls --version
 
 | 工具                                                                               | 用途与版本                                                                                                                                             |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| MCPP                                                                               | 创建、构建、运行项目和执行用例。使用项目指定的工具链，建议先确认它能编译 `import std;`                                                                 |
+| MCPP                                                                               | 最低版本 2026.12.20.2。创建、构建、运行项目和执行用例，使用项目指定的工具链                                                                            |
 | [mcpp-ide](https://github.com/mcpp-community/mcpp-ide/releases/tag/v1.6.0)         | 建议使用 1.6.0。工程后端使用协议 2，提供作业事件、查库、添加依赖和调试启动信息。本机验证过的 0.2.0 走兼容路径，运行程序直接调用 MCPP                   |
 | [mcppls](https://github.com/Sunrisepeak/mcpp-language-server/releases/tag/v0.25.0) | 用 0.25.0 完整服务包提供 C++ 补全、跳转和模块关系。确保 `mcppls serve` 能找到同一包内的运行器、语义资源和 clangd。缺失时沿用 clangd，模块关系需 mcppls |
 | LLVM                                                                               | 本机调试使用 `lldb-dap`，推荐带调试信息的工程默认配置                                                                                                  |

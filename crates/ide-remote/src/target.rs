@@ -379,7 +379,7 @@ fn target_command(
     };
     let env = config.env.iter().map(|(k, v)| (k.clone(), map_text(v))).collect();
     let command = config.command.trim();
-    if allow_shell && config.args.is_empty() && command.contains(char::is_whitespace) {
+    if allow_shell && config.kind != "mcpp" && config.args.is_empty() && command.contains(char::is_whitespace) {
         return RemoteCommand {
             program: String::new(),
             args: Vec::new(),
@@ -395,8 +395,41 @@ fn target_command(
         None => command.to_owned(),
     };
     let args = target_path_lists(&config.args, classpath_separator(), map_text);
+    if config.kind == "mcpp" {
+        // SSH, WSL and container targets select their own CLI in the mapped working directory.
+        let mut checked = vec!["-c".into(), CHECK_MCPP.into(), program, ide_core::mcpp::MIN_VERSION.into()];
+        checked.extend(args);
+        return RemoteCommand { program: "sh".into(), args: checked, cwd, env, shell_line: None };
+    }
     RemoteCommand { program, args, cwd, env, shell_line: None }
 }
+
+// The program and its arguments stay positional, including paths with spaces.
+const CHECK_MCPP: &str = r#"
+supported() {
+    case "$found" in ''|*[!0-9.]*|.*|*.|*..*) return 1;; esac
+    local_ifs=$IFS
+    IFS=.
+    set -- $found $minimum
+    IFS=$local_ifs
+    [ "$#" -eq 8 ] || return 1
+    for part in 1 2 3 4; do
+        [ "$1" -gt "$5" ] && return 0
+        [ "$1" -eq "$5" ] || return 1
+        shift
+    done
+}
+minimum=$1
+shift
+version=$("$0" --version) || exit 1
+found=${version#mcpp }
+found=${found#v}
+if ! supported; then
+    echo "Found MCPP $found. OpenIDEA requires MCPP $minimum or later." >&2
+    exit 1
+fi
+exec "$0" "$@"
+"#;
 
 /// How long Stop waits for the channel to close after `KILL`.
 const KILL_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -609,6 +642,41 @@ mod tests {
             debug_adapter: None,
             allow_parallel: false,
             extras: Default::default(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcpp_checks_the_target_version_and_preserves_arguments() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let cli = root.join("my mcpp");
+        std::fs::write(
+            &cli,
+            r#"#!/bin/sh
+if [ "$1" = --version ]; then echo "mcpp $RELEASE"; else printf '%s\n' "$@"; fi
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut run = config(cli.to_str().unwrap(), &["run", "--", "a b"], None);
+        run.kind = "mcpp".into();
+        let command = remote_command(&run, &RunTarget::default(), root, root.to_str().unwrap());
+        for (release, ok) in [
+            ("2026.12.20.1", false),
+            ("?", false),
+            ("2026.12.20.2", true),
+            ("2026.12.20.10", true),
+            ("2027.1.1.1", true),
+        ] {
+            let output = std::process::Command::new("sh")
+                .args(["-c", &command.line()])
+                .env("RELEASE", release)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.success(), ok, "{output:?}");
+            assert_eq!(output.stdout, if ok { "run\n--\na b\n" } else { "" }.as_bytes());
         }
     }
 

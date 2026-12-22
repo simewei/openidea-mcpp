@@ -4755,3 +4755,20 @@ fn vtsls_uses_the_selected_typescript_instead_of_its_bundled_one() {
     }
     assert!(options("bundled").pointer("/vtsls/autoUseWorkspaceTsdk").is_none());
 }
+
+#[test]
+fn mcpp_services_use_the_selected_project_cli() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut settings = Settings::default();
+    settings.tools.entry("mcpp".into()).or_default().path = "bin/selected mcpp".into();
+    let mut cpp = server("mcppls");
+    cpp.args.push("serve".into());
+    let mut manifest = server("mcpp-ide");
+    configure_server(&mut cpp, root, root, &settings);
+    configure_server(&mut manifest, root, root, &settings);
+    let path = root.join("bin/selected mcpp");
+    let path = path.to_str().unwrap();
+    assert_eq!(cpp.args, ["serve", "--mcpp", path]);
+    assert_eq!(manifest.initialization_options.unwrap()["settings"]["mcpp.path"].as_str(), Some(path));
+}

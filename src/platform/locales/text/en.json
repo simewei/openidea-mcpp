@@ -1,4 +1,10 @@
 {
+  "1. Upgrade MCPP": "1. Upgrade MCPP",
+  "Upgrade required": "Upgrade required",
+  "OpenIDEA requires MCPP {minimum} or later.": "OpenIDEA requires MCPP {minimum} or later.",
+  "Found MCPP {found}. OpenIDEA requires MCPP {minimum} or later. Upgrade MCPP or change its path in Settings.": "Found MCPP {found}. OpenIDEA requires MCPP {minimum} or later. Upgrade MCPP or change its path in Settings.",
+  "Could not read the MCPP version. Check the mcpp path and install MCPP {minimum} or later.": "Could not read the MCPP version. Check the mcpp path and install MCPP {minimum} or later.",
+  "Install MCPP {minimum} or later and add mcpp to PATH.": "Install MCPP {minimum} or later and add mcpp to PATH.",
   "Clean MCPP Project": "Clean MCPP Project",
   "Download and Continue": "Download and Continue",
   "Could not refresh C++ modules in {name}.": "Could not refresh C++ modules in {name}.",

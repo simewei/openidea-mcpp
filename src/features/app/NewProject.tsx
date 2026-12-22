@@ -547,7 +547,8 @@ export function NewProjectDialog({
     !!invalidField ||
     missing.length > 0 ||
     loadingDynamic ||
-    (generator.id === "mcpp" && checkId > 0 && !requirements.generator);
+    (generator.id === "mcpp" &&
+      (requirements.generator !== "mcpp" || !requirements.list.some((r) => r.program === "mcpp" && r.satisfied)));
 
   const browse = async () => {
     const dir = await choosePath({
@@ -779,17 +780,19 @@ export function NewProjectDialog({
           requirements={requirements.generator === "mcpp" ? requirements.list : undefined}
         />
       )}
-      {missing.map((r) => (
-        <div key={r.program} className={styles.missing}>
-          <Icon name="warning" />
-          <span>
-            {r.found
-              ? tx`${r.program} ${r.found} is installed, but this project needs ${r.min ?? ""} or later.`
-              : tx`${r.program} is not installed.`}{" "}
-            {r.hint && tx(r.hint)}
-          </span>
-        </div>
-      ))}
+      {missing
+        .filter((r) => !(r.program === "mcpp" && r.found))
+        .map((r) => (
+          <div key={r.program} className={styles.missing}>
+            <Icon name="warning" />
+            <span>
+              {r.found
+                ? tx`${r.program} ${r.found} is installed, but this project needs ${r.min ?? ""} or later.`
+                : tx`${r.program} is not installed.`}{" "}
+              {r.hint && tx(r.hint)}
+            </span>
+          </div>
+        ))}
     </form>
   );
 

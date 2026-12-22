@@ -348,6 +348,14 @@ fn prepare_plan(mut plan: compile::BuildPlan, root: &Path, settings: &Settings) 
         apply_cmake_profile_toolchain(&mut plan, root, settings)?;
         return Ok(plan);
     }
+    if plan.system == compile::BuildSystem::Mcpp {
+        let configured = ide_sdk::apply::tool_command(root, settings, "mcpp");
+        for step in &mut plan.steps {
+            let cli = ide_core::mcpp::checked_path(&step.cwd, configured.as_deref(), None)?;
+            step.program = cli.to_string_lossy().into_owned();
+        }
+        return Ok(plan);
+    }
     let kind = match plan.system {
         compile::BuildSystem::Cargo => "cargo",
         compile::BuildSystem::Go => "go",
@@ -2158,17 +2166,11 @@ pub async fn build_run(
                 Ok(None) => {
                     blocking(move || {
                         project.require_trust()?;
-                        let mut plan = compile::plan(&dir, &BuildModel::default(), kind, None, None, None, &token)?;
+                        let plan = compile::plan(&dir, &BuildModel::default(), kind, None, None, None, &token)?;
                         if plan.system != compile::BuildSystem::Mcpp {
                             return Err(IdeError::invalid("The selected MCPP project changed"));
                         }
-                        if let Some(command) =
-                            ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")
-                        {
-                            for step in &mut plan.steps {
-                                step.program = command.to_string_lossy().into_owned();
-                            }
-                        }
+                        let plan = prepare_plan(plan, &project.root, &project.settings.effective())?;
                         compile::run(&dir, &plan, &token, &|e| {
                             let _ = on_event.send(e);
                         })

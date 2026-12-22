@@ -1,6 +1,6 @@
 import s from "./Panel.module.css";
 import { useEffect, useEffectEvent, useState } from "react";
-import { tx } from "@/platform/i18n";
+import { tx, txTemplate } from "@/platform/i18n";
 import { commands, isCancelled, nextRequestId, type RequestId } from "@/platform/ipc";
 import { useMcpp } from ".";
 
@@ -21,7 +21,10 @@ export function useRead<T>(key: string | object, read: (id: RequestId, signal: A
           },
           (e) => {
             if (running)
-              set({ key, error: isCancelled(e) ? tx("Cancelled") : e instanceof Error ? e.message : String(e) });
+              set({
+                key,
+                error: isCancelled(e) ? tx("Cancelled") : e instanceof Error ? txTemplate(e.message) : String(e),
+              });
           },
         )
         .finally(() => {

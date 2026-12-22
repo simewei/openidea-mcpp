@@ -25,7 +25,7 @@ Open a folder containing `mcpp.toml` to navigate modules, manage dependencies, b
 
 ## Installation
 
-The [releases page](https://github.com/simewei/openidea-mcpp/releases) lists installers for **macOS on Apple silicon** and **Windows x64**. Both include the `mcpp-ide` project service and the `mcppls` language server. The New Project wizard guides you through installing MCPP and a compiler. Local debugging requires `lldb-dap`.
+The [releases page](https://github.com/simewei/openidea-mcpp/releases) lists installers for **macOS on Apple silicon** and **Windows x64**. Both include the `mcpp-ide` project service and the `mcppls` language server. MCPP projects require **MCPP 2026.12.20.2 or later**. The New Project wizard helps you install MCPP and a compiler. Local debugging requires `lldb-dap`.
 
 ## Upstream and license
 

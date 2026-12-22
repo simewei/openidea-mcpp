@@ -733,6 +733,7 @@ fn an_unusable_go_chosen_in_settings_is_ignored() {
 #[test]
 fn mcpp_templates_run_in_the_parent_with_the_project_name() {
     let def = source_def("mcpp");
+    assert_eq!(def.requires[0].min.as_deref(), Some(ide_core::mcpp::MIN_VERSION));
     let step = &def.steps[0];
     assert_eq!(step.cwd, Cwd::Parent);
     for kind in ["bin", "lib"] {

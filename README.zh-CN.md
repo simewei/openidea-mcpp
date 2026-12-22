@@ -25,7 +25,7 @@
 
 ## 安装
 
-[发布页](https://github.com/simewei/openidea-mcpp/releases)提供 **macOS（Apple 芯片）** 和 **Windows x64** 安装包。两者都内置工程服务 `mcpp-ide` 和语言服务 `mcppls`。第一次新建工程时，可按向导安装 MCPP 和编译器。本机调试需要 `lldb-dap`。
+[发布页](https://github.com/simewei/openidea-mcpp/releases)提供 **macOS（Apple 芯片）** 和 **Windows x64** 安装包。两者都内置工程服务 `mcpp-ide` 和语言服务 `mcppls`。MCPP 工程要求 **MCPP 2026.12.20.2 或更高版本**。新建工程时，可按向导安装 MCPP 和编译器。本机调试需要 `lldb-dap`。
 
 ## 上游与许可
 

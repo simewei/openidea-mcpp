@@ -1,4 +1,10 @@
 {
+  "1. Upgrade MCPP": "1．升级 MCPP",
+  "Upgrade required": "需要升级",
+  "OpenIDEA requires MCPP {minimum} or later.": "OpenIDEA 需要 MCPP {minimum} 或更高版本。",
+  "Found MCPP {found}. OpenIDEA requires MCPP {minimum} or later. Upgrade MCPP or change its path in Settings.": "当前 MCPP 版本为 {found}。OpenIDEA 需要 {minimum} 或更高版本。请升级 MCPP，或在设置中更改路径。",
+  "Could not read the MCPP version. Check the mcpp path and install MCPP {minimum} or later.": "无法读取 MCPP 版本。请检查 mcpp 路径，并安装 MCPP {minimum} 或更高版本。",
+  "Install MCPP {minimum} or later and add mcpp to PATH.": "请安装 MCPP {minimum} 或更高版本，并将 mcpp 加入 PATH。",
   "Clean MCPP Project": "清理 MCPP 构建产物",
   "Download and Continue": "下载并继续",
   "Could not refresh C++ modules in {name}.": "无法刷新 {name} 的 C++ 模块",

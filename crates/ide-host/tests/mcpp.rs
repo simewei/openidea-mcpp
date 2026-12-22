@@ -558,3 +558,86 @@ async fn invalid_mtest_selections_never_fall_back_to_a_broader_run() {
     }
     host.shutdown().await;
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_old_configured_mcpp_stops_before_index_build_and_direct_cli_commands() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("MCPP project");
+    fs::create_dir_all(root.join(".openidea")).unwrap();
+    fs::write(root.join("mcpp.toml"), "[package]\nname='demo'\nversion='0.1.0'\n").unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/main.cpp"), "int main() {}").unwrap();
+    let cli = root.join("selected mcpp");
+    fs::write(
+        &cli,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "mcpp 2026.12.13.2"
+else
+  touch unexpected-command
+fi
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        root.join(".openidea/settings.toml"),
+        "[tools.mcpp]\npath = 'selected mcpp'\n[tools.mcpp-ide]\npath = 'missing-backend'\n",
+    )
+    .unwrap();
+    let host = open(temp.path(), &root);
+    let check = |error: ide_core::IdeError| {
+        assert_eq!(error.kind, ide_core::error::ErrorKind::Unavailable, "{error}");
+        assert!(
+            error.message.contains("2026.12.13.2") && error.message.contains(ide_core::mcpp::MIN_VERSION),
+            "{error}"
+        );
+    };
+    check(
+        mcpp::mcpp_library_search(&host, "main", root.clone(), "asio".into(), None, RequestId::next())
+            .await
+            .err()
+            .unwrap(),
+    );
+    check(
+        mcpp::mcpp_manage_dependency(
+            &host,
+            "main",
+            root.clone(),
+            mcpp::McppDependencyAction::Fetch { from: None },
+            RequestId::next(),
+        )
+        .await
+        .unwrap_err(),
+    );
+    check(
+        ops::build::build_run(
+            &host,
+            "main",
+            BuildKind::Build,
+            None,
+            None,
+            RequestId::next(),
+            vec![],
+            ops::Channel::new(|_| {}),
+        )
+        .await
+        .unwrap_err(),
+    );
+    let items = run::configs(&host, "main").unwrap();
+    for action in ["clean", "test", "run"] {
+        let config = items.iter().find(|c| c.args == [action]).unwrap().clone();
+        check(run::run_start(&host, "main", config, ops::Channel::new(|_| {}), None).await.unwrap_err());
+    }
+    let info = ops::tools::tools_info(&host, "main", "mcpp".into()).await.unwrap();
+    assert_eq!(info.version.as_deref(), Some("2026.12.13.2"));
+    assert!(info.unavailable_reason.unwrap().contains(ide_core::mcpp::MIN_VERSION));
+    fs::write(&cli, "#!/bin/sh\necho 'mcpp 2026.12.20.2'\n").unwrap();
+    let info = ops::tools::tools_info(&host, "main", "mcpp".into()).await.unwrap();
+    assert_eq!(info.version.as_deref(), Some(ide_core::mcpp::MIN_VERSION));
+    assert!(info.unavailable_reason.is_none());
+    assert!(!root.join("unexpected-command").exists());
+    host.shutdown().await;
+}

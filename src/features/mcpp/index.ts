@@ -9,7 +9,7 @@ import {
 import { diagnosticsFor } from "@/editor/lsp/diagnostics";
 import { choosePath } from "@/platform/choosePath";
 import { executeAction, registerAction } from "@/platform/actions";
-import { tx } from "@/platform/i18n";
+import { tx, txTemplate } from "@/platform/i18n";
 import { call, commands, isCancelled, nextRequestId, type McppDependencyAction, type RequestId } from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
 import { basename, useProject } from "@/platform/project";
@@ -174,7 +174,7 @@ export async function change(root: string, edit: Edit) {
       notifications().notify({
         level: "error",
         title: tx("Could not manage MCPP dependencies"),
-        body: e instanceof Error ? e.message : String(e),
+        body: e instanceof Error ? txTemplate(e.message) : String(e),
       });
   } finally {
     active = undefined;

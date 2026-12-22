@@ -8,6 +8,7 @@ name-pattern = '^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$'
 
 [[requires]]
 program = "mcpp"
+min = "2026.12.20.2"
 hint = "Install MCPP and add mcpp to PATH."
 
 [[fields]]
