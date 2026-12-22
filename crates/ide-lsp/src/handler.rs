@@ -867,9 +867,7 @@ impl Handler for ClientHandler {
         match method {
             "$/progress" => self.progress(&mgr, params),
             "cxxModules/status" if self.server.name == "mcppls" => {
-                if let Some((message, loading)) = crate::mcpp::status(&self.server.root, &params) {
-                    self.server.module_status(self.generation, mgr.sink(), message, loading);
-                }
+                self.server.module_status(self.generation, mgr.sink(), &params);
             }
             "experimental/serverStatus" => {
                 if let Some(quiescent) = params.get("quiescent").and_then(Value::as_bool) {

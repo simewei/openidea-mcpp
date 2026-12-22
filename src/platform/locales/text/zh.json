@@ -1,4 +1,12 @@
 {
+  "Download and Continue": "下载并继续",
+  "Could not refresh C++ modules in {name}.": "无法刷新 {name} 的 C++ 模块",
+  "MCPP is preparing modules for {name}…": "MCPP 正在为 {name} 准备模块…",
+  "MCPP needs a download to resolve modules in {name}.": "MCPP 需要下载文件才能识别 {name} 的模块",
+  "This project requires {toolchain}. MCPP can download it and refresh the modules.": "工程缺少 {toolchain}。下载后，MCPP 会自动刷新模块。",
+  "MCPP loaded the build settings for {name}.": "MCPP 已读到 {name} 的编译配置，正在刷新模块。",
+  "MCPP could not download everything needed for {name}.": "MCPP 未能下载 {name} 所需的文件",
+  "MCPP could not start the download for {name}.": "MCPP 无法为 {name} 启动下载",
   "The module graph and project sources do not match. Refresh the project and retry.": "模块图和工程源码不一致，请刷新工程后重试。",
   "Rename is unavailable for modules with partitions or comments inside the name.": "模块含有分区，或名称中夹有注释，暂时无法重命名。",
   "Enter a valid C++ module name.": "请输入有效的 C++ 模块名。",

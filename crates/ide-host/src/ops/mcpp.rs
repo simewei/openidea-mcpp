@@ -658,6 +658,18 @@ async fn dependency_job(
 }
 
 #[command(trust = trusted)]
+pub async fn mcpp_describe_online(
+    host: &Host,
+    window: &str,
+    server: ide_core::ServerId,
+    offer: String,
+) -> IdeResult<()> {
+    let project = host.project(window)?;
+    project.require_trust()?;
+    project.lsp.mcpp_describe_online(server, &offer).await
+}
+
+#[command(trust = trusted)]
 pub async fn mcpp_module_graph(
     host: &Host,
     window: &str,
@@ -674,6 +686,7 @@ pub async fn mcpp_module_graph(
 
 ide_command::domain!(
     mcpp:
+    mcpp_describe_online,
     mcpp_module_graph,
     mcpp_view,
     mcpp_select_build_system,

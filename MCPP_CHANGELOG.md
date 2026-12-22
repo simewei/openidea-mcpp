@@ -26,6 +26,7 @@
 | 2026-12-21 | 050–052 | [终端绘制与编辑器、搜索资源释放](#webcontent-memory)  | 按文件历史追溯                       |
 | 2026-12-21 | 053     | [MCPP 版桌面图标和横版标志](#mcpp-logo)               | 按文件历史追溯                       |
 | 2026-12-21 | 054–055 | [MCPP 版项目介绍与桌面界面](#mcpp-identity)           | 接续 053，按文件历史追溯             |
+| 2026-12-21 | 056–058 | [首次打开工程时识别 MCPP 模块](#mcpp-module-startup)  | 接续 048、049，按文件历史追溯        |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -510,6 +511,28 @@ macOS 桌面版完成 30 次全文搜索和 30 次 C++ 引用查询与定义跳�
 [启动页](index.html)、[欢迎页](src/features/welcome/WelcomeView.tsx)、[项目打开页](src/workbench/Workbench.tsx)、[菜单](crates/ide-host/src/menu.rs)和[关于窗口](src/features/app/AboutDialog.tsx)显示 OpenIDEA MCPP Edition。项目定位写在 README，欢迎页侧栏显示图标、名称和版本号。“关于”里的“项目主页”打开本仓库。[新功能页](src/features/whats-new/WhatsNew.tsx)使用 MCPP 版的发布标签。
 
 在 macOS 开发版 0.1.64 中核对了欢迎页和关于窗口。在 Chrome 中查看了中英文、浅色和深色界面，窗口宽度为 1060 和 440 像素。相关前端用例 210 项通过，9 项跳过，另有 3 项浏览器用例通过。前端类型、改动文件格式和静态检查通过。本次未发布文档站或安装包。
+
+<a id="mcpp-module-startup"></a>
+
+## 2026-12-21　首次打开工程时识别 MCPP 模块
+
+### 056　缺少工具链或依赖时，点一次通知就能下载
+
+接续 048、049。工程指定的 LLVM 版本尚未安装时，`mcppls` 离线读取编译配置会失败。新版本在已信任的 MCPP 工程中显示[下载通知](src/features/mcpp/downloads.ts)。[语言服务](crates/ide-lsp/src/mcpp.rs)根据 S3 的 `producer-needs-download` 和 `askOnline` 判断是否需要询问。点击“下载并继续”后，[工程命令](crates/ide-host/src/ops/mcpp.rs)核对信任状态，向原来报告缺失的服务发送一次 `mcppls.describeOnline`。之后仍按离线模式读取配置。
+
+服务通过 `onlineRun` 报告结果。成功后编辑器重新识别模块，失败时通知显示原因。若用户在终端补齐依赖，语言服务报告恢复后，之前的下载按钮就会失效。
+
+### 057　等 MCPP 读完配置再提示找不到的模块
+
+首次打开跨包导入时，`mcppls` 可能先按本地源码推测依赖。实测外部包里的 `score` 在第 3 秒报错，第 9 秒才读到完整配置。[诊断处理](crates/ide-lsp/src/server.rs)在临时配置加载期间暂存找不到模块和模块编译失败的提示，按文件保留最新结果。普通语法错误照常显示。若服务结束加载时仍报告模块错误，编辑器会显示它。
+
+[语言服务用例](crates/ide-lsp/tests/integration/mock_server.rs)和[真实工程用例](crates/ide-lsp/tests/integration/real_servers.rs)共 8 项通过。首次打开临时工程后，`bonus(1)` 可以直接跳到路径依赖的 `score.cppm`，无需构建应用。前端 6 个文件共 159 项通过、9 项跳过。绑定生成和前端类型检查通过。
+
+### 058　下载成功后重新加载当前成员的模块
+
+接续 056。等缺失模块报错出现后再下载，`mcppls 0.25.0` 有时还会把空模块交给 clangd。此时 `import score;` 恢复正常，调用 `bonus(1)` 却仍提示函数未声明。[下载完成处理](src/features/mcpp/downloads.ts)在用户同意且服务报告成功后重启该成员的 `mcppls`，让它从完整配置重新分析打开的文件。
+
+macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐。点一次“下载并继续”后，`player` 的两条模块错误消失，`bonus` 能跳到外部包的函数定义。另外两个成员的服务进程保持不变。另一次将配置读取延迟 7 秒，期间未出现模块红线，读取结束后跳转正常。核对了浅色和深色通知。未实测下载大型编译器或 Windows 桌面端。
 
 <a id="maintenance"></a>
 

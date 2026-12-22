@@ -1,4 +1,12 @@
 {
+  "Download and Continue": "Download and Continue",
+  "Could not refresh C++ modules in {name}.": "Could not refresh C++ modules in {name}.",
+  "MCPP is preparing modules for {name}…": "MCPP is preparing modules for {name}…",
+  "MCPP needs a download to resolve modules in {name}.": "MCPP needs a download to resolve modules in {name}.",
+  "This project requires {toolchain}. MCPP can download it and refresh the modules.": "This project requires {toolchain}. MCPP can download it and refresh the modules.",
+  "MCPP loaded the build settings for {name}.": "MCPP loaded the build settings for {name}.",
+  "MCPP could not download everything needed for {name}.": "MCPP could not download everything needed for {name}.",
+  "MCPP could not start the download for {name}.": "MCPP could not start the download for {name}.",
   "The module graph and project sources do not match. Refresh the project and retry.": "The module graph and project sources do not match. Refresh the project and retry.",
   "Rename is unavailable for modules with partitions or comments inside the name.": "Rename is unavailable for modules with partitions or comments inside the name.",
   "Enter a valid C++ module name.": "Enter a valid C++ module name.",

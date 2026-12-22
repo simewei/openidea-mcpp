@@ -98,6 +98,47 @@ async fn mcpp_manifest_completion_hover_and_diagnostics_use_unsaved_text() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires mcpp, mcppls 0.25 and an installed C++ toolchain"]
+async fn mcpp_imports_a_path_dependency_before_the_first_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(dir.path()).unwrap();
+    let root = base.join("demo");
+    let lib = base.join("mathkit");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(lib.join("src")).unwrap();
+    std::fs::write(
+        root.join("mcpp.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\n[dependencies]\ntest.mathkit={path='../mathkit'}\n",
+    )
+    .unwrap();
+    std::fs::write(lib.join("mcpp.toml"), "[package]\nname='mathkit'\nnamespace='test'\nversion='0.1.0'\n").unwrap();
+    let interface = lib.join("src/score.cppm");
+    std::fs::write(&interface, "export module score;\nexport int bonus(int n) { return n+1; }\n").unwrap();
+    let path = root.join("src/main.cpp");
+    let text = "import std;\nimport score;\nint main() { return bonus(1); }\n";
+    std::fs::write(&path, text).unwrap();
+    let (mgr, events) = manager(&root, LanguageRegistry::load_cpp(None).unwrap());
+    let doc = DocId::next();
+    mgr.did_open(doc, &path, &LanguageId::new("cpp"), 1, text);
+    retry("MCPP build description", Duration::from_secs(45), || async {
+        matches!(last_status(&events, "mcppls"), Some((ServerStatus::Ready, Some(m))) if m.starts_with("MCPP ·"))
+            .then_some(())
+    })
+    .await;
+    retry("definition in the imported module", Duration::from_secs(30), || async {
+        mgr.goto(doc, Pos::new(2, 21), GotoKind::Definition)
+            .await
+            .ok()?
+            .iter()
+            .any(|d| d.path == interface)
+            .then_some(())
+    })
+    .await;
+    assert!(!root.join("target/.last-result.json").exists());
+    mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires mcpp, mcppls 0.25 and mcpp-ide 1.6 with an installed C++ toolchain"]
 async fn mcpp_build_script_combines_unsaved_cpp_diagnostics_semantics_and_rules() {
     let dir = tempfile::tempdir().unwrap();

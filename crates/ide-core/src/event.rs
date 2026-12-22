@@ -11,6 +11,13 @@ use specta::Type;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// Result of a single user-approved mcppls build description (S3 §4).
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+pub struct McppDownloadResult {
+    pub fetched: bool,
+    pub message: String,
+}
+
 /// The file-parsing pass that the user can pause or resume.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Type)]
 pub struct IndexScan {
@@ -316,6 +323,13 @@ pub enum IdeEvent {
         label: Option<String>,
         status: ServerStatus,
         message: Option<String>,
+    },
+    /// An offer is valid only while this server still reports the same missing inputs.
+    McppDownload {
+        server: ServerId,
+        root: crate::IpcPath,
+        offer: Option<String>,
+        result: Option<McppDownloadResult>,
     },
     /// A running server lacks a capability; the UI offers the managed tool as a replacement.
     LanguageServerWarning {

@@ -1,11 +1,101 @@
 //! mcppls S3 v1. The graph describes the default context of one server root.
-use crate::{LspManager, uri::uri_to_path};
-use ide_core::{CancellationToken, DocId, IdeError, IdeResult, ipc_path::to_ipc};
+use crate::{LspManager, Target, uri::uri_to_path};
+use ide_core::{
+    CancellationToken, DocId, IdeError, IdeEvent, IdeResult, ServerId, event::McppDownloadResult, ipc_path::to_ipc,
+};
 use ide_language::LanguageRegistry;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::time::Duration;
+
+// mcppls S3 §4. An online description is allowed once, for the current issue only.
+const DESCRIBE_ONLINE: &str = "mcppls.describeOnline";
+
+#[derive(Default)]
+pub(crate) struct Session {
+    offer: Option<String>,
+    accepted: bool,
+    last_run: Option<String>,
+    provisional: bool,
+    deferred: HashMap<ide_core::IpcPath, Vec<ide_core::Diagnostic>>,
+}
+
+impl Session {
+    pub(crate) fn update(
+        &mut self,
+        server: ServerId,
+        root: &Path,
+        params: &Value,
+        loading: bool,
+        events: &mut VecDeque<IdeEvent>,
+    ) {
+        self.provisional = loading && params["project"]["source"] == "inferred";
+        if !self.provisional {
+            for (path, items) in self.deferred.drain() {
+                events.push_back(IdeEvent::Diagnostics { path, items, source: "mcppls".into() });
+            }
+        }
+        if let Some(download) = self.download(server, root, params) {
+            events.push_back(download);
+        }
+    }
+
+    // The source scan can't see package imports while the MCPP description is pending.
+    // A newer report (including an empty one) supersedes the whole file's previous report.
+    pub(crate) fn diagnostics(&mut self, event: &mut IdeEvent) {
+        let IdeEvent::Diagnostics { path, items, .. } = event else { return };
+        if !self.provisional {
+            return;
+        }
+        let unresolved = |d: &ide_core::Diagnostic| {
+            matches!(d.code.as_deref(), Some("unresolved-module" | "module_not_found" | "module-build-failed"))
+        };
+        if items.iter().any(unresolved) {
+            self.deferred.insert(path.clone(), items.clone());
+            items.retain(|d| !unresolved(d));
+        } else {
+            self.deferred.remove(path);
+        }
+    }
+
+    fn download(&mut self, server: ServerId, root: &Path, params: &Value) -> Option<IdeEvent> {
+        let offer = params["issues"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|issue| issue["code"] == "producer-needs-download" && issue["askOnline"] == true)
+            .and_then(|issue| issue["message"].as_str())
+            .filter(|s| !s.is_empty());
+        let run = &params["onlineRun"];
+        let result = run["at"].as_str().filter(|at| Some(*at) != self.last_run.as_deref()).and_then(|at| {
+            let fetched = match run["outcome"].as_str()? {
+                "fetched" => true,
+                "failed" => false,
+                _ => return None,
+            };
+            let message = run["message"].as_str()?.to_owned();
+            self.last_run = Some(at.to_owned());
+            Some(McppDownloadResult { fetched, message })
+        });
+        if self.offer.as_deref() != offer {
+            self.offer = offer.map(str::to_owned);
+            self.accepted = false;
+        } else if result.is_none() {
+            return None;
+        }
+        Some(IdeEvent::McppDownload { server, root: root.to_owned().into(), offer: self.offer.clone(), result })
+    }
+
+    fn accept(&mut self, offer: &str) -> bool {
+        if self.accepted || self.offer.as_deref() != Some(offer) {
+            return false;
+        }
+        self.accepted = true;
+        true
+    }
+}
 
 /// S3 reports the adopted platform in profile.target even while a requested target is pending.
 pub(crate) fn status(root: &Path, params: &Value) -> Option<(String, bool)> {
@@ -61,6 +151,33 @@ struct Import {
 }
 
 impl LspManager {
+    /// Ask the offering server, even if the user has since selected another member's editor.
+    pub async fn mcpp_describe_online(&self, id: ServerId, offer: &str) -> IdeResult<()> {
+        let server = self
+            .servers
+            .lock()
+            .iter()
+            .find(|s| s.id == id && s.name == "mcppls")
+            .cloned()
+            .ok_or_else(IdeError::cancelled)?;
+        let run = server.running().ok_or_else(IdeError::cancelled)?;
+        if !run.caps.read().commands().iter().any(|name| name == DESCRIBE_ONLINE) {
+            return Err(IdeError::unavailable("This version of mcppls cannot download build dependencies."));
+        }
+        if !self.execution_allowed.load(std::sync::atomic::Ordering::Acquire)
+            || !ide_core::project_roots::uses_mcpp(&server.root)
+            || server.with_live_generation(run.generation, |st| st.mcpp.as_mut().is_some_and(|s| s.accept(offer)))
+                != Some(true)
+        {
+            return Err(IdeError::cancelled());
+        }
+        let target = Target::new(server, run);
+        let params = json!({"command": DESCRIBE_ONLINE, "arguments": []});
+        // The reply only acknowledges the start. S3 onlineRun reports the eventual result.
+        let _: Value = self.call(&target, "workspace/executeCommand", params, None, Duration::from_secs(15)).await?;
+        Ok(())
+    }
+
     /// Query only the mcppls instance attached to this document. S3 does not take a root argument.
     pub async fn mcpp_module_graph(&self, doc: DocId, cancel: &CancellationToken) -> IdeResult<String> {
         let snap = self.snapshot(doc)?;

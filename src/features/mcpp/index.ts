@@ -28,6 +28,7 @@ import {
 import { lazyComponent } from "@/ui";
 import { create } from "zustand";
 import { confirm } from "@/workbench/messages";
+import { installModuleDownloads } from "./downloads";
 import { moduleImports } from "./moduleImports";
 import { moduleRename } from "./moduleRename";
 import type { GraphKind } from "./moduleGraph";
@@ -186,6 +187,9 @@ export type DiagramInput = { root: string; kind: GraphKind };
 const diagramTitle = (kind: GraphKind) =>
   kind === "modules" ? tx("Module dependency graph") : tx("Package dependency graph");
 export function activate() {
+  const offDownloads = installModuleDownloads((root) => {
+    if (root === useMcpp.getState().root) refresh();
+  });
   const offRename = registerRenameProvider(moduleRename);
   const offImports = registerEditorContribution({ id: "mcpp.import", extensions: moduleImports });
   const unregisterDiagram = registerEditorKind({
@@ -327,6 +331,7 @@ export function activate() {
   });
   sync();
   return () => {
+    offDownloads();
     offRename();
     offImports();
     unregisterDiagram();

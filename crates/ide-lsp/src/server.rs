@@ -62,6 +62,7 @@ pub enum Phase {
 pub(crate) struct State {
     nested_java_builds: Vec<PathBuf>,
     module_status: Option<String>,
+    pub(crate) mcpp: Option<Box<crate::mcpp::Session>>,
     generation: u64,
     conn: Conn,
     restarting: bool,
@@ -297,6 +298,7 @@ impl Server {
             state: Mutex::new(State {
                 nested_java_builds: Vec::new(),
                 module_status: None,
+                mcpp: None,
                 generation: 0,
                 conn: Conn::Idle,
                 restarting: false,
@@ -485,6 +487,7 @@ impl Server {
         }
         st.generation += 1;
         st.module_status = None;
+        st.mcpp = None;
         st.conn = Conn::Starting;
         st.restarting = false;
         *self.start_cancel.lock() = CancellationToken::new();
@@ -886,7 +889,7 @@ impl Server {
     }
 
     pub fn emit(&self, sink: &SharedSink, event: IdeEvent) {
-        self.state.lock().events.push_back(event);
+        Self::queue_event(&mut self.state.lock(), event);
         self.publish(sink);
     }
 
@@ -895,7 +898,10 @@ impl Server {
         progress.values().any(|p| !p.stalled) || *self.loading.lock() == Some(true)
     }
 
-    pub(crate) fn queue_event(st: &mut State, event: IdeEvent) {
+    pub(crate) fn queue_event(st: &mut State, mut event: IdeEvent) {
+        if let Some(mcpp) = &mut st.mcpp {
+            mcpp.diagnostics(&mut event);
+        }
         st.events.push_back(event);
     }
 
@@ -993,8 +999,10 @@ impl Server {
                 && self.progress.lock().values().any(|p| !p.stalled && is_tsserver_loading(&p.title)))
     }
 
-    pub(crate) fn module_status(&self, generation: u64, sink: &SharedSink, message: String, loading: bool) {
+    pub(crate) fn module_status(&self, generation: u64, sink: &SharedSink, params: &serde_json::Value) {
+        let Some((message, loading)) = crate::mcpp::status(&self.root, params) else { return };
         let changed = self.with_live_generation(generation, |st| {
+            st.mcpp.get_or_insert_default().update(self.id, &self.root, params, loading, &mut st.events);
             st.module_status = Some(message);
             let changed = self.loading.lock().replace(loading) != Some(loading);
             self.queue_ready_or_busy(st, self.is_busy());

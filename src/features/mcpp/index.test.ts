@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setFileDiagnostics } from "@/editor/lsp/diagnostics";
 import { setContext } from "@/platform/context";
 import { executeAction, getAction } from "@/platform/actions";
-import type { RunConfig } from "@/platform/ipc";
+import { emitLocalIdeEvent, type RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import {
   menuGroupItems,
@@ -22,6 +22,8 @@ import { activate, useMcpp, change } from ".";
 const mocks = vi.hoisted(() => ({
   servers: vi.fn(),
   restart: vi.fn(),
+  describe: vi.fn(),
+  expire: vi.fn(),
   graph: vi.fn(),
   openFile: vi.fn(),
   openInput: vi.fn(),
@@ -46,6 +48,7 @@ vi.mock("@/platform/ipc", async (original) => {
       ...ipc.commands,
       lspServers: mocks.servers,
       lspRestart: mocks.restart,
+      mcppDescribeOnline: mocks.describe,
       mcppView: mocks.view,
       mcppModuleGraph: mocks.graph,
       mcppLibrarySearch: mocks.search,
@@ -94,7 +97,7 @@ let refresh: () => void;
 beforeEach(() => {
   vi.resetAllMocks();
   configs = [config("/app")];
-  provideNotificationService({ notify: mocks.notify });
+  provideNotificationService({ notify: mocks.notify, expire: mocks.expire });
   provideRunConfigurationChecks({
     configurations: () => configs,
     subscribe(listener) {
@@ -402,6 +405,60 @@ it("shows the immediate dependencies and dependents of a matching package", () =
     edges: edges.slice(0, 2),
   });
   expect(layoutInput({ nodes, edges }).children[0]?.height).toBe(58);
+});
+
+it("offers a one-time download for the reporting member and refreshes on completion", async () => {
+  const offer = "the build description needs a download: toolchain 'llvm@23.1.3': offline";
+  const event = { type: "mcppDownload", server: 3, root: "/app", result: null, offer } as const;
+  mocks.describe.mockResolvedValue({ status: "ok", data: null });
+  mocks.restart.mockResolvedValue({ status: "ok", data: null });
+  const revision = useMcpp.getState().revision;
+  emitLocalIdeEvent(event);
+  const notice = mocks.notify.mock.calls[0]![0];
+  expect(notice.body).toContain("llvm@23.1.3");
+  expect(notice.actions[0].label).toBe("Download and Continue");
+  expect(mocks.describe).not.toHaveBeenCalled();
+  emitLocalIdeEvent({ ...event, root: "/app/lib", server: 4 });
+  notice.actions[0].run();
+  notice.actions[0].run();
+  expect(mocks.describe).toHaveBeenCalledExactlyOnceWith(3, offer);
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(useMcpp.getState().revision).toBe(revision);
+  emitLocalIdeEvent({ ...event, offer: null, result: null });
+  expect(mocks.restart).not.toHaveBeenCalled();
+  emitLocalIdeEvent({ ...event, offer: null, result: { fetched: true, message: "done" } });
+  emitLocalIdeEvent({ ...event, offer: null, result: { fetched: true, message: "done" } });
+  await vi.waitFor(() => expect(useMcpp.getState().revision).toBe(revision + 1));
+  expect(mocks.restart).toHaveBeenCalledExactlyOnceWith(3);
+  expect(mocks.notify).toHaveBeenLastCalledWith(expect.objectContaining({ level: "info" }));
+  mocks.notify.mock.calls[1]![0].actions[0].run();
+  emitLocalIdeEvent({
+    ...event,
+    root: "/app/lib",
+    server: 4,
+    offer: null,
+    result: { fetched: false, message: "offline" },
+  });
+  expect(mocks.notify).toHaveBeenLastCalledWith(expect.objectContaining({ level: "error", body: "offline" }));
+  expect(mocks.restart).toHaveBeenCalledTimes(1);
+  expect(useMcpp.getState().revision).toBe(revision + 1);
+});
+
+it("expires module downloads after recovery, server removal or loss of trust", () => {
+  const event = { type: "mcppDownload", server: 3, root: "/app", result: null, offer: "package score" } as const;
+  emitLocalIdeEvent({ ...event, root: "/other" });
+  expect(mocks.notify).not.toHaveBeenCalled();
+  emitLocalIdeEvent(event);
+  emitLocalIdeEvent({ ...event, offer: null });
+  emitLocalIdeEvent({ ...event });
+  emitLocalIdeEvent({ type: "languageServerRemoved", server: 3 });
+  emitLocalIdeEvent({ ...event });
+  project(false);
+  emitLocalIdeEvent(event);
+  expect(mocks.notify).toHaveBeenCalledTimes(3);
+  expect(mocks.expire).toHaveBeenCalledTimes(3);
+  for (const [notice] of mocks.notify.mock.calls) notice.actions[0].run();
+  expect(mocks.describe).not.toHaveBeenCalled();
 });
 
 it("refreshes only the matching MCPP server after building a newly added module", async () => {

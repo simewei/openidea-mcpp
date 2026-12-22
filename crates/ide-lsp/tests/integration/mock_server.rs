@@ -11892,6 +11892,107 @@ async fn mcpp_build_script_routes_cpp_and_rules_only_at_a_trusted_member_root() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mcpp_offers_one_online_description_only_for_the_current_missing_input() {
+    let mut caps = incremental_caps();
+    caps["executeCommandProvider"]["commands"] = json!(["mcppls.describeOnline"]);
+    let h = harness_for("cpp", "cpp", &[("mcppls", caps)], &[]);
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    let (doc, _) = h.open("main.cpp", "import score;");
+    h.wait_status("mcppls", ServerStatus::Ready).await;
+    let id = h.mgr.document_servers(doc)[0];
+    let server = h.launcher.state("mcppls");
+    let send = |status| server.peer().notify("cxxModules/status", status).unwrap();
+    let mut status = json!({
+        "state":"preparing", "project":{"source":"inferred","root":uri_of(&h.root.join("other"))},
+        "issues":[{"code":"unresolved-module"}, {"code":"producer-needs-download","askOnline":true,"message":"llvm@23"}]
+    });
+    send(status.clone());
+    status["project"]["root"] = json!(uri_of(&h.root));
+    status["issues"][1]["askOnline"] = json!(false);
+    send(status.clone());
+    status["issues"][1]["askOnline"] = json!(true);
+    send(status.clone());
+    send(status.clone());
+    eventually(|| {
+        h.events.lock().iter().any(|e| {
+            matches!(e, IdeEvent::McppDownload { server, root, offer: Some(offer), result: None }
+                if *server == id && **root == h.root && offer == "llvm@23")
+        })
+    })
+    .await;
+    assert!(server.requested("workspace/executeCommand").is_empty());
+    assert!(h.mgr.mcpp_describe_online(id, "old").await.is_err());
+    h.mgr.mcpp_describe_online(id, "llvm@23").await.unwrap();
+    assert!(h.mgr.mcpp_describe_online(id, "llvm@23").await.is_err());
+    status["issues"] = json!([]);
+    status["onlineRun"] = json!({"at":"2026-12-21T12:00:00Z","outcome":"fetched","message":"done"});
+    send(status.clone());
+    status["state"] = json!("ready");
+    status["project"]["source"] = json!("mcpp");
+    send(status);
+    h.wait_status("mcppls", ServerStatus::Ready).await;
+    eventually(|| {
+        h.events
+            .lock()
+            .iter()
+            .any(|e| matches!(e, IdeEvent::McppDownload { offer: None, result: Some(run), .. } if run.fetched))
+    })
+    .await;
+    assert_eq!(h.events.lock().iter().filter(|e| matches!(e, IdeEvent::McppDownload { .. })).count(), 2);
+    assert!(h.mgr.mcpp_describe_online(id, "llvm@23").await.is_err());
+    assert_eq!(
+        server.requested("workspace/executeCommand"),
+        vec![json!({"command":"mcppls.describeOnline","arguments":[]})]
+    );
+    h.mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcpp_waits_for_the_build_description_before_reporting_unresolved_modules() {
+    let h = harness_for("cpp", "cpp", &[("mcppls", incremental_caps())], &[]);
+    std::fs::write(h.root.join("mcpp.toml"), "").unwrap();
+    let (_, path) = h.open("main.cpp", "import score;");
+    h.wait_status("mcppls", ServerStatus::Ready).await;
+    let peer = h.launcher.state("mcppls").peer();
+    let status = |state: &str, source: &str| {
+        peer.notify("cxxModules/status", json!({"state":state,"project":{"source":source,"root":uri_of(&h.root)}}))
+            .unwrap()
+    };
+    let diagnostics = |codes: &[&str]| {
+        let pos = json!({"line":0,"character":7});
+        let items: Vec<_> = codes
+            .iter()
+            .map(|code| json!({"code":code,"message":code,"range":{"start":pos,"end":pos},"severity":1}))
+            .collect();
+        peer.notify("textDocument/publishDiagnostics", json!({"uri":uri_of(&path),"diagnostics":items})).unwrap();
+    };
+    let reports = || {
+        h.events
+            .lock()
+            .iter()
+            .filter_map(|event| match event {
+                IdeEvent::Diagnostics { items, source, .. } if source == "mcppls" => {
+                    Some(items.iter().map(|d| d.message.clone()).collect::<Vec<_>>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    status("loading", "inferred");
+    diagnostics(&["unresolved-module", "module_not_found", "expected_expression"]);
+    diagnostics(&[]);
+    status("ready", "mcpp");
+    eventually(|| reports().len() >= 2).await;
+    assert_eq!(reports(), [vec!["expected_expression"], vec![]]);
+    status("loading", "inferred");
+    diagnostics(&["module_not_found"]);
+    status("degraded", "inferred");
+    eventually(|| reports().len() >= 4).await;
+    assert_eq!(reports()[3], ["module_not_found"]);
+    h.mgr.shutdown_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mcpp_routes_the_nearest_member_and_reconfigures_open_documents() {
     let shipped = LanguageRegistry::load(None).unwrap().get(&LanguageId::new("cpp")).unwrap().language_servers;
     let servers: Vec<_> = shipped.iter().map(|c| (c.name.as_str(), incremental_caps())).collect();
