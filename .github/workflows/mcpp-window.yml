@@ -30,10 +30,30 @@ jobs:
             }
             Start-Sleep 5
             Get-Content $logs -Tail 10
-            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $image = [Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+            Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class EditorWindow {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")]
+            public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+            [DllImport("user32.dll")]
+            public static extern bool GetWindowRect(IntPtr window, out System.Drawing.Rectangle rect);
+          }
+          "@ -ReferencedAssemblies System.Drawing.Primitives
+            $handle = [EditorWindow]::FindWindow($null, "OpenIDEA MCPP Edition")
+            if (!$handle) { throw "No editor window" }
+            $bounds = [Drawing.Rectangle]::Empty
+            [EditorWindow]::GetWindowRect($handle, [ref]$bounds)
+            $image = [Drawing.Bitmap]::new(($bounds.Width-$bounds.X),($bounds.Height-$bounds.Y))
             $graphics = [Drawing.Graphics]::FromImage($image)
-            $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+            $dc = $graphics.GetHdc()
+            try {
+              if (![EditorWindow]::PrintWindow($handle, $dc, 2)) { throw "PrintWindow failed" }
+            } finally {
+              $graphics.ReleaseHdc($dc)
+            }
             $image.Save("$pwd/desktop.png",[Drawing.Imaging.ImageFormat]::Png)
             $graphics.Dispose()
             $image.Dispose()
