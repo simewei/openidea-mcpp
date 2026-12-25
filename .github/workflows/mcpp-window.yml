@@ -1,0 +1,50 @@
+name: Check published Windows ARM64 desktop
+on:
+  push:
+    branches: [release/linux-0.1.66]
+    paths: [".github/workflows/mcpp-window.yml"]
+permissions:
+  contents: read
+jobs:
+  window:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - name: Check visible editor and capture the desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download mcpp-v0.1.66 -R simewei/openidea-mcpp -p '*windows-arm64-setup.exe'
+          $installer = (Get-Item *.exe).FullName
+          7z x $installer -ounpacked openidea.exe mcpp -y
+          if ($LASTEXITCODE) { throw "Extraction failed" }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $app = Start-Process ./unpacked/openidea.exe -PassThru
+          try {
+            $logs = "$env:LOCALAPPDATA/io.github.simewei.openidea-mcpp/logs/*.log"
+            for ($i=0; $i -lt 90; $i++) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Desktop exited" }
+              if ((Test-Path $logs) -and (Select-String -Path $logs -Pattern 'workbench painted' -Quiet)) { break }
+            }
+            Start-Sleep 5
+            Get-Content $logs -Tail 10
+            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = [Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+            $graphics = [Drawing.Graphics]::FromImage($image)
+            $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+            $image.Save("$pwd/desktop.png",[Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose()
+            $image.Dispose()
+            if (!(Select-String -Path $logs -Pattern 'workbench painted' -Quiet)) { throw "Workbench did not paint" }
+            if ($app.HasExited) { throw "Desktop exited" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: desktop-windows-arm64
+          path: desktop.png
+          retention-days: 3
