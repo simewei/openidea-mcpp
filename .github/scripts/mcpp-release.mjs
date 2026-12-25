@@ -3,8 +3,10 @@ import { copyFileSync, readdirSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join, resolve } from "node:path";
 
 const mac = process.platform === "darwin" && process.arch === "arm64";
-if (!mac && !(process.platform === "win32" && process.arch === "x64")) throw Error("Unsupported release platform");
-const target = mac ? "aarch64-apple-darwin" : "x86_64-pc-windows-msvc";
+const linux = process.platform === "linux" && ["x64", "arm64"].includes(process.arch);
+if (!linux && !mac && !(process.platform === "win32" && process.arch === "x64")) throw Error("Unsupported release platform");
+const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+const target = linux ? arch + "-unknown-linux-gnu" : mac ? "aarch64-apple-darwin" : "x86_64-pc-windows-msvc";
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const { version, bundle } = read("src-tauri/tauri.conf.json");
@@ -29,8 +31,8 @@ for (const [folder, url] of [
 }
 for (const file of ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"]) copyFileSync(file, service(file));
 const payload = read(service("payload/payload.json"));
-const runner = payload.platforms[mac ? "darwin-arm64" : "win32-x64"].runner;
-if (mac) {
+const runner = payload.platforms[linux ? "linux-" + process.arch : mac ? "darwin-arm64" : "win32-x64"].runner;
+if (mac || linux) {
   for (const [name, command] of [
     ["mcpp-ide", '"$base/backend/bin/mcpp-ide"'],
     ["mcppls", '"$base/payload/' + runner + '" "$base/payload/' + payload.server.path + '"'],
@@ -46,8 +48,8 @@ if (mac) {
 }
 function checkServices(base) {
   for (const [tool, expected] of [
-    [mac ? "bin/mcpp-ide" : "backend/bin/mcpp-ide.exe", "mcpp-ide 1.6.0"],
-    [mac ? "bin/mcppls" : "bin/mcppls.exe", "0.25.0"],
+    [mac || linux ? "bin/mcpp-ide" : "backend/bin/mcpp-ide.exe", "mcpp-ide 1.6.0"],
+    [mac || linux ? "bin/mcppls" : "bin/mcppls.exe", "0.25.0"],
   ]) {
     const result = execFileSync(resolve(base, tool), ["--version"], { encoding: "utf8", timeout: 30000 }).trim();
     if (!result.startsWith(expected)) throw Error(tool + ": " + result);
@@ -63,7 +65,7 @@ const config = {
     icon: bundle.icon,
     shortDescription: bundle.shortDescription,
     resources: { "../target/mcpp-desktop/": "mcpp/" },
-    ...(!mac && { windows: { nsis: { template: null } } }),
+    ...(!linux && !mac && { windows: { nsis: { template: null } } }),
   },
   plugins: { updater: { endpoints: [] } },
 };
@@ -74,8 +76,7 @@ run(process.execPath, [
   "build",
   "--target",
   target,
-  "--bundles",
-  mac ? "app" : "nsis",
+  ...(linux ? ["--no-bundle"] : ["--bundles", mac ? "app" : "nsis"]),
   "--no-sign",
   "--config",
   configFile,
@@ -83,7 +84,17 @@ run(process.execPath, [
 const output = "target/" + target + "/release/bundle";
 const dir = "release-assets";
 mkdirSync(dir, { recursive: true });
-const prefix = dir + "/OpenIDEA-MCPP-" + version + (mac ? "-macos-aarch64" : "-windows-x64");
+const base = dir + "/OpenIDEA-MCPP-" + version;
+if (linux) {
+  const root = "target/openidea-mcpp";
+  mkdirSync(root, { recursive: true });
+  run("cp", ["-a", stage, root + "/mcpp"]);
+  run("install", ["-m755", "target/" + target + "/release/openidea", root + "/openidea"]);
+  checkServices(root + "/mcpp");
+  run("tar", ["-czf", base + "-linux-" + arch + ".tar.gz", "-C", "target", "openidea-mcpp"]);
+  process.exit(0);
+}
+const prefix = base + (mac ? "-macos-aarch64" : "-windows-x64");
 if (mac) {
   const name = productName + ".app";
   const app = output + "/macos/" + name;

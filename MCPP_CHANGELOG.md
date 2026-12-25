@@ -29,6 +29,7 @@
 | 2026-12-21 | 056–058 | [首次打开工程时识别 MCPP 模块](#mcpp-module-startup)  | 接续 048、049，按文件历史追溯        |
 | 2026-12-22 | 059     | [清理所选 MCPP 成员的构建产物](#mcpp-clean)           | 接续 046、048，按文件历史追溯        |
 | 2026-12-22 | 060     | [要求 MCPP 2026.12.20.2 或更高版本](#mcpp-version)    | 接续 049、056–059，按文件历史追溯    |
+| 2026-12-25 | 061     | [Linux 桌面包](#linux-desktop) | 0.1.66 发布分支 |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -557,6 +558,14 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 [新建项目](src/features/app/McppSetup.tsx)显示当前版本与最低要求，检查通过后才能创建。[项目模板](generators/mcpp.toml)使用 PATH 中的命令。[已有工程](crates/ide-host/src/ops/mcpp.rs)可在设置里指定路径，查库、依赖管理、[构建](crates/ide-host/src/ops/build.rs)、运行、清理和调试都会检查实际调用的程序。[语言服务](crates/ide-lsp/src/launch.rs)启动时也会检查版本，并把选定的路径传给 mcppls，避免它从登录终端找到其他版本。[SSH、WSL 和容器](crates/ide-remote/src/target.rs)在运行目标内检查。普通编辑和 CMake 可独立使用。
 
 在 macOS 上用 `2026.12.13.2` 核对了库面板、浅色和深色新建窗口的升级提示与创建按钮。用 `2026.12.20.2` 和安装包自带的两个服务验证了应用与模块库创建、依赖增删、构建、运行、LLDB 调试和模块识别。相关 Rust 检查 25 项通过，前端 183 项通过、9 项跳过。运行目标命令用本机 POSIX shell 验证。Windows 和远程主机未实测。
+
+<a id="linux-desktop"></a>
+
+## 2026-12-25　Linux 桌面包
+
+### 061　提供 x86_64 和 ARM64 压缩包
+
+为方便 Linux 用户通过 xlings 安装，[构建任务](.github/workflows/mcpp-linux.yml)在 Ubuntu 24.04 上分别打包两种架构。[发布脚本](.github/scripts/mcpp-release.mjs)把两个服务放在程序旁的 `mcpp/bin`，[工具查找](crates/ide-tools/src/lib.rs)优先使用它们。桌面环境需要 GTK 3 和 WebKitGTK 4.1。已核对两个架构的服务清单，实际启动由构建任务在虚拟显示器中检查。
 
 <a id="maintenance"></a>
 
