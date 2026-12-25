@@ -30,23 +30,36 @@ jobs:
             }
             Start-Sleep 5
             Get-Content $logs -Tail 10
-            Add-Type @"
+            Add-Type @'
           using System;
           using System.Runtime.InteropServices;
           public static class EditorWindow {
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-            public static extern IntPtr FindWindow(string cls, string title);
-            [DllImport("user32.dll")]
-            public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
-            [DllImport("user32.dll")]
-            public static extern bool GetWindowRect(IntPtr window, out System.Drawing.Rectangle rect);
+            public delegate bool Callback(IntPtr h, IntPtr data);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Callback cb, IntPtr data);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT rect);
+            public struct RECT { public int left, top, right, bottom; }
+            public static int width, height;
+            public static IntPtr Find(uint pid) {
+              IntPtr editor = IntPtr.Zero;
+              EnumWindows((h,data) => {
+                GetWindowThreadProcessId(h, out uint id);
+                if (id == pid && IsWindowVisible(h) && GetWindowRect(h, out RECT rect)) {
+                  int w = rect.right - rect.left, t = rect.bottom - rect.top;
+                  Console.WriteLine($"Visible window {w} x {t}");
+                  if (w*t > width*height) { width=w; height=t; editor=h; }
+                }
+                return true;
+              }, IntPtr.Zero);
+              return editor;
+            }
           }
-          "@ -ReferencedAssemblies System.Drawing.Primitives
-            $handle = [EditorWindow]::FindWindow($null, "OpenIDEA MCPP Edition")
-            if (!$handle) { throw "No editor window" }
-            $bounds = [Drawing.Rectangle]::Empty
-            [EditorWindow]::GetWindowRect($handle, [ref]$bounds)
-            $image = [Drawing.Bitmap]::new(($bounds.Width-$bounds.X),($bounds.Height-$bounds.Y))
+          '@
+            $handle = [EditorWindow]::Find($app.Id)
+            if ([EditorWindow]::width -lt 600) { throw "No editor window" }
+            $image = [Drawing.Bitmap]::new([EditorWindow]::width,[EditorWindow]::height)
             $graphics = [Drawing.Graphics]::FromImage($image)
             $dc = $graphics.GetHdc()
             try {
