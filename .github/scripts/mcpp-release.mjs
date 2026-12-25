@@ -4,9 +4,9 @@ import { join, resolve } from "node:path";
 
 const mac = process.platform === "darwin" && process.arch === "arm64";
 const linux = process.platform === "linux" && ["x64", "arm64"].includes(process.arch);
-if (!linux && !mac && !(process.platform === "win32" && process.arch === "x64")) throw Error("Unsupported release platform");
+if (!linux && !mac && !(process.platform === "win32" && ["arm64", "x64"].includes(process.arch))) throw Error("Unsupported release platform");
 const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
-const target = linux ? arch + "-unknown-linux-gnu" : mac ? "aarch64-apple-darwin" : "x86_64-pc-windows-msvc";
+const target = linux ? arch + "-unknown-linux-gnu" : mac ? "aarch64-apple-darwin" : arch + "-pc-windows-msvc";
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const { version, bundle } = read("src-tauri/tauri.conf.json");
@@ -94,7 +94,7 @@ if (linux) {
   run("tar", ["-czf", base + "-linux-" + arch + ".tar.gz", "-C", "target", "openidea-mcpp"]);
   process.exit(0);
 }
-const prefix = base + (mac ? "-macos-aarch64" : "-windows-x64");
+const prefix = base + (mac ? "-macos-aarch64" : "-windows-" + process.arch);
 if (mac) {
   const name = productName + ".app";
   const app = output + "/macos/" + name;
@@ -112,7 +112,9 @@ if (mac) {
   const installers = readdirSync(output + "/nsis").filter((n) => n.endsWith("-setup.exe"));
   if (installers.length !== 1) throw Error("Expected one NSIS installer");
   const binary = readFileSync("target/" + target + "/release/openidea.exe");
-  if (binary.readUInt16LE(binary.readUInt32LE(60) + 4) !== 0x8664) throw Error("Expected x64 executable");
+  if (binary.readUInt16LE(binary.readUInt32LE(60) + 4) !== (arch === "aarch64" ? 0xaa64 : 0x8664)) {
+    throw Error("Unexpected Windows architecture for " + target);
+  }
   const installer = output + "/nsis/" + installers[0];
   copyFileSync(installer, prefix + "-setup.exe");
 }

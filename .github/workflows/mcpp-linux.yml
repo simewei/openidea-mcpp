@@ -2,6 +2,7 @@ name: MCPP Linux 0.1.66
 on:
   push:
     branches: [release/linux-0.1.66]
+    paths: [".github/workflows/mcpp-linux.yml", "crates/**", "src-tauri/**"]
 permissions:
   contents: read
 jobs:

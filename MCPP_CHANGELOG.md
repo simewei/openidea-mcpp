@@ -30,6 +30,7 @@
 | 2026-12-22 | 059     | [清理所选 MCPP 成员的构建产物](#mcpp-clean)           | 接续 046、048，按文件历史追溯        |
 | 2026-12-22 | 060     | [要求 MCPP 2026.12.20.2 或更高版本](#mcpp-version)    | 接续 049、056–059，按文件历史追溯    |
 | 2026-12-25 | 061     | [Linux 桌面包](#linux-desktop) | 0.1.66 发布分支 |
+| 2026-12-25 | 062     | [Windows ARM64 桌面包](#win-arm) | 0.1.66 发布分支 |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -566,6 +567,14 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 ### 061　提供 x86_64 和 ARM64 压缩包
 
 为方便 Linux 用户通过 xlings 安装，[构建任务](.github/workflows/mcpp-linux.yml)在 Ubuntu 24.04 上分别打包两种架构。[发布脚本](.github/scripts/mcpp-release.mjs)把两个服务放在程序旁的 `mcpp/bin`，[工具查找](crates/ide-tools/src/lib.rs)优先使用它们。桌面环境需要 GTK 3 和 WebKitGTK 4.1。已核对两个架构的服务清单，实际启动由构建任务在虚拟显示器中检查。
+
+<a id="win-arm"></a>
+
+## 2026-12-25　Windows ARM64 桌面包
+
+### 062　在 Windows 11 ARM64 上运行桌面程序
+
+[构建任务](.github/workflows/mcpp-windows-arm64.yml)使用 Windows 11 ARM64 构建，解包后检查窗口响应。[发布脚本](.github/scripts/mcpp-release.mjs)核对主程序的 PE 架构。已检查两个工具的上游包，Windows 仅提供 x64 运行器，因此内置服务依赖 Windows 11 的 x64 模拟功能。
 
 <a id="maintenance"></a>
 

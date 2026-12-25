@@ -1,0 +1,59 @@
+name: MCPP Windows ARM64 0.1.66
+on:
+  push:
+    branches: [release/linux-0.1.66]
+    paths: [".github/workflows/mcpp-windows-arm64.yml", ".github/scripts/mcpp-release.mjs"]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-11-arm
+    timeout-minutes: 150
+    env:
+      OPENIDEA_BUILD: ${{ github.sha }}
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: 2
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 11 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: stable, targets: "aarch64-pc-windows-msvc" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { key: "mcpp-aarch64-pc-windows-msvc", cache-on-failure: true }
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          node -p "process.arch"
+          if ((node -p "process.arch") -ne "arm64") { throw "Expected ARM64 Node" }
+          node .github/scripts/mcpp-release.mjs
+      - name: Launch the packaged desktop
+        run: |
+          $installer = (Get-Item release-assets/*.exe).FullName
+          7z x $installer -ounpacked openidea.exe mcpp -y
+          if ($LASTEXITCODE) { throw "Extraction failed" }
+          $app = Start-Process ./unpacked/openidea.exe -PassThru
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Desktop exited" }
+              if ($app.MainWindowHandle -ne 0) { break }
+            }
+            if (!$app.MainWindowHandle -or !$app.Responding) { throw "No responsive desktop window" }
+            Write-Host "Desktop window" $app.MainWindowTitle
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcpp-windows-arm64
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
