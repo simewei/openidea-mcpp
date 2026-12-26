@@ -152,11 +152,7 @@ function MemberDetail({ root, name }: { root: string; name: string }) {
 
       {(buildRecord || tc) && (
         <div className={s.banner} title={data?.toolchain}>
-          {buildRecord ? (
-            <BuildStatus root={root} detail={tc} />
-          ) : (
-            <span className={s.bannerText}>{tc}</span>
-          )}
+          {buildRecord ? <BuildStatus root={root} detail={tc} /> : <span className={s.bannerText}>{tc}</span>}
         </div>
       )}
 

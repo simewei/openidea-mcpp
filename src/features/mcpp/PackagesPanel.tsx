@@ -115,9 +115,8 @@ function DeclaredDetail({
   const busy = useMcpp((state) => state.busy);
   const dependency = row.identity;
   const previous = row.version;
-  const { data: lookup, notice } = useRead(
-    row.editable ? `${root}:${dependency}` : "",
-    (id) => call(commands.mcppLibrarySearch(root, dependency, null, id)),
+  const { data: lookup, notice } = useRead(row.editable ? `${root}:${dependency}` : "", (id) =>
+    call(commands.mcppLibrarySearch(root, dependency, null, id)),
   );
   const lib = lookup?.packages.find((item) => item.identity === dependency) ?? catalogLib;
   const sourceSummary = [
@@ -129,11 +128,7 @@ function DeclaredDetail({
     .filter(Boolean)
     .join(" · ");
 
-  const subtitleParts = [
-    row.version,
-    ...((lib?.licenses ?? []).slice(0, 2)),
-    sectionName(row.section),
-  ].filter(Boolean);
+  const subtitleParts = [row.version, ...(lib?.licenses ?? []).slice(0, 2), sectionName(row.section)].filter(Boolean);
 
   return (
     <div className={s.detailScroll}>
@@ -204,7 +199,12 @@ function DeclaredDetail({
             <span className={s.factLabel}>{tx("Depends on")}</span>
             <span className={s.relLinks}>
               {dependsOn.map((name) => (
-                <button type="button" key={name} className={s.relLink} onClick={() => onPickPackage(stripVersion(name))}>
+                <button
+                  type="button"
+                  key={name}
+                  className={s.relLink}
+                  onClick={() => onPickPackage(stripVersion(name))}
+                >
                   {name}
                 </button>
               ))}
@@ -216,7 +216,12 @@ function DeclaredDetail({
             <span className={s.factLabel}>{tx("Required by")}</span>
             <span className={s.relLinks}>
               {requiredBy.map((name) => (
-                <button type="button" key={name} className={s.relLink} onClick={() => onPickPackage(stripVersion(name))}>
+                <button
+                  type="button"
+                  key={name}
+                  className={s.relLink}
+                  onClick={() => onPickPackage(stripVersion(name))}
+                >
                   {name}
                 </button>
               ))}
@@ -385,12 +390,7 @@ function PackagesContent({ root }: { root: string }) {
               const key = depKey(row);
               const active = selectedDep && depKey(selectedDep) === key;
               const secTag = shortSectionTag(row.section);
-              const tip = [
-                row.identity,
-                row.version,
-                row.resolved && `locked ${row.resolved}`,
-                row.source,
-              ]
+              const tip = [row.identity, row.version, row.resolved && `locked ${row.resolved}`, row.source]
                 .filter(Boolean)
                 .join(" · ");
               return (
