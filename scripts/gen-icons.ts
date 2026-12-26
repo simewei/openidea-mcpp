@@ -63,8 +63,8 @@ function writeBrandAssets() {
   const letters = readFileSync(join(source, "lettering.svg"), "utf8").trim();
   const edition = readFileSync(join(source, "lettering-mcpp.svg"), "utf8").trim();
   for (const [theme, suffix, fill, secondary, accent] of [
-    ["light", "", "#0E0E10", "#5F6470", "#0865C9"],
-    ["dark", "-dark", "#FFFFFF", "#A3A7B0", "#52CDFF"],
+    ["light", "", "#0E0E10", "#5F6470", "#2F5EB9"],
+    ["dark", "-dark", "#FFFFFF", "#A3A7B0", "#5C94FF"],
   ] as const) {
     const wordmark = svg(
       435,
@@ -73,7 +73,7 @@ function writeBrandAssets() {
       [
         mark(2, 118),
         `<g transform="translate(0 -20)" fill="${fill}" color="${secondary}">${letters}</g>`,
-        `<g stroke="${secondary}" color="${accent}">${edition}</g>`,
+        `<g fill="${secondary}" color="${accent}">${edition}</g>`,
       ].join("\n"),
     );
     writeFileSync(join(source, `openidea-wordmark-mcpp${suffix}.svg`), wordmark);
