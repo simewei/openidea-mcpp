@@ -1,7 +1,7 @@
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
-import { basename, useProject } from "@/platform/project";
-import { Button, EmptyState, Icon, IconButton } from "@/ui";
+import { useProject } from "@/platform/project";
+import { Button, EmptyState, IconButton } from "@/ui";
 import { change, refresh, useMcpp } from ".";
 import { MemberChooser, MemberPicker, parseByteSize } from "./shared";
 import { useRead } from "./useRead";
@@ -37,45 +37,40 @@ function CacheContent({ root }: { root: string }) {
 
   return (
     <div className={s.panel} data-mcpp="cache">
-      <div className={s.syncCard}>
-        <div className={s.syncInfo}>
-          <Icon name="folder" size={14} />
-          <span className={s.syncTitle}>{tx("Project dependencies")}</span>
-          <MemberPicker />
-          <span className={s.meta}>{basename(root)}</span>
-        </div>
-        <div className={s.controls}>
-          <Button
-            variant="primary"
-            size="small"
-            disabled={busy}
-            onClick={() => void change(root, { kind: "fetch", from: null })}
-          >
-            {tx("Fetch missing dependencies")}
-          </Button>
-          <Button size="small" disabled={busy} onClick={() => void change(root, { kind: "offline" })}>
-            {tx("Import offline dependencies…")}
-          </Button>
-        </div>
+      <div className={s.toolbar}>
+        <MemberPicker />
+        <Button
+          variant="ghost"
+          size="small"
+          icon="download"
+          disabled={busy}
+          onClick={() => void change(root, { kind: "fetch", from: null })}
+        >
+          {tx("Fetch missing dependencies")}
+        </Button>
+        <Button
+          variant="ghost"
+          size="small"
+          icon="folder"
+          disabled={busy}
+          onClick={() => void change(root, { kind: "offline" })}
+        >
+          {tx("Import offline dependencies…")}
+        </Button>
+        {data && (
+          <span className={s.summary} title={data.root}>
+            <strong>{data.totalText}</strong>
+            <span className={s.sepDot}>·</span>
+            <span>{tx`${entries} entries`}</span>
+          </span>
+        )}
       </div>
 
       {notice}
       {data && (
-        <div className={s.grid}>
+        <div className={s.body}>
           <div className={s.column}>
-            <div className={s.heading}>
-              <span>{tx("Global build cache")}</span>
-              <span>{tx`${entries} entries`}</span>
-            </div>
-            <div className={s.summary}>
-              <Icon name="archive" size={16} />
-              <strong>{data.totalText}</strong>
-            </div>
-            {data.root && (
-              <div className={s.path} title={data.root}>
-                {data.root}
-              </div>
-            )}
+            <div className={s.heading}>{tx("Global build cache")}</div>
             {data.byKind?.map((item, idx) => {
               const pct = Math.max(4, Math.min(100, Math.round(((kindSizes[idx] ?? 0) / totalBytes) * 100)));
               return (
@@ -93,16 +88,16 @@ function CacheContent({ root }: { root: string }) {
           </div>
 
           {!!data.topLabels?.length && (
-            <div className={s.column}>
-              <div className={s.heading}>
-                <span>{tx("Largest entries")}</span>
+            <div className={s.entriesCol}>
+              <div className={s.entriesHead}>{tx("Largest entries")}</div>
+              <div className={s.entriesList}>
+                {data.topLabels.map((item) => (
+                  <div key={item.label} className={s.topRow} title={item.label}>
+                    <span className={s.topLabel}>{item.label}</span>
+                    <span className={s.size}>{item.bytesText}</span>
+                  </div>
+                ))}
               </div>
-              {data.topLabels.map((item) => (
-                <div key={item.label} className={s.topRow} title={item.label}>
-                  <span className={s.topLabel}>{item.label}</span>
-                  <span className={s.size}>{item.bytesText}</span>
-                </div>
-              ))}
             </div>
           )}
         </div>

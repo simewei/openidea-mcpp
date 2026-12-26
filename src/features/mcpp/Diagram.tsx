@@ -168,6 +168,7 @@ function GraphPage({ root, kind }: DiagramInput) {
       <div className={s.header}>
         {roots.length > 1 ? (
           <Select
+            variant="ghost"
             aria-label={tx("Choose an MCPP project")}
             value={root}
             searchable

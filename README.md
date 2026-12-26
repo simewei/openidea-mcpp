@@ -13,26 +13,42 @@ Open a folder containing `mcpp.toml` to navigate C++ modules, inspect dependency
 
 [Download Latest Release](https://github.com/simewei/openidea-mcpp/releases/latest) · [Quickstart](docs/en/guide/quickstart.mdx) · [C & C++ Guide](docs/en/languages/cpp.mdx) · [Development Guide (Chinese)](MCPP.md) · [Change Log (Chinese)](MCPP_CHANGELOG.md) · [CI](https://github.com/simewei/openidea-mcpp/actions/workflows/mcpp.yml)
 
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/mcpp-workbench-dark.webp">
+    <img src="docs/images/mcpp-workbench-light.webp" alt="OpenIDEA MCPP Edition workbench editing a modular C++23 project with semantic highlighting, inlay hints and the MCPP tool window">
+  </picture>
+</p>
+
 ---
 
 ## Key Features
 
 ### First-Class Modern C++ Modules
-- **Module-aware editing**: Syntax and semantic highlighting for `.cpp`, `.cppm`, `.ixx`, `.mpp` and headers, distinguishing module names, namespaces, types, template parameters, macros and static members across built-in and imported `.icls` / IntelliJ themes.
-- **Module navigation & refactoring**: Jump between module interfaces, implementations and import sites. Press `Alt+Enter` (`⌥↵` on macOS) on an undeclared symbol to insert the missing `import`, or `Shift+F6` to preview and rename a module across files.
+- **Module-aware editing**: Syntax and semantic highlighting, inlay parameter hints and `Find Usages` CodeLens for `.cpp`, `.cppm`, `.ixx`, `.mpp` and headers, distinguishing module names, namespaces, types, template parameters, macros and static members across built-in and imported `.icls` / IntelliJ themes.
+- **Module navigation & refactoring**: Browse module interfaces, implementations and import lines in the right **C++ Modules** tool window (with **Follow active editor** and a one-click **Module dependency graph** button). Press `Alt+Enter` (`⌥↵` on macOS) on an undeclared symbol to insert the missing `import`, or `Shift+F6` to preview and rename a module across files.
 - **Zero-friction startup**: Loads compile settings offline when you first open a trusted MCPP project, prompts for one-click on-demand toolchain or package downloads when something is missing, and refreshes module diagnostics automatically after builds.
 - **C++ code generation**: Generate constructors, getters/setters, `operator==`, `operator<<` (`⌘N` / `Alt+Insert`) and doc comments (`/**`), automatically reusing `import std;` or inserting required headers into the global module fragment.
 
-### Dedicated MCPP Tool Window & Visual Analysis
-- **Four focused tabs**: Manage **Project** targets/toolchains/dependencies, search **Libraries** by index, browse **Modules**, and inspect shared **Cache** usage from one sidebar.
-- **Dependency management**: Add packages, switch versions, update lockfiles, remove dependencies, fetch missing packages and import offline dependency bundles (`mcpp fetch --from`).
-- **Interactive graphs & compile times**: Open the **Module Dependency Graph** (project modules, with optional external modules) and **Package Dependency Graph** right in the editor, and inspect per-file **Compile Times** sorted from slowest to fastest.
-- **Manifest & build script intelligence**: Live completion, hover documentation and MCPP rule diagnostics while editing unsaved `mcpp.toml` and `build.mcpp` files.
+![Interactive C++23 module dependency graph and C++ Modules tool window](docs/images/mcpp-module-graph.webp)
 
-### Build, Multi-Target Run, Testing & LLDB Debugging
-- **Flexible targets**: Detects `[targets.*]` binaries and `build.mcpp`-generated executables alongside `MCPP · build`, `MCPP · run`, `MCPP · test` and `MCPP · clean`.
-- **Single-case testing**: Run or debug individual `UTest` cases directly from editor gutter icons (via `mtest` protocol), inspect timings and expected-vs-actual output in the test tree, and rerun only failed tests.
-- **Native LLDB debugging**: Set breakpoints, inspect call stacks, local variables, watches and inline values through `lldb-dap`, with clickable source jumps and hints in the Build tool window.
+### Dedicated MCPP Tool Windows & Environment Controls
+- **Four focused tool windows**:
+  - **MCPP** (right): Member overview, last build status, **Build profile** (`Project default` / `dev` / `release`), toolchain, **Lifecycle** actions (`build`, `test`, `clean`, `fetch`), **Build targets** and **Test programs**.
+  - **C++ Modules** (right): Filterable list of named modules with interfaces, implementations and import sites, plus direct access to the **Module dependency graph**.
+  - **MCPP Packages** (bottom): Split view listing project dependencies and the searchable library index on the left, package metadata, version switching, lockfile updates and removal on the right, plus header actions to open the **Package dependency graph** and `mcpp.toml`.
+  - **MCPP Cache** (bottom): Global build cache size breakdown by kind, largest entries, **Fetch missing dependencies** and **Import offline dependencies…** (`mcpp fetch --from`).
+- **Build profile & environment status**: Switch build profiles (`Project default` / `dev` / `release`) directly from the top toolbar or the **MCPP** tool window, and click the bottom-right **`MCPP · <profile>`** status bar indicator to inspect the active host, toolchains and tool status (`mcpp`, `mcpp-ide`, `mcppls`, `lldb-dap`, `clang++`, `g++`).
+- **Manifest & build script intelligence**: Live completion, hover documentation, C++ type checks and MCPP rule diagnostics while editing unsaved `mcpp.toml` and `build.mcpp` files.
+
+![MCPP Packages tool window and mcpp.toml manifest editing](docs/images/mcpp-packages.webp)
+
+### Build, Compile Times, Testing & LLDB Debugging
+- **Multi-target builds & compile times**: Detects `[targets.*]` binaries and `build.mcpp`-generated executables alongside `MCPP · build`, `MCPP · run`, `MCPP · test` and `MCPP · clean`. After a build, switch to the **Compile times** tab in the **Build** tool window to inspect per-file durations sorted from slowest to fastest and jump straight to source.
+- **Single-case testing**: Run or debug individual `UTest` cases directly from editor gutter icons (via `mtest` protocol), inspect timings and expected-vs-actual output in the **Run** test tree, and rerun only failed tests.
+- **Native LLDB debugging**: Set breakpoints, inspect call stacks, local variables, watches and inline values through `lldb-dap`, with clickable source jumps and hints in the **Build** tool window.
+
+![Single UTest gutter icons and MCPP test result tree](docs/images/mcpp-testing.webp)
 
 ### CMake, Xcode, Go & Quiet Workbench Experience
 - **Multi-build coexistence**: Full support for **CMake** (including CMake Presets), **Makefile** and **Xcode** (`buildServer.json` + SourceKit). When both `mcpp.toml` and `CMakeLists.txt` exist in the same folder, choose the build system explicitly and switch anytime via **Choose Build System…**.
@@ -46,11 +62,11 @@ Open a folder containing `mcpp.toml` to navigate C++ modules, inspect dependency
 | Everyday Task | In OpenIDEA MCPP Edition |
 | --- | --- |
 | Create an application or module library | Choose **MCPP** in **New Project**. The wizard checks `mcpp`, bundled services and C++ compilers, and provides copyable install commands when missing. |
-| Find modules and references | Open **Modules** in the left **MCPP** tool window to jump to interfaces, implementations and imports. |
+| Find modules, imports & module graph | Open the right **C++ Modules** tool window to jump to interfaces, implementations and imports, or click its graph icon to open the **Module dependency graph**. |
 | Fix missing imports & rename modules | Press `Alt+Enter` (`⌥↵` on macOS) to add a missing module `import`, or `Shift+F6` to preview a cross-file module rename. |
-| Manage packages & inspect graphs | Search and add packages in **Libraries**, manage versions in **Project**, and open **Module Graph**, **Package Graph** or **Compile Times**. |
+| Manage packages, cache & compile times | Search, add or switch package versions and open the **Package dependency graph** in the bottom **MCPP Packages** panel; inspect shared cache in **MCPP Cache**; view per-file durations in **Build › Compile times**. |
 | Edit `mcpp.toml` and `build.mcpp` | Get live completion, hover docs, C++ type checks and MCPP rule diagnostics on unsaved edits. |
-| Build, clean, run & debug | Pick a target or `MCPP · clean` in the toolbar, run or debug single `UTest` cases from the gutter, and step through native code with LLDB. |
+| Switch profiles, build, test & debug | Switch `Project default` / `dev` / `release` in the top toolbar or right **MCPP** panel, run lifecycle actions (`build`, `test`, `clean`, `fetch`), run/debug single `UTest` cases from the gutter, and debug locally with LLDB. |
 | Work with CMake in the same repo | Keep CMake projects on CMake, or switch mixed directories anytime with **Choose Build System…**. |
 
 ---
@@ -74,16 +90,16 @@ Download installers from the [Releases page](https://github.com/simewei/openidea
 | **C++ Compiler** | LLVM or GCC toolchain | Check via `mcpp toolchain list`. Install with `mcpp toolchain install llvm 22` (macOS) or `mcpp toolchain install gcc 16` (Windows / Linux), or let the first build fetch it. |
 | **LLDB (`lldb-dap`)** | Needed for local debugging | Ships with LLVM. Required when setting breakpoints and stepping through native binaries. |
 
-> Existing projects can point to a custom `mcpp` path in **Settings › Languages & Frameworks › Language Servers › MCPP**. Plain file editing and CMake projects work independently without MCPP.
+> Existing projects can configure a custom `mcpp` executable, inspect installed toolchains and verify companion services in **Settings › Build, Execution, Deployment › MCPP** (or via the bottom-right **`MCPP · <profile>`** status bar popup). Plain file editing and CMake projects work independently without MCPP.
 
 ---
 
 ## Quick Start
 
 1. **Create or open a project**: Choose **New Project › MCPP** (Application or Module Library), or open any folder containing `mcpp.toml`.
-2. **Trust & verify environment**: Confirm **Trust Project** when opening trusted repositories, then review `mcpp`, `mcpp-ide` and `mcppls` status under **Settings › Languages & Frameworks › Language Servers**.
-3. **Navigate & edit**: Open `.cppm` / `.cpp` files for semantic highlighting and module navigation; use the left **MCPP** panel to add packages or open dependency graphs.
-4. **Run, test & debug**: Select a target (or `MCPP · run` / `MCPP · build` / `MCPP · test`) in the toolbar, or click the gutter icon next to `main` or any `UTest` to run or debug with LLDB.
+2. **Trust & verify environment**: Confirm **Trust Project** when opening trusted repositories, then click the bottom-right **`MCPP · <profile>`** status bar indicator (or open **Settings › Build, Execution, Deployment › MCPP**) to verify `mcpp`, toolchains and companion services.
+3. **Navigate modules & manage packages**: Use the right **C++ Modules** panel to inspect modules and open the **Module dependency graph**, and the bottom **MCPP Packages** panel to search, add or update dependencies.
+4. **Build, test & debug**: Switch build profiles or run targets from the top toolbar or right **MCPP** panel, click gutter icons next to `main` or any `UTest` to run or debug with LLDB, and review per-file build durations in **Build › Compile times**.
 
 ---
 

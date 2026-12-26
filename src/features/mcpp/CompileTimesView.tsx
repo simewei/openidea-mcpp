@@ -25,6 +25,7 @@ function CompileTimesContent({ root }: { root: string }) {
   }, [data, keyword]);
 
   const maxMs = useMemo(() => Math.max(...(data ?? []).map((item) => item.ms), 1), [data]);
+  const totalMs = useMemo(() => rows.reduce((sum, item) => sum + item.ms, 0), [rows]);
 
   async function open(path: string) {
     const available = await localFile(path);
@@ -47,9 +48,14 @@ function CompileTimesContent({ root }: { root: string }) {
           value={query}
           onChange={setQuery}
         />
-        <span className={s.hint}>
-          {tx("Times are from each file’s most recent compilation, which may be from an earlier build.")}
-        </span>
+        {data && data.length > 0 && (
+          <span
+            className={s.summary}
+            title={tx("Times are from each file’s most recent compilation, which may be from an earlier build.")}
+          >
+            {rows.length} · {tx`${totalMs} ms`}
+          </span>
+        )}
       </div>
       {notice}
       {data && !data.length && (
@@ -63,7 +69,7 @@ function CompileTimesContent({ root }: { root: string }) {
             return (
               <button type="button" className={s.row} title={path} key={path} onClick={() => void open(path)}>
                 <span className={s.module}>
-                  <Icon name={module ? "module" : "file"} size={14} />
+                  <Icon name={module ? "module" : "file"} size={14} className={s.icon} />
                   <span className={s.moduleText}>{module ?? tx("Source")}</span>
                 </span>
                 <span className={s.file}>{relativePath(root, path)}</span>

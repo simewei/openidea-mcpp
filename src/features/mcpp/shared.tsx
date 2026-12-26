@@ -4,7 +4,7 @@ import { tx } from "@/platform/i18n";
 import type { McppMember, McppMemberState } from "@/platform/ipc";
 import { useMcppMembers } from "@/platform/mcppWorkspace";
 import { basename, relativePath, useProject } from "@/platform/project";
-import { Button, Icon, SearchField, Select } from "@/ui";
+import { Button, Icon, SearchField, Select, type SelectProps } from "@/ui";
 import { useBuilds } from "./builds";
 import { refresh, selectRoot, useMcpp } from ".";
 import s from "./shared.module.css";
@@ -59,12 +59,19 @@ export function useMemberOptions() {
   }, [roots, members]);
 }
 
-export function MemberPicker({ className }: { className?: string }) {
+export function MemberPicker({
+  className,
+  variant = "ghost",
+}: {
+  className?: string;
+  variant?: SelectProps["variant"];
+}) {
   const { roots, root, busy } = useMcpp();
   const options = useMemberOptions();
   if (!roots.length || (roots.length === 1 && root === roots[0])) return null;
   return (
     <Select
+      variant={variant}
       className={className ? `${s.memberSelect} ${className}` : s.memberSelect}
       aria-label={tx("Choose an MCPP project")}
       value={root || null}
@@ -168,33 +175,32 @@ export function BuildStatus({
   root,
   workspace = false,
   unassigned = false,
+  detail,
 }: {
   root: string;
   workspace?: boolean;
   unassigned?: boolean;
+  detail?: string;
 }) {
   const record = useBuilds((state) => (workspace ? state.latest : state.members).get(root));
   if (!record || (unassigned && record.packages.some(Boolean))) return null;
   const status =
     record.status === "ok"
-      ? tx("Success")
+      ? tx("Built")
       : record.status === "running"
-        ? tx("Running")
+        ? tx("Building…")
         : record.status === "cancelled"
           ? tx("Cancelled")
-          : tx("Failed");
-  const text = [
-    workspace ? tx("Workspace build") : tx("Last build"),
-    status,
-    record.profile,
-    record.finishedAt && new Date(record.finishedAt).toLocaleString(),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+          : tx("Build failed");
+  const finished = record.finishedAt ? new Date(record.finishedAt) : null;
+  const shortTime = finished?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const summary = [workspace ? tx("Workspace") : null, status, record.profile, detail].filter(Boolean).join(" · ");
+  const tooltip = [record.directory ?? root, finished?.toLocaleString()].filter(Boolean).join("\n");
   return (
-    <div className={s.status} title={record.directory ?? root}>
+    <div className={s.status} title={tooltip}>
       <span className={s.dot} data-status={record.status} aria-hidden="true" />
-      <span className={s.text}>{text}</span>
+      <span className={s.text}>{summary}</span>
+      {shortTime && <span className={s.time}>{shortTime}</span>}
     </div>
   );
 }

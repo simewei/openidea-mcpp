@@ -4,8 +4,7 @@ import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { useMcppProfiles } from "@/platform/mcppWorkspace";
 import { basename, useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
-import { BarButton, Button, Icon, Popup } from "@/ui";
+import { BarButton, Button, Popup } from "@/ui";
 import { toolWindowService } from "@/workbench/contributions";
 import { useBuilds } from "./builds";
 import { useMcpp } from ".";
@@ -31,21 +30,18 @@ function EnvironmentDetails({ root, onClose }: { root: string; onClose: () => vo
   return (
     <div className={s.panel} data-mcpp="environment">
       <div className={s.head}>
-        <div>
-          <div className={s.title}>{tx("Build environment")}</div>
-          <div className={s.subtitle} title={root}>
-            {basename(root)} · {root}
-          </div>
-        </div>
+        <span className={s.title}>{tx("Build environment")}</span>
+        {data?.env.host && (
+          <span className={s.host} title={root}>
+            {data.env.host}
+          </span>
+        )}
       </div>
 
       {notice}
       {data && (
         <>
           <div className={s.grid}>
-            <span className={s.label}>{isRemoteWindow() ? tx("Remote host") : tx("Local host")}</span>
-            <span className={`${s.value} ${s.mono}`}>{data.env.host}</span>
-
             <span className={s.label}>{tx("Project default")}</span>
             <span className={`${s.value} ${s.mono}`}>{data.env.defaultProfile ?? "dev"}</span>
 
@@ -73,12 +69,12 @@ function EnvironmentDetails({ root, onClose }: { root: string; onClose: () => vo
             )}
           </div>
 
-          <div className={s.sectionTitle}>{tx("Tools")}</div>
           <div className={s.tools}>
             {data.entries.map((tool, i) => {
               const name = TOOLS[i]!;
               const missing = tool?.status === "missing";
               const tone = missing ? "warning" : tool?.path ? "ok" : "muted";
+              const status = missing ? tx("Missing") : tool?.version || (tool?.path ? tx("Detected") : tx("Unknown"));
               return (
                 <button
                   type="button"
@@ -91,14 +87,8 @@ function EnvironmentDetails({ root, onClose }: { root: string; onClose: () => vo
                   }}
                 >
                   <span className={s.dot} data-tone={tone} aria-hidden="true" />
-                  <span className={s.rowMain}>
-                    <span className={s.rowName}>
-                      {name} ·{" "}
-                      {missing ? tx("Missing") : tool?.version || (tool?.path ? tx("Detected") : tx("Unknown"))}
-                    </span>
-                    {tool?.path && <span className={s.rowPath}>{tool.path}</span>}
-                  </span>
-                  <Icon name="settings" size={12} />
+                  <span className={s.rowName}>{name}</span>
+                  <span className={s.rowVersion}>{status}</span>
                 </button>
               );
             })}
@@ -107,24 +97,25 @@ function EnvironmentDetails({ root, onClose }: { root: string; onClose: () => vo
       )}
 
       <div className={s.footer}>
-        <button
-          type="button"
-          className={s.link}
+        <Button
+          variant="ghost"
+          size="small"
           onClick={() => {
             onClose();
             toolWindowService().show("mcpp-cache", true);
           }}
         >
-          {tx("Cache and downloads")}
-        </button>
+          {tx("MCPP Cache")}
+        </Button>
         <Button
+          variant="ghost"
           size="small"
           onClick={() => {
             onClose();
             void executeAction("file.settings", "build.mcpp");
           }}
         >
-          {tx("MCPP Settings…")}
+          {tx("Settings…")}
         </Button>
       </div>
     </div>

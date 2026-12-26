@@ -6,11 +6,12 @@
   color: var(--fg-secondary);
   line-height: 1.4;
   min-width: 0;
+  flex: 1;
 }
 
 .dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex: none;
   background: var(--fg-muted);
@@ -34,40 +35,41 @@
 
 .text {
   min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.memberSelect {
-  min-width: 0;
-  max-width: 240px;
+.time {
+  flex: none;
+  font-family: var(--font-code);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-tiny);
+  color: var(--fg-muted);
 }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 20px;
-  padding: 0 var(--space-1-5);
-  border-radius: var(--radius-control);
+.memberSelect {
+  min-width: 0;
+  max-width: 200px;
+}
+
+.tag {
   font-size: var(--fs-tiny);
-  color: var(--fg-secondary);
-  background: var(--bg-elev);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg-muted);
   white-space: nowrap;
   flex: none;
 }
 
-.chip[data-tone="warning"] {
+.tag[data-tone="warning"] {
   color: var(--warning);
 }
 
-.chip[data-tone="accent"] {
+.tag[data-tone="accent"] {
   color: var(--link);
 }
 
-.chip[data-tone="success"] {
+.tag[data-tone="success"] {
   color: var(--success);
 }
 
@@ -88,7 +90,7 @@
 .chooser {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1-5);
   padding: var(--space-2);
   min-width: 0;
   min-height: 0;
@@ -102,6 +104,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1-5);
+  padding: 0 var(--space-1);
   font-size: var(--fs-small);
   font-weight: 600;
   color: var(--fg-secondary);
@@ -110,7 +113,7 @@
 .chooserList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-0-5);
+  gap: 1px;
   min-width: 0;
 }
 
@@ -120,8 +123,8 @@
   align-items: center;
   gap: var(--space-1-5);
   width: 100%;
-  min-height: 28px;
-  padding: var(--space-1) var(--space-2);
+  height: var(--h-row, 24px);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-row);
   color: var(--fg);
   text-align: start;
@@ -152,7 +155,7 @@
   min-width: 0;
   font-family: var(--font-code);
   font-size: var(--fs-small);
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

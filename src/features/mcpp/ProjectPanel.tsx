@@ -20,6 +20,19 @@ type Summary = {
   toolchain?: string;
 };
 
+function shortToolchain(raw?: string) {
+  if (!raw) return undefined;
+  const m = /^(llvm|gcc|clang|msvc)[-\s@]+([0-9]+(?:\.[0-9]+)*)/i.exec(raw.trim());
+  return m ? `${m[1]} ${m[2]}` : raw;
+}
+
+function shortTargetKind(kind?: string, configuration?: string) {
+  if (configuration === "build-program") return "build";
+  if (kind === "executable") return "bin";
+  if (kind === "library") return "lib";
+  return kind || configuration || "";
+}
+
 export function ProjectHeaderActions() {
   const root = useMcpp((state) => state.root);
   const trusted = useProject((state) => state.project?.trusted);
@@ -56,16 +69,13 @@ function TestPrograms({ root }: { root: string }) {
     );
   if (!base) return null;
   return (
-    <section className={s.section}>
-      <details className={s.group} onToggle={(e) => setExpanded(e.currentTarget.open)}>
-        <summary>
-          <Icon name="chevron-right" size={12} />
-          <Icon name="run" size={14} />
-          {tx("Test programs")}
-        </summary>
-        {expanded && <Programs root={root} base={base} />}
-      </details>
-    </section>
+    <details className={s.group} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary className={s.treeHead}>
+        <Icon name="chevron-right" size={12} className={s.chevron} />
+        <span className={s.groupLabel}>{tx("Test programs")}</span>
+      </summary>
+      {expanded && <Programs root={root} base={base} />}
+    </details>
   );
 }
 
@@ -80,25 +90,30 @@ function Programs({ root, base }: { root: string; base: object }) {
     );
   });
   if (!data) return notice;
-  if (!data.length) return <div className={s.note}>{tx("No test programs found.")}</div>;
+  if (!data.length) return <div className={s.emptyNote}>{tx("No test programs found.")}</div>;
   return (
-    <>
+    <div className={s.groupBody}>
       {data.map((c) => (
-        <div className={s.line} key={c.id}>
-          <Icon name="run" size={13} />
-          <strong className={s.grow}>{c.params!.mcppTest}</strong>
-          <Button size="small" icon="run" onClick={() => void executeAction("run.runConfig", c)}>
-            {tx("Run")}
-          </Button>
-        </div>
+        <button
+          type="button"
+          className={s.leaf}
+          key={c.id}
+          title={tx("Run")}
+          onClick={() => void executeAction("run.runConfig", c)}
+        >
+          <Icon name="run" size={14} className={s.runIcon} />
+          <span className={s.leafName}>{c.params!.mcppTest}</span>
+          <span className={s.leafMeta}>{tx("Run")}</span>
+        </button>
       ))}
-    </>
+    </div>
   );
 }
 
 function MemberDetail({ root, name }: { root: string; name: string }) {
   const building = useContextKeys((c) => !!c["build.running"]);
   const busy = useMcpp((state) => state.busy);
+  const buildRecord = useBuilds((state) => state.members.get(root));
   const { data, notice } = useRead(
     "summary",
     async (id) => JSON.parse(await call(commands.mcppView(root, "summary", id))) as Summary,
@@ -117,101 +132,110 @@ function MemberDetail({ root, name }: { root: string; name: string }) {
   const cleanAvailable = configs.some(
     (c) => c.detected && c.kind === "mcpp" && c.params?.mcppAction === "clean" && c.cwd === root,
   );
+  const tc = shortToolchain(data?.toolchain);
+  const targets = data?.targets ?? [];
 
   return (
     <>
-      <div className={s.card}>
-        <div className={s.cardHeader}>
-          <span className={s.cardTitle} title={root}>
-            {name}
+      <div className={s.toolbar}>
+        <span className={s.memberName} title={root}>
+          {name}
+        </span>
+        <span className={s.sep} aria-hidden="true" />
+        <McppProfileSelect root={root} variant="ghost" className={s.profileSelect} />
+        {busy && (
+          <span className={s.working} role="status">
+            {tx("Working…")}
           </span>
-          {busy && (
-            <span className={s.meta} role="status">
-              {tx("Working…")}
-            </span>
-          )}
-        </div>
-        <BuildStatus root={root} />
-        <div className={s.profileRow}>
-          <span className={s.meta}>{tx("Build profile")}</span>
-          <McppProfileSelect root={root} className={s.grow} />
-        </div>
-        {data?.toolchain && <div className={s.meta}>{data.toolchain}</div>}
+        )}
       </div>
 
-      <section className={s.section}>
-        <div className={s.sectionTitle}>
-          <span>{tx("Lifecycle")}</span>
+      {(buildRecord || tc) && (
+        <div className={s.banner} title={data?.toolchain}>
+          {buildRecord ? (
+            <BuildStatus root={root} detail={tc} />
+          ) : (
+            <span className={s.bannerText}>{tc}</span>
+          )}
         </div>
-        <div className={s.lifecycleGrid}>
-          <button
-            type="button"
-            className={s.lifecycleBtn}
-            disabled={building}
-            onClick={() => void executeAction("build.buildModule", { target: root })}
-          >
-            <Icon name="build-project" size={14} />
-            <span>build</span>
-          </button>
-          <button
-            type="button"
-            className={s.lifecycleBtn}
-            disabled={!testAll}
-            onClick={() => testAll && void executeAction("run.runConfig", testAll)}
-          >
-            <Icon name="run" size={14} />
-            <span>test</span>
-          </button>
-          <button
-            type="button"
-            className={s.lifecycleBtn}
-            disabled={building || !cleanAvailable}
-            onClick={() => void executeAction("mcpp.clean", root)}
-          >
-            <Icon name="trash" size={14} />
-            <span>clean</span>
-          </button>
-          <button type="button" className={s.lifecycleBtn} onClick={() => toolWindowService().show("mcpp-cache", true)}>
-            <Icon name="download" size={14} />
-            <span>fetch</span>
-          </button>
-        </div>
-      </section>
+      )}
 
-      <section className={s.section}>
-        <div className={s.sectionTitle}>
-          <span>{tx("Build targets")}</span>
-          <Button size="small" variant="ghost" onClick={() => openManifest(root)}>
-            mcpp.toml
-          </Button>
-        </div>
-        {notice}
-        {data?.targets?.map((target) => {
-          const entry = target.main ? `${root.replace(/\/$/, "")}/${target.main.replace(/^\.\//, "")}` : null;
-          return (
+      <div className={s.tree}>
+        <details open className={s.group}>
+          <summary className={s.treeHead}>
+            <Icon name="chevron-right" size={12} className={s.chevron} />
+            <span className={s.groupLabel}>{tx("Lifecycle")}</span>
+          </summary>
+          <div className={s.groupBody}>
             <button
               type="button"
-              className={s.row}
-              key={target.name + (target.configuration ?? "")}
-              title={entry ?? root}
-              onClick={() => (entry ? void editorService().openFile(entry, { focus: true }) : openManifest(root))}
+              className={s.leaf}
+              disabled={building}
+              onClick={() => void executeAction("build.buildModule", { target: root })}
             >
-              <Icon name="module" size={14} />
-              {target.kind && <span className={shared.chip}>{target.kind}</span>}
-              <span className={`${s.rowName} ${s.grow}`}>{target.name}</span>
-              {target.configuration && (
-                <span className={s.meta}>
-                  {(target.configuration === "dev" || target.configuration === "release") &&
-                    tx("Project default") + " · "}
-                  {target.configuration}
-                </span>
-              )}
+              <Icon name="build-project" size={14} className={s.leafIcon} />
+              <span className={s.leafName}>build</span>
             </button>
-          );
-        })}
-      </section>
+            <button
+              type="button"
+              className={s.leaf}
+              disabled={!testAll}
+              onClick={() => testAll && void executeAction("run.runConfig", testAll)}
+            >
+              <Icon name="run" size={14} className={s.runIcon} />
+              <span className={s.leafName}>test</span>
+            </button>
+            <button
+              type="button"
+              className={s.leaf}
+              disabled={building || !cleanAvailable}
+              onClick={() => void executeAction("mcpp.clean", root)}
+            >
+              <Icon name="trash" size={14} className={s.leafIcon} />
+              <span className={s.leafName}>clean</span>
+            </button>
+            <button type="button" className={s.leaf} onClick={() => toolWindowService().show("mcpp-cache", true)}>
+              <Icon name="download" size={14} className={s.leafIcon} />
+              <span className={s.leafName}>fetch</span>
+            </button>
+          </div>
+        </details>
 
-      <TestPrograms root={root} />
+        <details open className={s.group}>
+          <summary className={s.treeHead}>
+            <Icon name="chevron-right" size={12} className={s.chevron} />
+            <span className={s.groupLabel}>{tx("Build targets")}</span>
+            {targets.length > 0 && <span className={s.count}>{targets.length}</span>}
+          </summary>
+          <div className={s.groupBody}>
+            {notice}
+            {targets.map((target) => {
+              const entry = target.main ? `${root.replace(/\/$/, "")}/${target.main.replace(/^\.\//, "")}` : null;
+              const isBuildProgram = target.configuration === "build-program";
+              const meta = shortTargetKind(target.kind, target.configuration);
+              return (
+                <button
+                  type="button"
+                  className={s.leaf}
+                  key={target.name + (target.configuration ?? "")}
+                  title={[entry ?? root, target.kind, target.configuration].filter(Boolean).join(" · ")}
+                  onClick={() => (entry ? void editorService().openFile(entry, { focus: true }) : openManifest(root))}
+                >
+                  <Icon
+                    name={isBuildProgram ? "settings" : target.kind === "executable" ? "run" : "module"}
+                    size={14}
+                    className={!isBuildProgram && target.kind === "executable" ? s.runIcon : s.leafIcon}
+                  />
+                  <span className={s.leafName}>{target.name}</span>
+                  {meta && <span className={s.leafMeta}>{meta}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </details>
+
+        <TestPrograms root={root} />
+      </div>
     </>
   );
 }
@@ -255,22 +279,24 @@ export function ProjectPanel() {
   return (
     <div className={s.panel} data-mcpp="project">
       {workspace && root && (
-        <section className={s.section}>
-          <div className={s.sectionTitle}>
+        <section className={s.members}>
+          <div className={s.membersHead}>
             <span>
               {tx("Members")} · {count}
             </span>
           </div>
           {count > 3 && (
-            <SearchField
-              aria-label={tx("Search members")}
-              placeholder={tx("Search members")}
-              value={filter}
-              onChange={setFilter}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && filteredRoots[0]) selectRoot(filteredRoots[0]);
-              }}
-            />
+            <div className={s.memberSearch}>
+              <SearchField
+                aria-label={tx("Search members")}
+                placeholder={tx("Search members")}
+                value={filter}
+                onChange={setFilter}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && filteredRoots[0]) selectRoot(filteredRoots[0]);
+                }}
+              />
+            </div>
           )}
           <div className={s.memberList}>
             {filteredRoots.map((value) => {
@@ -290,19 +316,23 @@ export function ProjectPanel() {
                 >
                   <span className={s.dot} data-status={rec?.status} aria-hidden="true" />
                   <span className={s.rowName}>{member?.name || basename(value)}</span>
-                  <span className={`${s.meta} ${s.grow}`}>{rel}</span>
-                  {profile && profile !== "project" && <span className={shared.chip}>{profile}</span>}
+                  <span className={s.rowPath}>{rel}</span>
+                  {profile && profile !== "project" && <span className={shared.tag}>{profile}</span>}
                 </button>
               );
             })}
           </div>
-          {trusted && activeWorkspace && <BuildStatus root={activeWorkspace} workspace unassigned />}
+          {trusted && activeWorkspace && (
+            <div className={s.banner}>
+              <BuildStatus root={activeWorkspace} workspace unassigned />
+            </div>
+          )}
         </section>
       )}
 
       {!root && workspace && (
-        <section className={s.section}>
-          <div className={s.sectionTitle}>
+        <section className={s.members}>
+          <div className={s.membersHead}>
             <span>
               {tx("Members")} · {count}
             </span>
@@ -310,7 +340,11 @@ export function ProjectPanel() {
           {trusted &&
             members
               .filter((m) => m.state === "virtualRoot")
-              .map((m) => <BuildStatus key={m.root} root={m.root} workspace />)}
+              .map((m) => (
+                <div className={s.banner} key={m.root}>
+                  <BuildStatus root={m.root} workspace />
+                </div>
+              ))}
           {count > 0 && <MemberChooser hideHeader />}
         </section>
       )}
@@ -324,30 +358,30 @@ export function ProjectPanel() {
       {root && trusted && <MemberDetail key={root} root={root} name={memberDisplayName(root, byRoot)} />}
 
       {issues.size > 0 && (
-        <section className={s.section}>
-          <details className={s.group} open={!count}>
-            <summary>
-              <Icon name="chevron-right" size={12} />
+        <details className={s.issues} open={!count}>
+          <summary className={s.treeHead}>
+            <Icon name="chevron-right" size={12} className={s.chevron} />
+            <span className={s.groupLabel}>
               {tx("Unavailable members")} · {issues.size}
-            </summary>
-            {[...issues].map(([key, m]) => (
-              <div key={key} className={s.issueRow}>
-                <span className={s.rowLabel} title={m.root}>
-                  {m.root} · {issueLabel(m.state)}
-                </span>
-                {m.state === "choose" && trusted && (
-                  <Button
-                    size="small"
-                    variant="ghost"
-                    onClick={() => void executeAction("run.chooseBuildSystem", m.root)}
-                  >
-                    {tx("Choose…")}
-                  </Button>
-                )}
-              </div>
-            ))}
-          </details>
-        </section>
+            </span>
+          </summary>
+          {[...issues].map(([key, m]) => (
+            <div key={key} className={s.issueRow}>
+              <span className={s.rowLabel} title={m.root}>
+                {m.root} · {issueLabel(m.state)}
+              </span>
+              {m.state === "choose" && trusted && (
+                <Button
+                  size="small"
+                  variant="ghost"
+                  onClick={() => void executeAction("run.chooseBuildSystem", m.root)}
+                >
+                  {tx("Choose…")}
+                </Button>
+              )}
+            </div>
+          ))}
+        </details>
       )}
     </div>
   );

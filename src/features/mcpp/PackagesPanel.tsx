@@ -18,6 +18,12 @@ function sectionName(section: string) {
   return tx("Direct dependency");
 }
 
+function shortSectionTag(section: string) {
+  if (section === "dev-dependencies") return "dev";
+  if (section === "build-dependencies") return "build";
+  return "";
+}
+
 function depKey(row: Pick<McppDependency, "section" | "identity">) {
   return `dep:${row.section}:${row.identity}`;
 }
@@ -59,9 +65,9 @@ function VersionAction({ root, lib, current }: { root: string; lib: McppLibrary;
   const dependency = lib.identity;
   if (!version) {
     return (
-      <div className={s.note}>
+      <span className={s.inlineNote}>
         {current ? tx`No other versions available for ${dependency}.` : tx`No versions available for ${dependency}.`}
-      </div>
+      </span>
     );
   }
   return (
@@ -75,7 +81,7 @@ function VersionAction({ root, lib, current }: { root: string; lib: McppLibrary;
         disabled={busy}
       />
       <Button
-        variant="primary"
+        variant={current ? "secondary" : "primary"}
         size="small"
         disabled={busy}
         onClick={() =>
@@ -85,7 +91,7 @@ function VersionAction({ root, lib, current }: { root: string; lib: McppLibrary;
           )
         }
       >
-        {current ? tx("Change Version") : tx("Add to project")}
+        {current ? tx("Change Version") : tx("Add")}
       </Button>
     </div>
   );
@@ -107,22 +113,27 @@ function DeclaredDetail({
   onPickPackage: (identity: string) => void;
 }) {
   const busy = useMcpp((state) => state.busy);
-  const { identity: dependency, version: previous } = row;
-  const query = dependency.slice(dependency.lastIndexOf(".") + 1);
+  const dependency = row.identity;
+  const previous = row.version;
   const { data: lookup, notice } = useRead(
-    row.editable && !catalogLib ? `lookup:${root}:${dependency}` : `skip:${dependency}`,
-    (id) =>
-      row.editable && !catalogLib ? call(commands.mcppLibrarySearch(root, query, null, id)) : Promise.resolve(null),
+    row.editable ? `${root}:${dependency}` : "",
+    (id) => call(commands.mcppLibrarySearch(root, dependency, null, id)),
   );
-  const lib = catalogLib ?? lookup?.packages.find((item) => item.identity === dependency);
+  const lib = lookup?.packages.find((item) => item.identity === dependency) ?? catalogLib;
   const sourceSummary = [
     row.inherited === true && tx("Inherited from workspace"),
-    row.inherited === false && tx("Member override"),
-    row.workspaceVersion && `${tx("Workspace")} ${row.workspaceVersion}`,
+    row.inherited === false && tx("Overrides workspace"),
+    row.workspaceVersion && tx`Workspace ${row.workspaceVersion}`,
     row.source,
   ]
     .filter(Boolean)
     .join(" · ");
+
+  const subtitleParts = [
+    row.version,
+    ...((lib?.licenses ?? []).slice(0, 2)),
+    sectionName(row.section),
+  ].filter(Boolean);
 
   return (
     <div className={s.detailScroll}>
@@ -130,13 +141,7 @@ function DeclaredDetail({
         <div className={s.detailTitleGroup}>
           <div className={s.detailTitleRow}>
             <strong className={s.detailTitle}>{dependency}</strong>
-            <span className={shared.chip}>{sectionName(row.section)}</span>
-            {lib &&
-              [lib.index, ...lib.licenses].filter(Boolean).map((tag) => (
-                <span key={tag} className={shared.chip}>
-                  {tag}
-                </span>
-              ))}
+            {subtitleParts.length > 0 && <span className={s.detailMeta}>{subtitleParts.join(" · ")}</span>}
           </div>
           {lib?.description && <div className={s.description}>{lib.description}</div>}
         </div>
@@ -147,32 +152,13 @@ function DeclaredDetail({
         )}
       </div>
 
-      <div className={s.metaGrid}>
-        <div className={s.metaCell}>
-          <span className={s.metaLabel}>{tx("Section")}</span>
-          <span className={s.metaValue}>{sectionName(row.section)}</span>
-        </div>
-        <div className={s.metaCell}>
-          <span className={s.metaLabel}>{tx("Declared version")}</span>
-          <span className={`${s.metaValue} ${s.mono}`}>{row.version ?? "—"}</span>
-        </div>
-        <div className={s.metaCell}>
-          <span className={s.metaLabel}>mcpp.lock</span>
-          <span className={`${s.metaValue} ${s.mono}`}>{row.resolved ? `mcpp.lock ${row.resolved}` : "—"}</span>
-        </div>
-        <div className={s.metaCell}>
-          <span className={s.metaLabel}>{tx("Source")}</span>
-          <span className={s.metaValue}>{sourceSummary || tx("Index")}</span>
-        </div>
-      </div>
-
       {row.editable && previous ? (
-        <div className={s.actionCard}>
+        <div className={s.actionRow}>
           {notice}
           {lib ? (
             <VersionAction key={dependency} root={root} lib={lib} current={previous} />
           ) : (
-            lookup && <div className={s.note}>{tx`No other versions available for ${dependency}.`}</div>
+            lookup && <span className={s.inlineNote}>{tx`No other versions available for ${dependency}.`}</span>
           )}
           <Button
             size="small"
@@ -180,7 +166,7 @@ function DeclaredDetail({
             title={tx("Update within the declared version range")}
             onClick={() => void change(root, { kind: "update", dependency, previous })}
           >
-            {tx("Update lock file")}
+            {tx("Update")}
           </Button>
           <Button
             variant="ghost"
@@ -189,54 +175,68 @@ function DeclaredDetail({
             disabled={busy}
             onClick={() => void change(root, { kind: "remove", dependency, previous })}
           >
-            {tx("Remove dependency")}
+            {tx("Remove")}
           </Button>
         </div>
       ) : (
-        <div className={s.actionCard}>
-          <span className={s.description}>{tx("Edit in mcpp.toml")}</span>
+        <div className={s.actionRow}>
           <Button size="small" icon="edit" onClick={() => openManifest(root)}>
             {tx("Edit in mcpp.toml")}
           </Button>
         </div>
       )}
 
-      {(dependsOn.length > 0 || requiredBy.length > 0) && (
-        <div className={s.relations}>
-          {dependsOn.length > 0 && (
-            <div className={s.relRow}>
-              <span className={s.relLabel}>{tx("Depends on")}</span>
-              {dependsOn.map((name) => (
-                <button type="button" key={name} className={s.relBtn} onClick={() => onPickPackage(stripVersion(name))}>
-                  {name}
-                </button>
-              ))}
-            </div>
-          )}
-          {requiredBy.length > 0 && (
-            <div className={s.relRow}>
-              <span className={s.relLabel}>{tx("Required by")}</span>
-              {requiredBy.map((name) => (
-                <button type="button" key={name} className={s.relBtn} onClick={() => onPickPackage(stripVersion(name))}>
-                  {name}
-                </button>
-              ))}
-            </div>
-          )}
+      <div className={s.facts}>
+        <div className={s.factRow}>
+          <span className={s.factLabel}>{tx("Declared version")}</span>
+          <span className={`${s.factValue} ${s.mono}`}>{row.version ?? "—"}</span>
         </div>
-      )}
+        <div className={s.factRow}>
+          <span className={s.factLabel}>{tx("Locked")}</span>
+          <span className={`${s.factValue} ${s.mono}`}>{row.resolved ?? "—"}</span>
+        </div>
+        <div className={s.factRow}>
+          <span className={s.factLabel}>{tx("Source")}</span>
+          <span className={s.factValue}>{sourceSummary || lib?.index || tx("Index")}</span>
+        </div>
+        {dependsOn.length > 0 && (
+          <div className={s.factRow}>
+            <span className={s.factLabel}>{tx("Depends on")}</span>
+            <span className={s.relLinks}>
+              {dependsOn.map((name) => (
+                <button type="button" key={name} className={s.relLink} onClick={() => onPickPackage(stripVersion(name))}>
+                  {name}
+                </button>
+              ))}
+            </span>
+          </div>
+        )}
+        {requiredBy.length > 0 && (
+          <div className={s.factRow}>
+            <span className={s.factLabel}>{tx("Required by")}</span>
+            <span className={s.relLinks}>
+              {requiredBy.map((name) => (
+                <button type="button" key={name} className={s.relLink} onClick={() => onPickPackage(stripVersion(name))}>
+                  {name}
+                </button>
+              ))}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
 function AvailableDetail({ root, lib, installed }: { root: string; lib: McppLibrary; installed?: McppDependency }) {
+  const meta = [lib.latest, lib.index, ...lib.licenses].filter(Boolean).join(" · ");
   return (
     <div className={s.detailScroll}>
       <div className={s.detailHead}>
         <div className={s.detailTitleGroup}>
           <div className={s.detailTitleRow}>
             <strong className={s.detailTitle}>{lib.identity}</strong>
-            <span className={s.note}>{[lib.index, ...lib.licenses].filter(Boolean).join(" · ")}</span>
+            {meta && <span className={s.detailMeta}>{meta}</span>}
           </div>
           {lib.description && <div className={s.description}>{lib.description}</div>}
         </div>
@@ -247,15 +247,17 @@ function AvailableDetail({ root, lib, installed }: { root: string; lib: McppLibr
         )}
       </div>
 
-      <div className={s.actionCard}>
+      <div className={s.actionRow}>
         {installed ? (
-          <span className={s.note}>
+          <span className={s.inlineNote}>
             {tx("In project")} · {installed.version ?? "mcpp.toml"}
           </span>
         ) : (
           <>
-            <span className={`${s.note} ${s.mono}`}>{manifestOf(root)}</span>
             <VersionAction key={lib.identity} root={root} lib={lib} />
+            <span className={`${s.inlineNote} ${s.mono}`} title={manifestOf(root)}>
+              mcpp.toml
+            </span>
           </>
         )}
       </div>
@@ -350,18 +352,19 @@ function PackagesContent({ root }: { root: string }) {
         id="mcpp-packages-split"
         storageKey="openidea.mcpp.packages.split"
       >
-        <SplitPanel id="list" defaultSize="44%" minSize={260} className={s.listPane}>
+        <SplitPanel id="list" defaultSize="42%" minSize={240} className={s.listPane}>
           <div className={s.toolbar}>
             <MemberPicker />
             <SearchField
               ref={searchRef}
               className={s.search}
-              placeholder={tx("Library name or keyword")}
+              placeholder={tx("Search packages")}
               aria-label={tx("Search MCPP libraries")}
               value={text}
               onChange={setText}
             />
             <Select
+              variant="ghost"
               aria-label={tx("Index")}
               value={index}
               onChange={setIndex}
@@ -374,16 +377,20 @@ function PackagesContent({ root }: { root: string }) {
           <div className={s.listScroll}>
             {depsNotice}
             <div className={s.sectionHeader}>
-              <span>
-                {tx("Dependencies")} · {filteredDeps.length}
-              </span>
+              <span>{tx("Installed")}</span>
+              <span className={s.sectionCount}>{filteredDeps.length}</span>
             </div>
             {deps && deps.length === 0 && <div className={s.note}>{tx("No dependencies declared in mcpp.toml.")}</div>}
             {filteredDeps.map((row) => {
               const key = depKey(row);
               const active = selectedDep && depKey(selectedDep) === key;
-              const catalogMeta = catalogByIdentity.get(row.identity);
-              const lockAndSource = [row.resolved && `mcpp.lock ${row.resolved}`, row.source]
+              const secTag = shortSectionTag(row.section);
+              const tip = [
+                row.identity,
+                row.version,
+                row.resolved && `locked ${row.resolved}`,
+                row.source,
+              ]
                 .filter(Boolean)
                 .join(" · ");
               return (
@@ -392,37 +399,27 @@ function PackagesContent({ root }: { root: string }) {
                   type="button"
                   className={s.row}
                   aria-pressed={!!active}
-                  title={row.identity}
+                  title={tip}
                   onClick={() => setSelectedKey(key)}
                 >
                   <Icon name="library" size={14} className={s.rowIcon} />
-                  <span className={s.rowMain}>
-                    <span className={s.rowTop}>
-                      <span className={s.name}>{row.identity}</span>
-                      {row.version && <span className={s.version}>{row.version}</span>}
+                  <span className={s.name}>{row.identity}</span>
+                  {secTag && <span className={shared.tag}>{secTag}</span>}
+                  {row.inherited === true && <span className={shared.tag}>{tx("Workspace")}</span>}
+                  {row.inherited === false && (
+                    <span className={shared.tag} data-tone="warning">
+                      override
                     </span>
-                    <span className={s.rowSub}>
-                      {row.inherited === true && <span className={shared.chip}>{tx("Workspace")}</span>}
-                      {row.inherited === false && (
-                        <span className={shared.chip} data-tone="warning">
-                          {tx("Member override")}
-                        </span>
-                      )}
-                      {row.section !== "dependencies" && (
-                        <span className={shared.chip}>{sectionName(row.section)}</span>
-                      )}
-                      {lockAndSource && <span className={s.subMeta}>{lockAndSource}</span>}
-                    </span>
-                    {catalogMeta?.description && <span className={s.short}>{catalogMeta.description}</span>}
-                  </span>
+                  )}
+                  {row.version && <span className={s.version}>{row.version}</span>}
                 </button>
               );
             })}
 
             <div className={`${s.sectionHeader} ${s.sectionSpacer}`}>
-              <span>{tx("Available libraries")}</span>
+              <span>{tx("Available")}</span>
               {catalog && (
-                <span>{total > count ? tx`Showing ${count} of ${total} libraries` : tx`${count} libraries`}</span>
+                <span className={s.sectionCount}>{total > count ? `${count} / ${total}` : String(count)}</span>
               )}
             </div>
             {catalogNotice}
@@ -432,25 +429,19 @@ function PackagesContent({ root }: { root: string }) {
             {availablePackages.map((item) => {
               const key = libKey(item.identity);
               const active = selectedLib?.identity === item.identity;
-              const meta = [item.index, ...item.licenses].filter(Boolean).join(" · ");
+              const tip = [item.identity, item.latest, item.description].filter(Boolean).join(" — ");
               return (
                 <button
                   key={key}
                   type="button"
                   className={s.row}
                   aria-pressed={active}
-                  title={item.identity}
+                  title={tip}
                   onClick={() => setSelectedKey(key)}
                 >
                   <Icon name="library" size={14} className={s.rowIcon} />
-                  <span className={s.rowMain}>
-                    <span className={s.rowTop}>
-                      <span className={s.name}>{item.identity}</span>
-                      {item.latest && <span className={s.version}>{item.latest}</span>}
-                    </span>
-                    {item.description && <span className={s.short}>{item.description}</span>}
-                    {meta && <span className={s.subMeta}>{meta}</span>}
-                  </span>
+                  <span className={s.name}>{item.identity}</span>
+                  {item.latest && <span className={s.versionMuted}>{item.latest}</span>}
                 </button>
               );
             })}

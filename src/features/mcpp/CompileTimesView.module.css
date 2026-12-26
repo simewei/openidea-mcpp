@@ -7,11 +7,12 @@
 }
 
 .toolbar {
+  min-height: 32px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-1-5);
-  padding: var(--space-1-5) var(--space-3);
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-small);
   color: var(--fg-secondary);
@@ -19,25 +20,28 @@
 }
 
 .search {
-  min-width: 150px;
-  max-width: 260px;
+  min-width: 140px;
+  max-width: 240px;
   flex: 1;
 }
 
-.hint {
+.summary {
   margin-inline-start: auto;
+  font-family: var(--font-code);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-tiny);
   color: var(--fg-muted);
+  padding: 0 var(--space-1);
 }
 
 .list {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-1-5) var(--space-2);
+  padding: var(--space-1) 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-0-5);
+  gap: 1px;
 }
 
 .row {
@@ -45,9 +49,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
-  min-height: 26px;
-  padding: var(--space-0-5) var(--space-2);
+  height: var(--h-row, 24px);
+  margin: 0 var(--list-inset, 6px);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-row);
   text-align: start;
   color: var(--fg);
@@ -64,12 +68,17 @@
   outline-offset: -2px;
 }
 
+.icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
 .module {
   width: 150px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-1-5);
   min-width: 0;
   font-family: var(--font-code);
   font-weight: 500;
@@ -87,27 +96,26 @@
   flex: 0 1 210px;
   min-width: 90px;
   font-family: var(--font-code);
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
 }
 
 .track {
   flex: 1;
   min-width: 60px;
-  height: 7px;
-  border-radius: var(--radius-small);
-  background: var(--bg-elev);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
   overflow: hidden;
 }
 
 .bar {
   height: 100%;
-  border-radius: var(--radius-small);
+  border-radius: 2px;
   background: var(--accent);
-  opacity: 0.72;
 }
 
 .ms {
-  width: 72px;
+  width: 68px;
   flex: none;
   text-align: end;
   font-family: var(--font-code);
@@ -116,7 +124,7 @@
 }
 
 .note {
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   font-size: var(--fs-small);
   color: var(--fg-secondary);
 }

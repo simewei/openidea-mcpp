@@ -1,11 +1,12 @@
 import { useEffect, useId, useState } from "react";
 import type { ToolInfo } from "@/bindings";
+import { FormGroup, Row, Section } from "@/features/settings/components/Form";
 import { executeAction } from "@/platform/actions";
 import { choosePath } from "@/platform/choosePath";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { Button, Input } from "@/ui";
+import { Button, IconButton, Input } from "@/ui";
 import { useSettingsForm } from "@/workbench/contributions";
 import s from "./McppSettingsPage.module.css";
 
@@ -52,87 +53,79 @@ export function McppSettingsPage() {
 
   return (
     <div className={s.page}>
-      <section className={s.section}>
-        <div className={s.heading}>MCPP</div>
-        <div className={s.hint}>
-          {tx("Configure the MCPP CLI executable, view installed toolchains, and inspect companion services.")}
-        </div>
-        <div className={s.row}>
-          <label className={s.label} htmlFor={pathId}>
-            {tx("MCPP executable")}
-          </label>
-          <div className={s.control}>
-            <Input
-              id={pathId}
-              mono
-              className={s.grow}
-              value={configured}
-              placeholder={tx("Auto-detect")}
-              onChange={(e) => setPath(e.target.value)}
-            />
-            <Button size="small" onClick={() => void browse()}>
-              {tx("Browse…")}
-            </Button>
-            <Button size="small" onClick={() => setTick((n) => n + 1)}>
-              {tx("Refresh")}
-            </Button>
-          </div>
-        </div>
-        <div className={s.row}>
-          <span className={s.label}>{tx("Version")}</span>
-          <div>
+      <FormGroup>
+        <Section title={tx("Toolchain")}>
+          <Row label={tx("MCPP executable")} htmlFor={pathId}>
+            <div className={s.control}>
+              <Input
+                id={pathId}
+                mono
+                className={s.grow}
+                value={configured}
+                placeholder={tx("Auto-detect")}
+                onChange={(e) => setPath(e.target.value)}
+              />
+              <Button size="small" onClick={() => void browse()}>
+                {tx("Browse…")}
+              </Button>
+              <IconButton icon="refresh" size="small" title={tx("Refresh")} onClick={() => setTick((n) => n + 1)} />
+            </div>
+          </Row>
+          <Row label={tx("Version")}>
             {!cli ? (
-              <span className={s.hint}>{tx("Loading…")}</span>
+              <span className={s.muted}>{tx("Loading…")}</span>
             ) : cli.customError ? (
               <span className={s.statusError}>{cli.customError}</span>
             ) : cli.status === "missing" ? (
               <span className={s.statusWarn}>{tx("Missing")}</span>
             ) : (
-              <span className={s.statusOk}>
+              <span className={s.statusOk} title={cli.path ?? undefined}>
                 {cli.version || tx("Detected")}
-                {cli.path ? ` (${cli.path})` : ""}
+                {cli.path ? <span className={s.pathMuted}> · {cli.path}</span> : null}
               </span>
             )}
-          </div>
-        </div>
-        <div className={s.row}>
-          <span className={s.label}>{tx("Installed toolchains")}</span>
-          <span className={s.mono}>
-            {toolchains === undefined
-              ? tx("Loading…")
-              : toolchains?.length
-                ? toolchains.join(", ")
-                : toolchains
-                  ? tx("None")
-                  : tx("Unknown")}
-          </span>
-        </div>
-      </section>
+          </Row>
+          <Row label={tx("Installed toolchains")}>
+            <span className={s.mono}>
+              {toolchains === undefined
+                ? tx("Loading…")
+                : toolchains?.length
+                  ? toolchains.join(", ")
+                  : toolchains
+                    ? tx("None")
+                    : tx("Unknown")}
+            </span>
+          </Row>
+        </Section>
 
-      <section className={s.section}>
-        <div className={s.heading}>{tx("Companion services")}</div>
-        <div className={s.toolsList}>
+        <Section title={tx("Companion services")}>
           {COMPANIONS.map((name, i) => {
             const info = companions[i];
+            const missing = info?.status === "missing";
             const status = !info
               ? tx("Unknown")
-              : info.status === "missing"
+              : missing
                 ? tx("Missing")
                 : info.version || (info.path ? tx("Detected") : tx("Unknown"));
             return (
-              <div className={s.toolLine} key={name}>
-                <span className={s.mono}>{name}</span>
-                <span className={s.mono}>{status}</span>
-              </div>
+              <Row label={name} key={name}>
+                <span className={missing ? s.statusWarn : s.mono} title={info?.path ?? undefined}>
+                  {status}
+                </span>
+              </Row>
             );
           })}
-        </div>
-        <div className={s.actions}>
-          <Button size="small" onClick={() => void executeAction("tools.languageServers", "mcpp")}>
-            {tx("Configure Language Servers…")}
-          </Button>
-        </div>
-      </section>
+          <div className={s.linkRow}>
+            <button
+              type="button"
+              className={s.link}
+              onClick={() => void executeAction("tools.languageServers", "mcpp")}
+            >
+              {tx("Configure Language Servers…")}
+            </button>
+          </div>
+        </Section>
+      </FormGroup>
     </div>
   );
 }

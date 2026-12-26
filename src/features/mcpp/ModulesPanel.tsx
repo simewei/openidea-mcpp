@@ -10,7 +10,6 @@ import { owner, refresh, setFollowEditor, useMcpp } from ".";
 import { moduleGraph, type Link } from "./moduleGraph";
 import { MemberChooser, MemberPicker } from "./shared";
 import { useRead } from "./useRead";
-import shared from "./shared.module.css";
 import s from "./ModulesPanel.module.css";
 
 function roleName(role: string) {
@@ -20,29 +19,45 @@ function roleName(role: string) {
   return tx("Source");
 }
 
+function roleTag(role: string) {
+  if (role.endsWith("-interface")) return "interface";
+  if (role.endsWith("-implementation")) return "impl";
+  return "";
+}
+
+function roleIcon(role: string) {
+  if (role === "import") return "arrow-right" as const;
+  if (role.endsWith("-interface")) return "module" as const;
+  return "file" as const;
+}
+
 function Source({ link }: { link: Link }) {
   const { path, pos, role, name } = link;
   const label = path && path === name ? basename(path) : name;
+  const display = `${label}${pos ? `:${pos.line + 1}` : ""}`;
+  const tag = roleTag(role);
+  const tip = [roleName(role), path || name].filter(Boolean).join(" · ");
+  const isInterface = role.endsWith("-interface");
   const body = (
     <>
-      <span className={s.meta}>{roleName(role)}</span>
-      <span className={s.path}>
-        {label}
-        {pos && ":" + (pos.line + 1)}
-      </span>
+      <Icon name={roleIcon(role)} size={13} className={isInterface ? s.ifaceIcon : s.refIcon} />
+      <span className={isInterface ? s.pathStrong : s.path}>{display}</span>
+      {tag && <span className={s.roleTag}>{tag}</span>}
     </>
   );
   return path ? (
     <button
       type="button"
       className={s.row}
-      title={path}
+      title={tip}
       onClick={() => void editorService().openFile(path, { selection: pos ?? { line: 0, col: 0 }, focus: true })}
     >
       {body}
     </button>
   ) : (
-    <div className={s.line}>{body}</div>
+    <div className={s.line} title={tip}>
+      {body}
+    </div>
   );
 }
 
@@ -112,6 +127,9 @@ function ModulesContent({ root }: { root: string }) {
     );
   });
 
+  const sourceLabel = data?.live ? "mcppls" : tx("Build graph");
+  const scopeLabel = inCurrentFile ? tx("Current file") : tx("All modules");
+
   return (
     <div className={s.panel} data-mcpp="modules">
       <div className={s.toolbar}>
@@ -127,8 +145,8 @@ function ModulesContent({ root }: { root: string }) {
       {data && (
         <div className={s.statusBar}>
           <span className={s.statusLeft}>
-            <span className={shared.chip}>{data.live ? "mcppls" : tx("Build graph")}</span>
-            <span>{inCurrentFile ? tx("Current file") : tx("All modules")}</span>
+            {groups ? `${groups.length} · ` : ""}
+            {scopeLabel} · {sourceLabel}
           </span>
           {followEditor && !keyword && activePath && owner(activePath) === root && (
             <button type="button" className={s.linkBtn} onClick={() => setFollowEditor(false)}>
@@ -148,12 +166,12 @@ function ModulesContent({ root }: { root: string }) {
           <div className={s.note}>{keyword ? tx("No matches") : tx("Build the project to load the graph.")}</div>
         )}
         {groups?.map((group) => (
-          <details open key={group.name} className={s.group}>
+          <details key={group.name} className={s.group}>
             <summary>
-              <Icon name="chevron-right" size={12} />
-              <Icon name="module" size={14} />
+              <Icon name="chevron-right" size={12} className={s.chevron} />
+              <Icon name="module" size={14} className={s.modIcon} />
               <span className={s.modName}>{group.name}</span>
-              <span className={s.meta}>{group.links.length}</span>
+              <span className={s.count}>{group.links.length}</span>
             </summary>
             <div className={s.branch}>
               {group.links.map((link) => (

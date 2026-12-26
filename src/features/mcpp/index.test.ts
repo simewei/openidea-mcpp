@@ -220,7 +220,7 @@ it("opens the packages window with versions and inline actions", async () => {
   expect(mocks.show).toHaveBeenCalledWith("mcpp-packages", true);
   mountPackages();
   await click("mcpplibs.mtest");
-  expect(screen.getAllByText(/mcpp.lock 1.0.1/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/1\.0\.1/).length).toBeGreaterThan(0);
   await click("Change Version");
   await waitFor(() =>
     expect(mocks.manage).toHaveBeenCalledWith(
@@ -238,7 +238,7 @@ it("opens special entries in the manifest and lets the user cancel removal", asy
   expect(mocks.openFile).toHaveBeenCalledWith("/app/mcpp.toml", { focus: true });
   mocks.confirm.mockResolvedValue(false);
   await click("mcpplibs.mtest");
-  await click("Remove dependency");
+  await click("Remove");
   await waitFor(() => expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ focusCancel: true })));
   expect(mocks.manage).not.toHaveBeenCalled();
 });
@@ -248,7 +248,7 @@ it.each(["remove", "update"] as const)("confirms %s against the selected member"
   await executeAction(manage, "/app/lib");
   mountPackages();
   await click("mcpplibs.mtest");
-  await click(kind === "remove" ? "Remove dependency" : "Update lock file");
+  await click(kind === "remove" ? "Remove" : "Update");
   await waitFor(() =>
     expect(mocks.manage).toHaveBeenCalledWith(
       "/app/lib",
@@ -279,7 +279,7 @@ it("searches the catalogue, shows details and adds to the selected member", asyn
   mountPackages();
   fireEvent.change(screen.getByLabelText("Search MCPP libraries"), { target: { value: " mtest " } });
   await screen.findAllByText(/mcpplibs · MIT/);
-  await click("Add to project");
+  await click("Add");
   expect(mocks.search).toHaveBeenCalledWith("/app/lib", "mtest", null, expect.any(Number));
   await waitFor(() => expect(mocks.add).toHaveBeenCalledWith("/app/lib", "mcpplibs.mtest", "2", expect.any(Number)));
   expect(mocks.confirm).toHaveBeenCalledWith(
@@ -686,7 +686,7 @@ it("keeps profile choices with the member and only probes tools when opening the
   expect(await screen.findByText(/Workspace toolchain/)).toBeTruthy();
   expect(screen.getByText("llvm@22")).toBeTruthy();
   expect(mocks.environment).toHaveBeenCalledWith("/app/lib");
-  expect(screen.getByText("/tools/lldb-dap")).toBeTruthy();
+  expect(screen.getByTitle("/tools/lldb-dap")).toBeTruthy();
   await executeAction("mcpp.selectProfile", { root: "/elsewhere", profile: "release" });
   expect(mocks.profile).toHaveBeenCalledTimes(1);
 });
@@ -708,7 +708,7 @@ it("shows the inherited declaration and the resolved package source together", a
   });
   mountPackages();
   expect(await screen.findByText(/Inherited from workspace.*Workspace 2.*index\+lib@2.1/)).toBeTruthy();
-  expect(screen.getAllByText(/mcpp.lock 2.1/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText("2.1").length).toBeGreaterThan(0);
 });
 
 it("offers selectable member options in packages panel even for a single-member virtual root and explains empty workspaces", async () => {
@@ -727,7 +727,7 @@ it("offers selectable member options in packages panel even for a single-member 
   expect(useMcpp.getState().root).toBe("");
   fireEvent.click(await screen.findByRole("option", { name: /demo/ }));
   expect(useMcpp.getState().root).toBe(only);
-  expect((await screen.findAllByText(/mcpp.lock 1.0.1/)).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("1.0.1")).length).toBeGreaterThan(0);
 
   cleanup();
   useMcppMembers.setState({

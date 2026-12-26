@@ -11,11 +11,11 @@ import s from "./McppProfileSelect.module.css";
 export function McppProfileSelect({
   root,
   className,
-  variant = "framed",
+  variant = "ghost",
 }: {
   root: string;
   className?: string;
-  variant?: "framed" | "title";
+  variant?: "ghost" | "framed" | "title";
 }) {
   const tx = useTx();
   const selected = useMcppProfiles((state) => state.values[root] ?? "project");
@@ -75,6 +75,7 @@ export function McppProfileSelect({
 
   return (
     <Select<McppProfile>
+      variant={variant}
       className={className}
       aria-label={tx("MCPP build profile")}
       title={tx`Build profile for ${root}`}
