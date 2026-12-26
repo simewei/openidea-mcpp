@@ -18,6 +18,47 @@ fn open(base: &Path, root: &Path) -> Arc<Host> {
     host
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcpp_config_list_does_not_start_member_tools() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("workspace");
+    fs::create_dir_all(root.join(".openidea")).unwrap();
+    fs::write(root.join("mcpp.toml"), "[workspace]\nmembers = ['apps/a', 'apps/b']\n").unwrap();
+    for name in ["a", "b"] {
+        let dir = root.join("apps").join(name);
+        fs::create_dir_all(dir.join("tests")).unwrap();
+        fs::write(dir.join("mcpp.toml"), format!("[package]\nname='{name}'\nversion='0.1.0'\n")).unwrap();
+    }
+    let cli = root.join("probe");
+    fs::write(&cli, "#!/bin/sh\ntouch \"$(dirname \"$0\")/called\"\nexit 1\n").unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(root.join(".openidea/settings.toml"), "[tools.mcpp]\npath = 'probe'\n").unwrap();
+    let host = open(temp.path(), &root);
+    let configs = run::run_configs(&host, "main").await.unwrap();
+    let members = mcpp::mcpp_members(&host, "main").await.unwrap();
+    assert_eq!(members.iter().filter(|m| m.state == ide_run::mcpp::McppMemberState::Ready).count(), 2);
+    let build = ops::build::build_run(
+        &host,
+        "main",
+        BuildKind::Build,
+        None,
+        None,
+        RequestId::next(),
+        vec![],
+        ops::Channel::new(|_| {}),
+    )
+    .await;
+    assert!(build.unwrap_err().message.contains("member"));
+    assert!(!root.join("called").exists(), "opening the list ran the MCPP tool");
+    assert_eq!(configs.iter().filter(|c| c.kind == "mcpp" && c.args == ["test"]).count(), 2);
+    let b = configs.into_iter().find(|c| c.args == ["test"] && c.cwd.as_deref() == Some(&root.join("apps/b"))).unwrap();
+    assert!(mcpp::mcpp_test_programs(&host, "main", b, RequestId::next()).await.is_err());
+    assert!(root.join("called").exists());
+    host.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mixed_build_choice_is_local_to_the_member_and_keeps_user_runs() {
     let temp = tempfile::tempdir().unwrap();
@@ -283,7 +324,9 @@ main = "src/bin/client.cpp"
         fs::write(root.join(path), format!("#include <cstdio>\nint main() {{ std::puts(\"{name}\"); }}\n")).unwrap();
     }
     let host = open(temp.path(), &root);
-    let items = run::run_configs(&host, "main").await.unwrap();
+    let mut items = run::run_configs(&host, "main").await.unwrap();
+    let base = items.iter().find(|c| c.args == ["test"]).unwrap().clone();
+    items.extend(mcpp::mcpp_test_programs(&host, "main", base, RequestId::next()).await.unwrap());
     assert_eq!(items.iter().filter(|c| c.kind == "mcpp" && c.debug_adapter.is_some()).count(), 2);
     assert_eq!(items.iter().filter(|c| c.kind == "mcpp" && c.is_test).count(), 3, "{items:?}");
     for (action, name) in [("run", "player"), ("run", "gateway"), ("test", "network")] {
@@ -475,7 +518,9 @@ UTest second{"connect slow", [] { expect(eq(1 + 1, 3)); }};
     let host = Arc::new(Host::new(config));
     host.trust.decide(&root, true, false).unwrap();
     host.open_project("main", &root).unwrap();
-    let items = run::run_configs(&host, "main").await.unwrap();
+    let mut items = run::run_configs(&host, "main").await.unwrap();
+    let base = items.iter().find(|c| c.args == ["test"]).unwrap().clone();
+    items.extend(mcpp::mcpp_test_programs(&host, "main", base, RequestId::next()).await.unwrap());
     let program = items.iter().find(|c| c.args == ["test", "network"]).unwrap();
     let all = items.iter().find(|c| c.args == ["test"]).unwrap();
     for (base, id, count) in

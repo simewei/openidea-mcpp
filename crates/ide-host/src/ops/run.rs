@@ -13,19 +13,16 @@ use std::time::Duration;
 pub async fn run_configs(host: &Arc<Host>, window: &str) -> IdeResult<Vec<RunConfig>> {
     // Detection reads build files (and Spring Boot sources): off the command thread.
     let (h, label) = (host.clone(), window.to_owned());
-    let (project, mut items) = super::blocking(move || {
+    super::blocking(move || {
         let project = h.project(&label)?;
         let items = configs(&h, &label)?;
         if !Arc::ptr_eq(&project, &h.project(&label)?) {
             return Err(IdeError::cancelled());
         }
-        Ok((project, items))
+        project.require_trust()?;
+        Ok(items)
     })
-    .await?;
-    if items.iter().any(|c| c.kind == "mcpp") {
-        super::mcpp::discover_tests(&project, &mut items).await?;
-    }
-    Ok(items)
+    .await
 }
 
 /// Cargo's runnable targets whose entry point is this source file.
@@ -221,6 +218,10 @@ fn detected_and_saved(
         let mut suppressed = suppressed.to_vec();
         ide_run::upgrade_cmake_profile_ids(root, &settings.cmake, &mut saved, &mut suppressed);
         ide_run::refresh_saved_cmake_profiles(&mut saved, &detected);
+        // File associations are supplied by the current member's test/list response.
+        for config in saved.iter_mut().filter(|c| c.kind == "mcpp" && c.extras.params.contains_key("mcppTest")) {
+            config.extras.params.remove("mcppFiles");
+        }
         // Saved arguments survive a rename of the entry file. A removed target
         // may still be edited, but must never claim its former file.
         for config in saved.iter_mut().filter(|c| c.kind == "mcpp" && c.extras.params.contains_key("mcppMain")) {

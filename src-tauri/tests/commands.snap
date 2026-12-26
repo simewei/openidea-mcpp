@@ -631,8 +631,10 @@ mcpp_describe_online                         trusted            project_host bin
 mcpp_library_add                             trusted            project_host bindings async
 mcpp_library_search                          trusted            project_host bindings async
 mcpp_manage_dependency                       trusted            project_host bindings async
+mcpp_members                                 always             project_host bindings async
 mcpp_module_graph                            trusted            project_host bindings async
 mcpp_select_build_system                     trusted            project_host bindings async
+mcpp_test_programs                           trusted            project_host bindings async
 mcpp_view                                    trusted            project_host bindings async
 menu_configure                               always             desktop      bindings sync
 menu_model                                   always             desktop      bindings sync

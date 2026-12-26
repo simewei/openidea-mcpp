@@ -10,8 +10,9 @@ use ide_jsonrpc::Peer;
 use ide_run::RunConfig;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
@@ -112,17 +113,23 @@ pub async fn mcpp_select_build_system(host: &Host, window: &str, root: PathBuf, 
     Ok(())
 }
 
-#[derive(Default)]
 pub(crate) struct Backend {
-    sessions: parking_lot::Mutex<std::collections::HashMap<PathBuf, Session>>,
-    starting: tokio::sync::Mutex<()>,
+    sessions: Arc<parking_lot::Mutex<HashMap<PathBuf, Arc<Session>>>>,
+    starting: parking_lot::Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
+    listings: tokio::sync::Semaphore,
 }
 
-#[derive(Clone)]
+impl Default for Backend {
+    fn default() -> Self {
+        Self { sessions: Default::default(), starting: Default::default(), listings: tokio::sync::Semaphore::new(2) }
+    }
+}
+
 struct Session {
+    last_use: parking_lot::Mutex<tokio::time::Instant>,
     peer: Peer,
     streaming_launch: bool,
-    dependency_edit: Arc<tokio::sync::Mutex<()>>,
+    dependency_edit: tokio::sync::Mutex<()>,
     tools: [Option<PathBuf>; 2],
     events: broadcast::Sender<Value>,
 }
@@ -156,8 +163,22 @@ impl Backend {
         }
     }
 
-    async fn get(&self, project: &Project, root: &Path, token: &CancellationToken) -> IdeResult<Session> {
-        let _starting = self.starting.lock().await;
+    async fn get(&self, project: &Project, root: &Path, token: &CancellationToken) -> IdeResult<Arc<Session>> {
+        // A slow handshake must not block a different member.
+        let lock = {
+            let mut starts = self.starting.lock();
+            starts.retain(|_, lock| lock.strong_count() > 0);
+            let slot = starts.entry(root.to_owned()).or_default();
+            slot.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(tokio::sync::Mutex::new(()));
+                *slot = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        let _starting = tokio::select! {
+            _ = token.cancelled() => return Err(IdeError::cancelled()),
+            guard = lock.lock() => guard,
+        };
         project.require_trust()?;
         if !project_roots::uses_mcpp(root) {
             return Err(IdeError::invalid("This project does not use MCPP"));
@@ -171,6 +192,7 @@ impl Backend {
             && session.tools == tools
             && !session.peer.is_closed()
         {
+            *session.last_use.lock() = tokio::time::Instant::now();
             return Ok(session.clone());
         }
         let (events, _) = broadcast::channel(1024);
@@ -210,7 +232,14 @@ impl Backend {
         if result["protocol"] != 2 || (!streaming_launch && result["serverInfo"]["version"] != "0.2.0") {
             return Err(IdeError::unavailable("Install mcpp-ide 1.6.x (protocol 2)"));
         }
-        let session = Session { peer, events, streaming_launch, tools, dependency_edit: Default::default() };
+        let session = Arc::new(Session {
+            last_use: parking_lot::Mutex::new(tokio::time::Instant::now()),
+            peer,
+            events,
+            streaming_launch,
+            tools,
+            dependency_edit: Default::default(),
+        });
         session.peer.notify("initialized", json!({}))?;
         let mut sessions = self.sessions.lock();
         project.require_trust()?;
@@ -218,6 +247,31 @@ impl Backend {
             return Err(IdeError::cancelled());
         }
         sessions.insert(root.to_owned(), session.clone());
+        let (pool, owner, dir) = (Arc::downgrade(&self.sessions), Arc::downgrade(&session), root.to_owned());
+        tokio::spawn(async move {
+            const IDLE: Duration = Duration::from_secs(60);
+            let mut wait = IDLE;
+            loop {
+                tokio::time::sleep(wait).await;
+                let Some(pool) = pool.upgrade() else { return };
+                let mut sessions = pool.lock();
+                let Some(current) = sessions.get(&dir) else { return };
+                if !Weak::ptr_eq(&owner, &Arc::downgrade(current)) {
+                    return;
+                }
+                // Every in-flight request and job holds its own reference.
+                if Arc::strong_count(current) > 1 {
+                    wait = IDLE;
+                    continue;
+                }
+                wait = IDLE.saturating_sub(current.last_use.lock().elapsed());
+                if wait.is_zero() {
+                    current.peer.kill();
+                    sessions.remove(&dir);
+                    return;
+                }
+            }
+        });
         Ok(session)
     }
 }
@@ -267,99 +321,116 @@ impl Session {
     }
 }
 
+/// Static membership is independent of hidden run configurations. Only inspect the window's own roots.
+#[command(trust = always)]
+pub async fn mcpp_members(host: &Host, window: &str) -> IdeResult<Vec<ide_run::mcpp::McppMember>> {
+    let project = host.project(window)?;
+    super::blocking(move || {
+        let mut all = Vec::new();
+        for root in std::iter::once(project.root.clone()).chain(project.attached_roots()) {
+            let settings = if root == project.root {
+                project.settings.effective()
+            } else {
+                project.settings.for_project(&root).effective()
+            };
+            let excluded = crate::project::excluded_dir_matcher(&root, &settings);
+            all.extend(ide_run::mcpp::members(&root, &|dir| {
+                dir.strip_prefix(&root).is_ok_and(|rel| !rel.as_os_str().is_empty() && excluded.is_match(rel))
+            }));
+        }
+        Ok(all)
+    })
+    .await
+}
+
 /// Protocol 2 test/list returns a program and all its source files, including
 /// multi-file tests. Keep the member's aggregate test command if listing fails.
-pub(super) async fn discover_tests(project: &Project, configs: &mut Vec<RunConfig>) -> IdeResult<()> {
-    // File ownership is derived from this listing, even for saved configurations.
-    for config in configs.iter_mut().filter(|c| c.kind == "mcpp" && c.extras.params.contains_key("mcppTest")) {
-        config.extras.params.remove("mcppFiles");
+/// Expand one detected test action, keeping its owner, workspace prefix and configuration ID.
+#[command(trust = trusted)]
+pub async fn mcpp_test_programs(
+    host: &Host,
+    window: &str,
+    base: RunConfig,
+    request: RequestId,
+) -> IdeResult<Vec<RunConfig>> {
+    let project = host.project(window)?;
+    let cwd = base.cwd.as_deref().ok_or_else(|| IdeError::invalid("Missing MCPP member"))?;
+    if !base.detected
+        || base.kind != "mcpp"
+        || base.args != ["test"]
+        || base.command != "mcpp"
+        || base.extras.params.get("mcppRoot") != Some(&ide_core::ipc_path::to_ipc(cwd))
+    {
+        return Err(IdeError::invalid("Expected an MCPP member test configuration"));
     }
-    let bases: Vec<_> = configs
-        .iter()
-        .filter(|c| {
-            c.detected
-                && c.kind == "mcpp"
-                && c.args == ["test"]
-                && c.command == "mcpp"
-                && c.extras.params.get("buildSystemChoice").is_none_or(|choice| choice == "mcpp")
-                && c.cwd
-                    .as_deref()
-                    .is_some_and(|dir| c.extras.params.get("mcppRoot") == Some(&ide_core::ipc_path::to_ipc(dir)))
-        })
-        .cloned()
-        .collect();
-    if bases.is_empty() {
-        return Ok(());
-    }
+    let dir = checked_root(host, window, cwd.to_owned()).await?;
     let root = project.root.clone();
-    let (bases, suppressed) = super::blocking(move || {
-        let mut bases = bases;
-        bases.retain(|base| {
-            base.cwd.as_deref().is_some_and(|dir| dir.join("tests").is_dir() || dir.join("test").is_dir())
-        });
-        Ok((bases, ide_run::load_suppressed_config_ids(&root)?))
+    let member = dir.clone();
+    let Some(suppressed) = super::blocking(move || {
+        if !member.join("tests").is_dir() && !member.join("test").is_dir() {
+            return Ok(None);
+        }
+        if ide_run::mcpp::virtual_workspace(&member) {
+            return Err(IdeError::invalid("Select an MCPP workspace member first"));
+        }
+        ide_run::load_suppressed_config_ids(&root).map(Some)
     })
-    .await?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    for base in bases {
-        let Some(dir) = base.cwd.as_deref() else { continue };
-        project.require_trust()?;
-        let token = project.closed.child_token();
-        let list = async {
-            let session = project.mcpp.get(project, dir, &token).await?;
-            session.request("mcpp-ide/test/list", json!({"root":dir}), &token).await
+    .await?
+    else {
+        return Ok(Vec::new());
+    };
+    let token = host.begin_project_request(window, request);
+    let list = async {
+        let _slot = tokio::select! {
+            _ = token.cancelled() => return Err(IdeError::cancelled()),
+            slot = project.mcpp.listings.acquire() => slot.map_err(|_| IdeError::cancelled())?,
         };
-        let result = tokio::time::timeout_at(deadline, list).await;
+        let session = project.mcpp.get(&project, &dir, &token).await?;
+        session.request("mcpp-ide/test/list", json!({"root":dir}), &token).await
+    };
+    let result = tokio::time::timeout(Duration::from_secs(20), list).await;
+    host.end_request(request);
+    let data = result.map_err(|_| {
         token.cancel();
-        project.require_trust()?;
-        if project.closed.is_cancelled() {
-            return Err(IdeError::cancelled());
-        }
-        let Ok(result) = result else { break };
-        let Ok(data) = result else { continue };
-        let Some(tests) = data["tests"].as_array() else { continue };
-        for item in tests {
-            let Some(name) = item["test"].as_str().filter(|s| !s.is_empty() && !s.starts_with('-')) else { continue };
-            let files: std::collections::BTreeSet<_> = item["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .chain(item["main"].as_str())
-                .filter(|p| !p.is_empty())
-                .map(|p| project_roots::resolve(dir, Path::new(p)))
-                .filter(|p| p.starts_with(dir))
-                .map(|p| ide_core::ipc_path::to_ipc(&p))
-                .collect();
-            if files.is_empty() {
-                continue;
-            }
-            let id = format!("{}:program:{name}", base.id);
-            if suppressed.contains(&id) {
-                continue;
-            }
-            let encoded = json!(files).to_string();
-            for saved in configs.iter_mut().filter(|c| {
-                c.kind == "mcpp"
-                    && c.extras.params.get("mcppRoot") == base.extras.params.get("mcppRoot")
-                    && c.extras.params.get("mcppTest").is_some_and(|value| value == name)
-                    && c.args == ["test", name]
-            }) {
-                saved.extras.params.insert("mcppFiles".into(), encoded.clone());
-            }
-            if configs.iter().any(|c| c.id == id) {
-                continue;
-            }
-            let mut config = base.clone();
-            config.id = id;
-            config.name = format!("{} · {name}", base.name);
-            config.args.push(name.to_owned());
-            config.extras.params.insert("mcppTest".into(), name.to_owned());
-            config.extras.params.insert("mcppFiles".into(), encoded);
-            configs.push(config);
-        }
+        IdeError::unavailable("MCPP test discovery timed out")
+    })??;
+    project.require_trust()?;
+    if token.is_cancelled() || project.closed.is_cancelled() || !Arc::ptr_eq(&project, &host.project(window)?) {
+        return Err(IdeError::cancelled());
     }
-    Ok(())
+    let tests = data["tests"].as_array().ok_or_else(|| IdeError::invalid("Invalid MCPP test list"))?;
+    let mut configs = Vec::new();
+    let dir = dir.as_path();
+    for item in tests {
+        let Some(name) = item["test"].as_str().filter(|s| !s.is_empty() && !s.starts_with('-')) else { continue };
+        let files: std::collections::BTreeSet<_> = item["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .chain(item["main"].as_str())
+            .filter(|p| !p.is_empty())
+            .map(|p| project_roots::resolve(dir, Path::new(p)))
+            .filter(|p| p.starts_with(dir))
+            .map(|p| ide_core::ipc_path::to_ipc(&p))
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        let id = format!("{}:program:{name}", base.id);
+        if suppressed.contains(&id) {
+            continue;
+        }
+        let encoded = json!(files).to_string();
+        let mut config = base.clone();
+        config.id = id;
+        config.name = format!("{} · {name}", base.name);
+        config.args.push(name.to_owned());
+        config.extras.params.insert("mcppTest".into(), name.to_owned());
+        config.extras.params.insert("mcppFiles".into(), encoded);
+        configs.push(config);
+    }
+    Ok(configs)
 }
 
 #[command(trust = trusted)]
@@ -694,6 +765,8 @@ pub async fn mcpp_module_graph(
 
 ide_command::domain!(
     mcpp:
+    mcpp_members,
+    mcpp_test_programs,
     mcpp_describe_online,
     mcpp_module_graph,
     mcpp_view,

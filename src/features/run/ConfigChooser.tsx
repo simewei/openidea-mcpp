@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
+import { useContextKeys } from "@/platform/context";
+import { useProject } from "@/platform/project";
+import { mcppRootFor } from "./mcpp";
 import { useFormFactor } from "@/platform/formFactor";
 import { shortcutLabel } from "@/platform/keymap";
 import {
@@ -76,6 +79,7 @@ export function buildRows(
   recent: readonly string[] = [],
   allExpanded = false,
   collapsedGroups: readonly string[] = [],
+  currentMember?: string,
 ): Row[] {
   const rows: Row[] = [];
   const cmake = configs.some(isCMakeProjectConfig);
@@ -112,7 +116,15 @@ export function buildRows(
   const rest = configs.filter((c) => !pinnedConfigs.includes(c) && !recentConfigs.includes(c));
   // IDEA: once there are pinned or recent configurations, the others fold under "All Configurations"
   // (collapsed by default). Expanded, it lists every configuration by type; a search finds the folded ones.
-  const folded = (pinnedConfigs.length > 0 || recentConfigs.length > 0) && configs.length >= MAX_RECENT;
+  const workspace = configs.some((c) => c.kind === "mcpp" && c.params?.mcppWorkspace);
+  const folded = (workspace || pinnedConfigs.length > 0 || recentConfigs.length > 0) && configs.length >= MAX_RECENT;
+  if (workspace && folded && !query && !allExpanded) {
+    const member = selected?.params?.mcppRoot ?? currentMember;
+    const visible = rest.filter(
+      (c) => !c.detected || c.kind !== "mcpp" || !c.params?.mcppWorkspace || c.params.mcppRoot === member,
+    );
+    pushGroup(null, "mcpp", visible);
+  }
   if (cmake) {
     if (!query && configs.length) {
       if (rows.length) rows.push({ type: "section", key: "sep:all", label: "" });
@@ -175,7 +187,10 @@ function chooserWidth(configs: readonly RunConfig[], anchor: ReturnType<typeof a
   if (context) {
     const { fontSize, fontFamily } = getComputedStyle(document.body);
     context.font = `500 ${fontSize} ${fontFamily}`;
-    nameWidth = configs.reduce((widest, config) => Math.max(widest, context.measureText(config.name).width), 0);
+    for (const config of configs) {
+      nameWidth = Math.max(nameWidth, context.measureText(config.name).width);
+      if (nameWidth + ROW_CHROME_WIDTH >= MAX_WIDTH) break;
+    }
   }
   return Math.min(
     Math.max(MAX_WIDTH, ownerWidth),
@@ -230,6 +245,12 @@ function ConfigChooser() {
   const sessions = useRun((s) => s.sessions);
   const debugSessions = useDebugRunSessions((s) => s.sessions);
   const [query, setQuery] = useState("");
+  const path = useContextKeys((s) => s.editorPath);
+  const project = useProject((s) => s.project?.root);
+  const currentMember = useMemo(
+    () => (project && typeof path === "string" ? mcppRootFor(path, configs, project) : undefined),
+    [configs, path, project],
+  );
   const rows = useMemo(
     () =>
       buildRows(
@@ -241,8 +262,9 @@ function ConfigChooser() {
         recent,
         allExpanded,
         collapsedGroups,
+        currentMember,
       ),
-    [configs, query, selectedId, temporary, pinned, recent, allExpanded, collapsedGroups],
+    [configs, query, selectedId, temporary, pinned, recent, allExpanded, collapsedGroups, currentMember],
   );
   const isSection = (r: Row) => r.type === "section";
   const [active, setActive] = useState(() =>

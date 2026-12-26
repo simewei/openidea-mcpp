@@ -13,6 +13,7 @@ pub mod java_agent;
 pub mod java_cmdline;
 pub mod java_hotswap;
 pub mod junit;
+pub mod mcpp;
 pub mod plots;
 mod process;
 pub mod python_path;

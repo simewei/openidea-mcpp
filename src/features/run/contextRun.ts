@@ -46,7 +46,15 @@ import { goModulePath, loadGoModules } from "./goModules";
 import { isPythonPackage, loadPythonPackages } from "./pythonPackages";
 import { remoteDebugBlocked } from "./remote";
 import { toolEnv } from "./runtimes";
-import { adoptTemporary, debugSingleInstance, loadConfigs, modifyTemporary, startRun, useRun } from "./store";
+import {
+  adoptTemporary,
+  debugSingleInstance,
+  loadConfigs,
+  loadMcppTestsForFile,
+  modifyTemporary,
+  startRun,
+  useRun,
+} from "./store";
 import { zigTargets } from "./targets";
 import { tx } from "@/platform/i18n";
 
@@ -305,7 +313,13 @@ export async function runContextAction(debug: boolean, arg?: unknown): Promise<b
   const input = await contextInput(arg);
   if (!input) return false;
   const dir = input.dir ?? false;
-  if (!dir) await loadCargoTargets(input.path);
+  if (!dir) {
+    await loadCargoTargets(input.path);
+    if (CPP_SOURCE.test(input.path)) {
+      await loadMcppTestsForFile(input.path);
+      if (input.root !== (useProject.getState().project?.root ?? null)) return false;
+    }
+  }
   const choices = dir
     ? []
     : produceContextChoices({ ...input, configs: useRun.getState().configs, goModule: goModulePath }, OPTIMISTIC);

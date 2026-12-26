@@ -36,6 +36,7 @@ import {
 import { downloadJdkActions } from "@/platform/jdk";
 import { buildToolRecovery } from "@/platform/buildToolRecovery";
 import { useProject } from "@/platform/project";
+import { getContext } from "@/platform/context";
 import { isRemoteWindow } from "@/platform/remote";
 import { executeAction } from "@/platform/actions";
 import { workflowSettings } from "@/platform/workflowSettings";
@@ -295,6 +296,76 @@ function writeSelected(root: string, id: string | null) {
   }
 }
 
+/** One listing per member per configuration snapshot. Late replies cannot revive an old project. */
+const mcppListings = new Map<string, { request?: RequestId; done: Promise<void> }>();
+
+function clearMcppListings() {
+  for (const entry of mcppListings.values()) {
+    if (entry.request !== undefined) void commands.cancelRequest(entry.request).catch(() => {});
+  }
+  mcppListings.clear();
+}
+
+export function loadMcppTests(root: string): Promise<void> {
+  const previous = mcppListings.get(root);
+  if (previous) return previous.done;
+  const project = useProject.getState().project;
+  const base = useRun
+    .getState()
+    .configs.find(
+      (c) =>
+        c.kind === "mcpp" &&
+        c.detected &&
+        c.params?.mcppRoot === root &&
+        c.params.mcppAction === "test" &&
+        !c.params.mcppTest &&
+        c.command === "mcpp" &&
+        c.args.length === 1 &&
+        c.args[0] === "test" &&
+        (!c.params.buildSystemChoice || c.params.buildSystemChoice === "mcpp"),
+    );
+  if (!base || !project?.trusted || !isTauri()) return Promise.resolve();
+  const request = nextRequestId();
+  const done = call(commands.mcppTestPrograms(base, request))
+    .then((programs) => {
+      const entry = mcppListings.get(root);
+      if (
+        entry?.request !== request ||
+        useProject.getState().project?.root !== project.root ||
+        !useProject.getState().project?.trusted
+      )
+        return;
+      delete entry.request;
+      if (!programs.length) return;
+      const { configs } = useRun.getState();
+      if (!configs.includes(base)) return;
+      const byName = new Map(programs.map((p) => [p.params!.mcppTest!, p.params!.mcppFiles!]));
+      const ids = new Set(configs.map((c) => c.id));
+      const updated = configs.map((c) => {
+        const name = c.params?.mcppRoot === root && mcppTestProgram(c);
+        const files = name && byName.get(name);
+        return files ? { ...c, params: { ...c.params, mcppFiles: files } } : c;
+      });
+      updated.push(...programs.filter((c) => !ids.has(c.id)));
+      useRun.setState({ configs: updated });
+    })
+    .catch((error: unknown) => {
+      if (mcppListings.get(root)?.request !== request) return;
+      mcppListings.delete(root);
+      if (!isCancelled(error)) throw error;
+    });
+  mcppListings.set(root, { request, done });
+  return done;
+}
+
+export async function loadMcppTestsForFile(path: unknown) {
+  if (typeof path !== "string" || !/\.(?:cpp|cc|cxx|c\+\+|cppm|ixx|c|h|hpp|hxx|hh)$/i.test(path)) return;
+  const project = useProject.getState().project;
+  if (!project?.trusted) return;
+  const root = mcppRootFor(path, useRun.getState().configs, project.root);
+  if (root && /^(?:tests?|src\/tests?)\//.test(path.slice(root.length + 1))) await loadMcppTests(root);
+}
+
 let loadConfigsSeq = 0;
 
 export async function loadConfigs(): Promise<void> {
@@ -321,7 +392,12 @@ export async function loadConfigs(): Promise<void> {
     });
     const temps = kept.length ? await call(commands.runApplySettings(kept)).catch(() => kept) : kept;
     if (seq !== loadConfigsSeq || useProject.getState().project?.root !== root) return;
-    const configs = [...saved, ...temps];
+    const configs = [...saved, ...temps].map((c) => {
+      if (c.kind !== "mcpp" || !c.params?.mcppTest || !c.params.mcppFiles) return c;
+      const params = { ...c.params };
+      delete params.mcppFiles;
+      return { ...c, params };
+    });
     const cmake = configs.some(isCMakeProjectConfig);
     const available = cmake ? cmakeChooserConfigs(configs) : configs;
     const companions = cmakeCompanionBuilds(configs);
@@ -343,7 +419,22 @@ export async function loadConfigs(): Promise<void> {
     const lostProgram =
       !available.some((c) => c.id === stored) &&
       useRun.getState().configs.some((c) => c.id === stored && c.kind === "mcpp" && c.params?.mcppAction === "run");
-    const selectedId = keep ? stored : lostProgram ? CURRENT_FILE : (defaultSelection(defaults)?.id ?? CURRENT_FILE);
+    const pending =
+      stored && !keep
+        ? available.find(
+            (c) =>
+              c.kind === "mcpp" &&
+              c.params?.mcppAction === "test" &&
+              !c.params.mcppTest &&
+              stored.startsWith(c.id + ":program:"),
+          )
+        : undefined;
+    const selectedId = keep
+      ? stored
+      : pending || lostProgram
+        ? CURRENT_FILE
+        : (defaultSelection(defaults)?.id ?? CURRENT_FILE);
+    clearMcppListings();
     useRun.setState({
       configs,
       temporary: temps.map((t) => t.id),
@@ -356,6 +447,22 @@ export async function loadConfigs(): Promise<void> {
       selectedId,
     });
     if (isRemoteWindow()) void reattachRemoteRuns(root, configs);
+    void loadMcppTestsForFile(getContext().editorPath).catch(() => {});
+    const chosen = pending || configs.find((c) => c.id === selectedId && mcppTestProgram(c));
+    if (chosen?.params?.mcppRoot) {
+      void loadMcppTests(chosen.params.mcppRoot)
+        .then(() => {
+          const current = useRun.getState();
+          if (
+            pending &&
+            seq === loadConfigsSeq &&
+            current.selectedId === CURRENT_FILE &&
+            current.configs.some((c) => c.id === stored)
+          )
+            useRun.setState({ selectedId: stored });
+        })
+        .catch(() => {});
+    }
   } catch (e) {
     if (seq !== loadConfigsSeq) return;
     useRun.setState({ loaded: true, loadError: e instanceof Error ? e.message : String(e) });
@@ -2463,6 +2570,8 @@ export function runningSessions(): RunSession[] {
 
 /** Stops everything (unless detaching from a persistent remote backend) and forgets sessions. */
 export function resetRuns(stopBackend = true) {
+  ++loadConfigsSeq;
+  clearMcppListings();
   if (stopBackend) for (const s of runningSessions()) void stopSession(s.id);
   for (const rt of runtimes.values()) {
     cancelFlush(rt);

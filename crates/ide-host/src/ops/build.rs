@@ -2150,6 +2150,11 @@ pub async fn build_run(
         }
         if let Some(dir) = package.filter(|dir| ide_core::project_roots::uses_mcpp(dir)) {
             let dir = super::fs::fs_canonicalize(host, window, dir.to_owned()).await?.into_path_buf();
+            // A bare build at a virtual workspace root would build every member.
+            let folder = dir.clone();
+            if blocking(move || Ok(ide_run::mcpp::virtual_workspace(&folder))).await? {
+                return Err(IdeError::invalid("Select an MCPP workspace member before building"));
+            }
             let token = host.begin_project_request(window, request);
             for path in clear {
                 sink.emit(IdeEvent::Diagnostics {

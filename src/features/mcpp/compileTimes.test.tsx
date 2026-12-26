@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands } from "@/platform/ipc";
+import { useProject } from "@/platform/project";
 import { useMcpp } from ".";
 import { Panel } from "./Panel";
 import { compileTimes, readCompileTimes } from "./compileTimes";
@@ -48,6 +49,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useMcpp.setState(useMcpp.getInitialState());
+  useProject.setState({ project: null });
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -104,6 +106,7 @@ it("does not follow a redirected build log", async () => {
 it("reads only the two files on expansion, opens source and refreshes when records disappear", async () => {
   vi.spyOn(commands, "mcppView").mockResolvedValue({ status: "ok", data: '{"targets":[{"name":"score_app"}]}' });
   vi.spyOn(commands, "mcppDependencies").mockResolvedValue({ status: "ok", data: [] });
+  useProject.setState({ project: { root, trusted: true } as never });
   useMcpp.setState({ root, roots: [root] });
   render(<Panel />);
   await screen.findByText("score_app");

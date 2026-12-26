@@ -1,3 +1,4 @@
+import { mcppMemberFor } from "@/platform/mcppWorkspace";
 import type { RunConfig } from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
 import type { RunTarget } from "./targets";
@@ -5,10 +6,14 @@ import { joinPath } from "./links";
 
 /** A nested project owns its files even when the enclosing workspace also has a launch target. */
 export function mcppRootFor(path: string, configs: readonly RunConfig[], projectRoot: string): string | undefined {
-  let owner: string | undefined;
-  for (const c of configs) {
-    const root = c.kind === "mcpp" && c.params?.mcppRoot;
-    if (root && isSameOrInside(path, root) && (!owner || root.length > owner.length)) owner = ipcPath(root);
+  const member = mcppMemberFor(path, projectRoot);
+  if (member && member.state !== "ready" && member.state !== "choose") return;
+  let owner = member?.root;
+  if (!member) {
+    for (const c of configs) {
+      const root = c.kind === "mcpp" && c.params?.mcppRoot;
+      if (root && isSameOrInside(path, root) && (!owner || root.length > owner.length)) owner = ipcPath(root);
+    }
   }
   if (!owner) return;
   for (const c of configs) {

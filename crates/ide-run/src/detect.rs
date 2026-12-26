@@ -153,25 +153,24 @@ pub(crate) fn detect_cpp(
     toolchains: &[ide_core::settings::Toolchain],
     skip_dir: &dyn Fn(&Path) -> bool,
 ) -> Vec<RunConfig> {
-    use ide_core::project_roots::{SEARCH_DEPTH, discover_matching_skipping, mcpp_choice};
+    use crate::mcpp::McppMemberState;
+    use ide_core::project_roots::mcpp_choice;
     let mut out = Vec::new();
-    let mut packages =
-        discover_matching_skipping(root, SEARCH_DEPTH, false, &ide_core::CancellationToken::new(), skip_dir, |dir| {
-            dir.join("mcpp.toml").is_file()
-        });
-    // Workspaces can group members under src/, which general project discovery skips.
-    let src = root.join("src");
-    if root.join("mcpp.toml").is_file() && src.is_dir() && !src.is_symlink() && !skip_dir(&src) {
-        packages.extend(ide_core::project_roots::discover_skipping(&src, &["mcpp.toml"], skip_dir));
-        packages.sort();
-        packages.dedup();
-    }
-    for dir in &packages {
-        let Some(choice) = mcpp_choice(dir) else { continue };
-        if choice == "cmake" {
-            continue;
+    for member in crate::mcpp::members(root, skip_dir) {
+        let choice = match member.state {
+            McppMemberState::Ready => "mcpp",
+            McppMemberState::Choose => "ask",
+            _ => continue,
+        };
+        let start = out.len();
+        mcpp::detect(root, &member.root, choice, &mut out);
+        if let Some(workspace) = member.workspace_root {
+            let path = ide_core::ipc_path::to_ipc(&workspace);
+            for config in &mut out[start..] {
+                config.extras.params.insert("mcppWorkspace".into(), path.clone());
+                config.extras.params.insert("mcppPackage".into(), member.name.clone());
+            }
         }
-        mcpp::detect(root, dir, choice, &mut out);
     }
     let preferred = |dir: &Path| matches!(mcpp_choice(dir), Some("mcpp" | "ask"));
     if preferred(root) {

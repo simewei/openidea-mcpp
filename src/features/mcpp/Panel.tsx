@@ -2,16 +2,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import { onEditorEvent } from "@/editor/api";
 import { onServerSettled } from "@/editor/lsp/availability";
 import { tx } from "@/platform/i18n";
-import { call, commands, type McppDependency, type McppLibrary } from "@/platform/ipc";
+import { call, commands, type McppDependency, type McppLibrary, type McppMemberState } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
-import { basename, relativePath } from "@/platform/project";
-import { Button, Icon, IconButton, SearchField, SegmentedControl, Select } from "@/ui";
-import { editorService, notifications } from "@/workbench/contributions";
+import { useMcppMembers } from "@/platform/mcppWorkspace";
+import { basename, relativePath, useProject } from "@/platform/project";
+import { Button, Icon, IconButton, SearchField, SegmentedControl, Select, SelectListbox } from "@/ui";
+import { editorService, notifications, runConfigurationChecks } from "@/workbench/contributions";
 import { change, openManifest, select, useMcpp, refresh, type Page } from ".";
 import { readCompileTimes, localFile } from "./compileTimes";
 import { graph, type Link } from "./moduleGraph";
 import { useRead } from "./useRead";
-import { executeAction } from "@/platform/actions";
+import { executeAction, executeActionOrThrow } from "@/platform/actions";
 import s from "./Panel.module.css";
 
 function Heading({ children, extra }: { children: ReactNode; extra?: ReactNode }) {
@@ -132,6 +133,74 @@ function CompileTimes({ root }: { root: string }) {
   );
 }
 
+function TestPrograms({ root }: { root: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const base = runConfigurationChecks()
+    ?.configurations()
+    .find(
+      (c) =>
+        c.kind === "mcpp" &&
+        c.detected &&
+        c.params?.mcppRoot === root &&
+        c.params.mcppAction === "test" &&
+        !c.params.mcppTest,
+    );
+  if (!base) return null;
+  return (
+    <details className={s.group} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary>
+        <Icon name="chevron-right" size={12} />
+        <Icon name="run" />
+        {tx("Test programs")}
+      </summary>
+      {expanded && <Programs root={root} base={base} />}
+    </details>
+  );
+}
+
+function Programs({ root, base }: { root: string; base: object }) {
+  const { data, notice } = useRead(base, async () => {
+    await executeActionOrThrow("run.loadMcppTests", root);
+    return (
+      runConfigurationChecks()
+        ?.configurations()
+        .filter((c) => c.kind === "mcpp" && c.params?.mcppRoot === root && c.params.mcppTest && !c.params.mcppCase) ??
+      []
+    );
+  });
+  if (!data) return notice;
+  if (!data.length) return <div className={s.note}>{tx("No test programs found.")}</div>;
+  return data.map((c) => (
+    <div className={s.line} key={c.id}>
+      <strong>{c.params!.mcppTest}</strong>
+      <Button size="small" icon="run" onClick={() => void executeAction("run.runConfig", c)}>
+        {tx("Run")}
+      </Button>
+    </div>
+  ));
+}
+
+function issueLabel(state: McppMemberState) {
+  switch (state) {
+    case "missing":
+      return tx("Missing mcpp.toml");
+    case "invalid":
+      return tx("Invalid MCPP member declaration");
+    case "outside":
+      return tx("Outside the workspace or linked directory");
+    case "duplicate":
+      return tx("Duplicate MCPP member");
+    case "excluded":
+      return tx("Excluded by project settings");
+    case "choose":
+      return tx("Choose a build system");
+    case "cmake":
+      return "CMake";
+    default:
+      return "";
+  }
+}
+
 type Summary = {
   targets?: { name: string; configuration?: string }[];
   toolchain?: string;
@@ -169,6 +238,7 @@ function Project({ root, rows }: { root: string; rows?: McppDependency[] }) {
           {tx("Last build")} · {data.lastBuild.status === "ok" ? tx("Success") : data.lastBuild.status}
         </div>
       )}
+      <TestPrograms root={root} />
       <details className={s.group} onToggle={(e) => setTimes(e.currentTarget.open)}>
         <summary>
           <Icon name="chevron-right" size={12} />
@@ -491,54 +561,116 @@ function Content({ root, page }: { root: string; page: Page }) {
 }
 export function Panel() {
   const { roots, root, page, busy } = useMcpp();
-  if (!root) return null;
+  const members = useMcppMembers((s) => s.members);
+  const trusted = useProject((s) => s.project?.trusted);
+  const workspace = members.some((m) => m.workspaceRoot);
+  const issues = new Map(
+    members
+      .filter((m) => m.workspaceRoot && issueLabel(m.state))
+      .map((m) => [JSON.stringify([m.workspaceRoot, m.root, m.state]), m]),
+  );
+  const memberByRoot = new Map(members.filter((m) => m.state === "ready").map((m) => [m.root, m]));
+  const options = roots.map((value) => {
+    const member = memberByRoot.get(value);
+    const relative = member?.workspaceRoot && relativePath(member.workspaceRoot, value);
+    return {
+      value,
+      label: member?.name || basename(value),
+      detail: relative || value,
+      keywords: value,
+      icon: "folder",
+      verbatim: true,
+      verbatimDetail: true,
+    };
+  });
+  const count = roots.length;
+  if (!root && !workspace) return null;
   return (
     <div className={s.panel} data-mcpp={page}>
-      <div className={s.top}>
-        <SegmentedControl<Page>
-          className={s.tabs}
-          value={page}
-          aria-label="MCPP"
-          options={[
-            { value: "project", label: tx("Project") },
-            { value: "libraries", label: tx("Libraries") },
-            { value: "modules", label: tx("Modules") },
-            { value: "cache", label: tx("Cache") },
-          ]}
-          onChange={(p) => select(root, p)}
-        />
-        <IconButton icon="refresh" title={tx("Refresh")} onClick={refresh} />
-      </div>
-      <div className={s.member}>
-        {roots.length > 1 ? (
-          <Select
-            className={s.grow}
-            aria-label={tx("Choose an MCPP project")}
-            value={root}
-            options={roots.map((value) => ({
-              value,
-              label: basename(value),
-              detail: value,
-              verbatim: true,
-              verbatimDetail: true,
-            }))}
-            onChange={(r) => select(r, page)}
-            disabled={busy}
+      {root && trusted && (
+        <div className={s.top}>
+          <SegmentedControl<Page>
+            className={s.tabs}
+            value={page}
+            aria-label="MCPP"
+            options={[
+              { value: "project", label: tx("Project") },
+              { value: "libraries", label: tx("Libraries") },
+              { value: "modules", label: tx("Modules") },
+              { value: "cache", label: tx("Cache") },
+            ]}
+            onChange={(p) => select(root, p)}
           />
-        ) : (
-          <>
-            <Icon name="folder" />
-            <strong title={root}>{basename(root)}</strong>
-          </>
-        )}
-        {busy && (
-          <span className={s.meta} role="status">
-            {tx("Working…")}
-          </span>
-        )}
-      </div>
+          <IconButton icon="refresh" title={tx("Refresh")} onClick={refresh} />
+        </div>
+      )}
+      {workspace && (
+        <div className={s.heading}>
+          <strong>
+            {tx("Members")} · {count}
+          </strong>
+        </div>
+      )}
+      {root && (
+        <div className={s.member}>
+          {roots.length > 1 ? (
+            <Select
+              className={s.grow}
+              aria-label={tx("Choose an MCPP project")}
+              value={root || null}
+              searchable
+              placeholder={tx("Choose an MCPP project")}
+              searchPlaceholder={tx("Search members")}
+              options={options}
+              onChange={(r) => select(r, page)}
+              disabled={busy}
+            />
+          ) : (
+            <>
+              <Icon name="folder" />
+              <strong title={root}>{basename(root)}</strong>
+            </>
+          )}
+          {busy && (
+            <span className={s.meta} role="status">
+              {tx("Working…")}
+            </span>
+          )}
+        </div>
+      )}
+      {!root && count > 0 && (
+        <SelectListbox
+          value={null}
+          options={options}
+          onChoose={(r) => select(r, page)}
+          searchable
+          searchLabel={tx("Search members")}
+          searchPlaceholder={tx("Search members")}
+          aria-label={tx("Choose an MCPP project")}
+          highlightMatches
+          listClassName={s.projects}
+        />
+      )}
       <div className={s.body} key={root}>
-        {page === "modules" ? (
+        {root && (workspace || !trusted) && (
+          <div className={s.note} title={root}>
+            {root}
+          </div>
+        )}
+        {issues.size > 0 && (
+          <details className={s.group} open={!count}>
+            <summary>
+              <Icon name="chevron-right" size={12} />
+              {tx("Unavailable members")} · {issues.size}
+            </summary>
+            {[...issues].map(([key, m]) => (
+              <div key={key} className={s.note}>
+                {m.root} · {issueLabel(m.state)}
+              </div>
+            ))}
+          </details>
+        )}
+        {!root || !trusted ? null : page === "modules" ? (
           <Modules root={root} />
         ) : page === "cache" ? (
           <Cache root={root} />

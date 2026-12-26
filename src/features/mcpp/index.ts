@@ -10,7 +10,17 @@ import { diagnosticsFor } from "@/editor/lsp/diagnostics";
 import { choosePath } from "@/platform/choosePath";
 import { executeAction, registerAction } from "@/platform/actions";
 import { tx, txTemplate } from "@/platform/i18n";
-import { call, commands, isCancelled, nextRequestId, type McppDependencyAction, type RequestId } from "@/platform/ipc";
+import { useMcppMembers, mcppMemberFor } from "@/platform/mcppWorkspace";
+import {
+  call,
+  commands,
+  isCancelled,
+  isTauri,
+  onIdeEvent,
+  nextRequestId,
+  type McppDependencyAction,
+  type RequestId,
+} from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
 import { basename, useProject } from "@/platform/project";
 import { useRemote } from "@/platform/remote";
@@ -42,7 +52,10 @@ export const manifestOf = (root: string) => root.replace(/\/$/, "") + "/mcpp.tom
 
 function projectRoots() {
   const { project } = useProject.getState();
-  if (!project?.trusted) return [];
+  if (!project) return [];
+  const catalog = useMcppMembers.getState();
+  if (catalog.project === project.root) return catalog.members.filter((m) => m.state === "ready").map((m) => m.root);
+  if (!project.trusted || isTauri()) return [];
   const folders = project.workspace?.projects ?? [project.root];
   const roots = new Set<string>();
   const excluded = new Set<string>();
@@ -186,6 +199,8 @@ export function openManifest(root: string) {
   if (projectRoots().includes(root)) void editorService().openFile(manifestOf(root), { focus: true });
 }
 export function owner(path: string) {
+  const member = mcppMemberFor(path, useProject.getState().project?.root ?? "");
+  if (member) return member.state === "ready" ? member.root : undefined;
   return useMcpp
     .getState()
     .roots.filter((r) => isSameOrInside(path, r))
@@ -211,7 +226,24 @@ export function activate() {
     restorable: false,
   });
   let dispose: (() => void) | undefined;
+  let generation = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  async function readMembers() {
+    const project = useProject.getState().project;
+    if (!isTauri() || !project) return;
+    const seq = ++generation;
+    try {
+      const members = await call(commands.mcppMembers());
+      if (seq !== generation || project.root !== useProject.getState().project?.root) return;
+      useMcppMembers.setState({ project: project.root, members });
+    } catch (error) {
+      if (seq === generation && !isCancelled(error)) console.warn("MCPP member discovery failed", error);
+    }
+  }
   function reset() {
+    ++generation;
+    clearTimeout(timer);
+    useMcppMembers.setState(useMcppMembers.getInitialState());
     active?.abort();
     dispose?.();
     dispose = undefined;
@@ -220,12 +252,19 @@ export function activate() {
   function sync() {
     const roots = projectRoots();
     const state = useMcpp.getState();
-    if (!roots.length) {
-      reset();
+    const members = useMcppMembers.getState().members;
+    if (!roots.length && !members.some((m) => m.workspaceRoot && m.state !== "cmake" && m.state !== "choose")) {
+      dispose?.();
+      dispose = undefined;
+      active?.abort();
+      useMcpp.setState(useMcpp.getInitialState());
       return;
     }
     if (!roots.includes(state.root)) active?.abort();
-    useMcpp.setState({ roots, root: roots.includes(state.root) ? state.root : roots[0]! });
+    const choose =
+      members.some((m) => m.state === "virtualRoot") || (roots.length > 1 && members.some((m) => m.workspaceRoot));
+    const root = roots.includes(state.root) ? state.root : choose ? "" : (roots[0] ?? "");
+    useMcpp.setState({ roots, root });
     if (dispose) return;
     const panel = registerToolWindow({
       id: "mcpp",
@@ -236,6 +275,10 @@ export function activate() {
       stripe: "shown",
       component: lazyComponent(() => import("./Panel").then((m) => m.Panel)),
     });
+    if (!useProject.getState().project?.trusted) {
+      dispose = panel;
+      return;
+    }
     function register(id: string, title: string, page: Page, diagram?: GraphKind) {
       const action = registerAction({
         id,
@@ -246,6 +289,11 @@ export function activate() {
         run({ arg }) {
           const state = useMcpp.getState();
           const root = typeof arg === "string" ? arg : (owner(activeEditor()?.ctx.path ?? "") ?? state.root);
+          if (!root && !diagram) {
+            useMcpp.setState({ page });
+            toolWindowService().show("mcpp", true);
+            return;
+          }
           if (!state.roots.includes(root)) return;
           if (diagram) {
             refresh();
@@ -332,16 +380,32 @@ export function activate() {
     };
   }
   const offRun = runConfigurationChecks()?.subscribe(sync);
+  const offChoices = useMcppMembers.subscribe((s) => {
+    if (s.project) sync();
+  });
+  const offFiles = onIdeEvent("fsChanged", ({ created, modified, removed }) => {
+    if (
+      ![...created, ...modified, ...removed].some((p) =>
+        /(?:^|\/)(?:mcpp\.toml|CMakeLists\.txt|build-system\.local|workspace\.json)$/.test(p),
+      )
+    )
+      return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void readMembers(), 150);
+  });
   const offProject = useProject.subscribe((s, prev) => {
-    if (s.project !== prev.project) {
+    if (s.project === prev.project) return;
+    if (s.project?.root !== prev.project?.root || s.project?.trusted !== prev.project?.trusted) {
       reset();
       sync();
     }
+    void readMembers();
   });
   const offRemote = useRemote.subscribe((s, prev) => {
     if (s.session !== prev.session) {
       reset();
       sync();
+      void readMembers();
     }
   });
   const offSave = onEditorEvent((e) => {
@@ -352,7 +416,10 @@ export function activate() {
       refresh();
   });
   sync();
+  void readMembers();
   return () => {
+    offFiles();
+    offChoices();
     offDownloads();
     offRename();
     offImports();

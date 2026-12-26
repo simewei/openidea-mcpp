@@ -135,6 +135,8 @@ import {
   rescheduleConsoleFlushes,
   setBeforeLaunchRunner,
   loadConfigs,
+  loadMcppTestsForFile,
+  loadMcppTests,
   failedTests,
   baseConfigOf,
   onRunExited,
@@ -1084,6 +1086,17 @@ export function activate(): () => void {
         run: () => testTree.toggleNavigateOnClick?.(),
       },
       {
+        id: "run.loadMcppTests",
+        title: "Show MCPP test programs",
+        category: "MCPP",
+        hidden: true,
+        run: async ({ arg }) => {
+          if (typeof arg !== "string") return;
+          await ensureConfigs();
+          await loadMcppTests(arg);
+        },
+      },
+      {
         id: "run.reloadConfigs",
         title: "Reload Run Configurations",
         category: "Run",
@@ -1356,7 +1369,9 @@ export function activate(): () => void {
         setContext("run.updatableRunning", updatableSessions().length > 0);
       });
       const unsubEditor = useContextKeys.subscribe((s, prev) => {
-        if (s.editorPath !== prev.editorPath && currentFileSelected()) syncBuildTarget();
+        if (s.editorPath === prev.editorPath) return;
+        if (currentFileSelected()) syncBuildTarget();
+        void loadMcppTestsForFile(s.editorPath).catch(() => {});
       });
       const unsubModel = useBuildModel.subscribe(syncBuildTarget);
       const unsubProject = useProject.subscribe((s, prev) => {

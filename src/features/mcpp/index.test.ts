@@ -4,6 +4,7 @@ import { setContext } from "@/platform/context";
 import { executeAction, getAction, registerAction } from "@/platform/actions";
 import { emitLocalIdeEvent, type RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { useMcppMembers } from "@/platform/mcppWorkspace";
 import {
   menuGroupItems,
   notifyBuildCompleted,
@@ -18,7 +19,7 @@ import { Panel } from "./Panel";
 import { moduleDependencies, directDependencies } from "./moduleGraph";
 import { Diagram, layoutInput, boundedGraph } from "./Diagram";
 import ELK from "elkjs/lib/elk.bundled.js";
-import { activate, useMcpp, change } from ".";
+import { activate, owner, useMcpp, change } from ".";
 
 const mocks = vi.hoisted(() => ({
   servers: vi.fn(),
@@ -337,21 +338,21 @@ it("filters translation units before layout and connects only declared modules",
       ...Array.from({ length: 324 }, (_, i) => ({ id: "/cache/lib" + i + ".cc", kind: "unit" })),
       { id: "main", kind: "unit", source: "/app/main.cpp" },
       { id: "tests", kind: "unit", source: "/app/tests/test.cpp" },
-      { id: "sime.infra.service", kind: "module", source: "/app/service.cppm" },
-      { id: "sime.infra.observability", kind: "module", source: "/app/observability.cppm" },
-      { id: "sime.infra.base", kind: "module", source: "/app/base.cppm" },
+      { id: "demo.infra.service", kind: "module", source: "/app/service.cppm" },
+      { id: "demo.infra.observability", kind: "module", source: "/app/observability.cppm" },
+      { id: "demo.infra.base", kind: "module", source: "/app/base.cppm" },
       { id: "std", kind: "module", source: "/app-deps/std.cppm" },
     ],
     edges: [
-      { from: "main", to: "sime.infra.service" },
-      { from: "tests", to: "sime.infra.base" },
-      { from: "sime.infra.service", to: "sime.infra.observability" },
-      { from: "sime.infra.observability", to: "sime.infra.base" },
-      { from: "sime.infra.observability", to: "std" },
+      { from: "main", to: "demo.infra.service" },
+      { from: "tests", to: "demo.infra.base" },
+      { from: "demo.infra.service", to: "demo.infra.observability" },
+      { from: "demo.infra.observability", to: "demo.infra.base" },
+      { from: "demo.infra.observability", to: "std" },
     ],
   };
   const local = moduleDependencies(graph, "/app", false, "");
-  expect(local.nodes.map((n) => n.id)).toEqual(["sime.infra.service", "sime.infra.observability", "sime.infra.base"]);
+  expect(local.nodes.map((n) => n.id)).toEqual(["demo.infra.service", "demo.infra.observability", "demo.infra.base"]);
   expect(local.edges).toEqual(graph.edges.slice(2, 4));
   const layout = await new ELK().layout(layoutInput(local));
   const [service, obs, base] = layout.children!;
@@ -534,4 +535,34 @@ it("refreshes only the matching MCPP server after building a newly added module"
   } finally {
     setFileDiagnostics(path, "mcppls", []);
   }
+});
+
+it("lists declared members without visible run actions and waits for an explicit choice at a virtual root", async () => {
+  const root = "/app";
+  const deep = "/app/packages/tools/image/resize";
+  configs = [];
+  useMcppMembers.setState({
+    project: root,
+    members: [
+      { root, workspaceRoot: root, name: "virtual", state: "virtualRoot" },
+      { root: deep, workspaceRoot: root, name: "resize", state: "ready" },
+      { root: root + "/tools", workspaceRoot: root, name: "tools", state: "ready" },
+      { root: root + "/gone", workspaceRoot: root, name: "gone", state: "missing" },
+    ],
+  });
+  refresh();
+  mount();
+  expect(useMcpp.getState().root).toBe("");
+  expect(useMcpp.getState().roots).toEqual([deep, "/app/tools"]);
+  expect(owner(deep + "/tests/main.cpp")).toBe(deep);
+  expect(owner("/app/samples/foo.cpp")).toBeUndefined();
+  expect(screen.getByText(/Members · 2/)).toBeTruthy();
+  expect(screen.getByText(/Unavailable members/)).toBeTruthy();
+  expect(mocks.view).not.toHaveBeenCalled();
+  expect(mocks.list).not.toHaveBeenCalled();
+  const search = screen.getByLabelText("Search members");
+  fireEvent.change(search, { target: { value: "image/resize" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  await screen.findByText("score_app");
+  expect(mocks.list).toHaveBeenCalledWith(deep);
 });

@@ -1862,8 +1862,16 @@ export const commands = {
 	mcppLibraryAdd: (root: string, dependency: string, version: string, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_library_add", { root, dependency, version, request })),
 	mcppLibrarySearch: (root: string, keyword: string, index: string | null, request: RequestId) => typedError<McppCatalog, IdeError>(__TAURI_INVOKE("mcpp_library_search", { root, keyword, index, request })),
 	mcppManageDependency: (root: string, action: McppDependencyAction, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_manage_dependency", { root, action, request })),
+	/**  Static membership is independent of hidden run configurations. Only inspect the window's own roots. */
+	mcppMembers: () => typedError<McppMember[], IdeError>(__TAURI_INVOKE("mcpp_members")),
 	mcppModuleGraph: (request: RequestId, doc: DocId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_module_graph", { request, doc })),
 	mcppSelectBuildSystem: (root: string, system: string) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_select_build_system", { root, system })),
+	/**
+	 *  Protocol 2 test/list returns a program and all its source files, including
+	 *  multi-file tests. Keep the member's aggregate test command if listing fails.
+	 *  Expand one detected test action, keeping its owner, workspace prefix and configuration ID.
+	 */
+	mcppTestPrograms: (base: RunConfig_Deserialize, request: RequestId) => typedError<RunConfig_Serialize[], IdeError>(__TAURI_INVOKE("mcpp_test_programs", { base, request })),
 	mcppView: (root: string, view: McppView, request: RequestId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_view", { root, view, request })),
 	/**
 	 *  Sets the menu's labels / accelerators and updates the menu when the visible
@@ -16373,6 +16381,15 @@ export type McppLibrary = {
 	repo: string | null,
 	latest: string | null,
 };
+
+export type McppMember = {
+	root: IpcPath,
+	workspaceRoot: IpcPath | null,
+	name: string,
+	state: McppMemberState,
+};
+
+export type McppMemberState = "ready" | "choose" | "cmake" | "virtualRoot" | "missing" | "invalid" | "outside" | "duplicate" | "excluded";
 
 export type McppView = "modules" | "packages" | "cache" | "summary";
 

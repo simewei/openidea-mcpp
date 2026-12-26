@@ -4,6 +4,7 @@ import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { isSameOrInside } from "@/platform/paths";
 import { useProject } from "@/platform/project";
+import { useMcppMembers } from "@/platform/mcppWorkspace";
 import { notifications } from "@/workbench/contributions";
 import { ask } from "@/workbench/messages";
 import { loadConfigs, selectedConfig, useRun } from "./store";
@@ -31,7 +32,15 @@ export function registerBuildSystemChooser(): () => void {
       });
       if (request.signal.aborted || (button !== "mcpp" && button !== "cmake") || button === current) return;
       await call(commands.mcppSelectBuildSystem(root, button));
-      if (!request.signal.aborted) await loadConfigs();
+      if (request.signal.aborted) return;
+      useMcppMembers.setState(({ members }) => ({
+        members: members.map((m) =>
+          m.root === root && ["ready", "choose", "cmake"].includes(m.state)
+            ? { ...m, state: button === "mcpp" ? "ready" : "cmake" }
+            : m,
+        ),
+      }));
+      await loadConfigs();
     } catch (error) {
       notifications().notify({ level: "error", title: tx("Cannot select the build system"), body: String(error) });
     } finally {

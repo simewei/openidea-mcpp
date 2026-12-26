@@ -486,3 +486,14 @@ it("keeps row keys unique when a configuration's id equals its type", () => {
     expect(new Set(keys).size).toBe(keys.length);
   }
 });
+
+it("keeps one workspace member visible and searches the full list", () => {
+  const actions = Array.from({ length: 386 }, (_, i) => ({
+    ...config("member-" + i, "mcpp"),
+    params: { mcppWorkspace: "/ws", mcppRoot: "/ws/" + i, mcppAction: "test" },
+  }));
+  const shown = buildRows(actions, "", null, [], [], [], false, [], "/ws/385");
+  expect(shown.filter((r) => r.type === "config").map((r) => r.config.id)).toEqual(["member-385"]);
+  expect(shown.some((r) => r.type === "all")).toBe(true);
+  expect(names(buildRows(actions, "member-312"))).toContain("member-312");
+});
