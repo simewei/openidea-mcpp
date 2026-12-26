@@ -7,6 +7,7 @@ import {
   SNAPSHOT,
   apiVersion,
   cargoVersion,
+  compare,
   parseVersion,
   setCargoVersion,
   setJsonVersion,
@@ -31,11 +32,32 @@ function repo(wit: Record<string, string>, snapshot: Record<string, string>): st
 const pkg = (version: string) => `package openidea:plugin@${version};\n`;
 
 describe("versions", () => {
-  it("accepts x.y.z with or without a leading v", () => {
+  it("accepts YYYY.M.D-x and legacy x.y.z with optional v or mcpp-v prefixes", () => {
+    expect(parseVersion("2026.12.26-1")).toBe("2026.12.26-1");
+    expect(parseVersion("v2026.12.26-2")).toBe("2026.12.26-2");
+    expect(parseVersion("mcpp-v2027.1.5-10")).toBe("2027.1.5-10");
     expect(parseVersion("0.1.38")).toBe("0.1.38");
     expect(parseVersion("v0.1.38")).toBe("0.1.38");
-    expect(() => parseVersion("0.1")).toThrow();
-    expect(() => parseVersion(undefined)).toThrow();
+    for (const invalid of [
+      undefined,
+      "0.1",
+      "2026.12.26.1",
+      "2026.01.05-1",
+      "2026.12.05-1",
+      "2026.12.26-0",
+      "2026.2.30-1",
+    ]) {
+      expect(() => parseVersion(invalid), String(invalid)).toThrow();
+    }
+  });
+
+  it("orders YYYY.M.D-x releases chronologically according to SemVer", () => {
+    const ordered = ["0.1.66", "2026.12.26-1", "2026.12.26-2", "2026.12.26-10", "2026.12.27-1", "2027.1.1-1"];
+    for (let i = 1; i < ordered.length; i++) {
+      expect(compare(ordered[i]!, ordered[i - 1]!)).toBeGreaterThan(0);
+      expect(compare(ordered[i - 1]!, ordered[i]!)).toBeLessThan(0);
+      expect(compare(ordered[i]!, ordered[i]!)).toBe(0);
+    }
   });
 
   it("changes only the workspace version in Cargo.toml", () => {

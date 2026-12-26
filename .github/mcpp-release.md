@@ -1,21 +1,21 @@
-**OpenIDEA MCPP Edition 0.1.66** 要求 **MCPP 2026.12.20.2 或更高版本**。升级前，请在工程所在的主机运行 `mcpp --version` 查看版本。
+**OpenIDEA MCPP Edition 2026.12.26-1** 起改为采用 `YYYY.M.D-x` 日期版本号，并支持应用内检测 GitHub 版本更新与签名升级。升级前，请在工程所在的主机运行 `mcpp --version` 确认已安装 **MCPP 2026.12.20.2 或更高版本**。
 
-## MCPP 版本检查
+## 应用内版本更新
 
-- 新建项目时，向导会显示当前版本和最低要求。请将 PATH 中的 `mcpp` 升级后点击“重新检查”。
-- 已有工程可以在“设置 → 语言和框架 → 语言服务器 → MCPP”指定可执行文件。查库、更新依赖、构建和运行前，OpenIDEA 会先检查版本，避免旧版因 xlings 启动失败而返回空列表或报错 `127`。
-- C++ 语言服务使用检查过的 MCPP 路径。普通文件编辑和 CMake 工程可独立使用。
+- 从 `2026.12.26-1` 开始，应用会在启动时和每 4 小时检查 `simewei/openidea-mcpp` 的最新版本，也可以在“帮助 → 检查更新…”或“设置 → 更新”手动触发。
+- 下载完成后自动校验签名并原地覆盖安装，安装后可直接重启进入新版本。旧版（`0.1.66` 及之前）需手动覆盖安装一次本版本，后续即可在应用内升级。
 
-## 首次打开工程与清理
+## 大型工作区、内存与语言支持
 
-- 首次打开 C++ 文件时，编辑器会先离线读取编译配置。需要下载工具链或依赖时，点击“下载并继续”即可授权本次下载。完成后，编辑器会重新识别当前成员的模块。
-- 在“构建”菜单中选择“清理 MCPP 构建产物”，或运行 `MCPP · clean`，可删除所选成员的整个 `target/` 目录。其他成员和全局缓存会保留。
+- 按根清单显式路径识别多层嵌套的 MCPP 工作区成员，按需加载用例程序，空闲的工程服务会在 60 秒后自动释放。
+- 减少 macOS 编辑和折叠代码时积累的 WebKit 图形内存，并更新了 MCPP 专属应用图标与文档字标。
+- 支持打开 Go 工程并提供默认关闭的 `gopls` 开关；跟进上游的 C++ 生成与调试、文件保存和工程信任修复。
 
 ## 安装
 
-- **Windows x64** 下载并运行 `OpenIDEA-MCPP-0.1.66-windows-x64-setup.exe`。安装程序未做 Authenticode 签名。
-- **macOS Apple Silicon** 下载 `OpenIDEA-MCPP-0.1.66-macos-aarch64.dmg`，打开后将应用拖入“应用程序”。应用采用本地签名，未经 Apple 公证。
+- **Windows x64** 下载并运行 `OpenIDEA-MCPP-2026.12.26-1-windows-x64-setup.exe`。安装程序未做 Authenticode 签名。
+- **macOS Apple Silicon** 下载 `OpenIDEA-MCPP-2026.12.26-1-macos-aarch64.dmg`，打开后将应用拖入“应用程序”。应用采用本地签名，未经 Apple 公证。
 
 两个安装包均内置 `mcpp-ide 1.6.0` 和 `mcppls 0.25.0`。MCPP 命令行工具和 C++ 编译器需单独安装。本机调试需要 `lldb-dap`。
 
-[安装与使用说明](https://github.com/simewei/openidea-mcpp/blob/mcpp-v0.1.66/MCPP.md) · [改造记录](https://github.com/simewei/openidea-mcpp/blob/mcpp-v0.1.66/MCPP_CHANGELOG.md#mcpp-version)
+[安装与使用说明](https://github.com/simewei/openidea-mcpp/blob/mcpp-v2026.12.26-1/MCPP.md) · [改造记录](https://github.com/simewei/openidea-mcpp/blob/mcpp-v2026.12.26-1/MCPP_CHANGELOG.md#mcpp-calver)

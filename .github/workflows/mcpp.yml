@@ -38,7 +38,7 @@ jobs:
         with: { key: mcpp-checks }
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec oxlint src/features/mcpp
-      - run: pnpm vitest run src/features/mcpp src/platform/locales/textCatalog.test.ts src/platform/i18n.test.ts src/features/debugger/__tests__/launch.test.ts src/features/debugger/__tests__/startupBreakpoints.test.ts src/features/app/__tests__/updates.test.ts src/features/settings/__tests__/updatesBody.test.tsx src/features/whats-new/__tests__/whatsNew.test.tsx scripts/mcpp-updater-manifest.test.ts
+      - run: pnpm vitest run src/features/mcpp src/platform/locales/textCatalog.test.ts src/platform/i18n.test.ts src/features/debugger/__tests__/launch.test.ts src/features/debugger/__tests__/startupBreakpoints.test.ts src/features/app/__tests__/updates.test.ts src/features/settings/__tests__/updatesBody.test.tsx src/features/whats-new/__tests__/whatsNew.test.tsx scripts/mcpp-updater-manifest.test.ts scripts/release-prepare.test.ts
       - run: pnpm build
       - run: cargo test --locked -p ide-dap --lib "session::tests::"
       - run: cargo test --locked -p ide-run --lib mcpp

@@ -1,9 +1,9 @@
 /**
- * Prepares the release commit: `pnpm release:prepare 0.1.38` sets the app version in
+ * Prepares the release commit: `pnpm release:prepare 2026.12.26-1` sets the app version in
  * Cargo.toml, package.json and src-tauri/tauri.conf.json, refreshes Cargo.lock, and,
  * when wit/ carries a newer plugin API than the released snapshot, copies wit/*.wit
  * over sdk/rust/openidea-plugin/tests/api/released/ (the release workflow refuses a
- * tag whose wit/ and snapshot versions differ). Commit the result as `chore: v<version>`.
+ * tag whose wit/ and snapshot versions differ).
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -12,17 +12,60 @@ import { fileURLToPath } from "node:url";
 
 export const SNAPSHOT = "sdk/rust/openidea-plugin/tests/api/released";
 
-/** `0.1.38` from `0.1.38` or `v0.1.38`; throws for anything else. */
-export function parseVersion(arg: string | undefined): string {
-  const version = arg?.replace(/^v/, "");
-  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`expected a version like 0.1.38, got ${arg}`);
-  return version;
+const CALVER = /^([1-9]\d{3})\.([1-9]|1[0-2])\.([1-9]|[12]\d|3[01])-([1-9]\d*)$/;
+const SEMVER_THREE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-function compare(a: string, b: string): number {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x![i] !== y![i]) return x![i]! - y![i]!;
-  return 0;
+/**
+ * Parses `2026.12.26-1` (or legacy `0.1.38`) with an optional `mcpp-v` or `v` prefix.
+ * Enforces SemVer-safe numeric segments (no leading zeros) and valid calendar dates.
+ */
+export function parseVersion(arg: string | undefined): string {
+  const version = arg?.replace(/^(?:mcpp-)?v/, "");
+  if (!version) throw new Error(`expected a version like 2026.12.26-1, got ${arg}`);
+  const cal = CALVER.exec(version);
+  if (cal) {
+    if (!isValidCalendarDate(Number(cal[1]), Number(cal[2]), Number(cal[3]))) {
+      throw new Error(`invalid calendar date in version ${arg}`);
+    }
+    return version;
+  }
+  if (SEMVER_THREE.test(version)) return version;
+  throw new Error(`expected a version like 2026.12.26-1, got ${arg}`);
+}
+
+/** SemVer 2.0 comparison matching Cargo and tauri-plugin-updater. */
+export function compare(a: string, b: string): number {
+  const split = (v: string) => {
+    const dash = v.indexOf("-");
+    const core = (dash >= 0 ? v.slice(0, dash) : v).split(".").map(Number);
+    const pre = dash >= 0 ? v.slice(dash + 1).split(".") : [];
+    return { core, pre };
+  };
+  const x = split(a);
+  const y = split(b);
+  for (let i = 0; i < 3; i++) {
+    if (x.core[i] !== y.core[i]) return x.core[i]! - y.core[i]!;
+  }
+  if (x.pre.length === 0 && y.pre.length === 0) return 0;
+  if (x.pre.length === 0) return 1;
+  if (y.pre.length === 0) return -1;
+  const len = Math.min(x.pre.length, y.pre.length);
+  for (let i = 0; i < len; i++) {
+    const p = x.pre[i]!;
+    const q = y.pre[i]!;
+    if (p === q) continue;
+    const pNum = /^\d+$/.test(p);
+    const qNum = /^\d+$/.test(q);
+    if (pNum && qNum) return Number(p) - Number(q);
+    if (pNum !== qNum) return pNum ? -1 : 1;
+    return p < q ? -1 : 1;
+  }
+  return x.pre.length - y.pre.length;
 }
 
 /** The line index and value of `version` in `[workspace.package]`. */
@@ -101,7 +144,7 @@ function main() {
       ? `plugin API ${api.from} -> ${api.to}: copied wit/*.wit to ${SNAPSHOT}/`
       : `plugin API ${api.to}: unchanged since the last release`,
   );
-  console.log(`next: commit as "chore: v${version}", then tag v${version}`);
+  console.log(`next: commit as "chore: 发布 OpenIDEA MCPP Edition ${version}", then publish tag mcpp-v${version}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

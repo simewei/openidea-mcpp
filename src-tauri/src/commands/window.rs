@@ -1048,6 +1048,8 @@ mod tests {
     #[test]
     fn updater_config_targets_mcpp_releases_with_valid_pubkey() {
         let config: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let version = config["version"].as_str().unwrap();
+        assert!(semver::Version::parse(version).is_ok(), "invalid app semver: {version}");
         let updater = &config["plugins"]["updater"];
         let endpoints: Vec<&str> =
             updater["endpoints"].as_array().unwrap().iter().filter_map(serde_json::Value::as_str).collect();
@@ -1057,6 +1059,21 @@ mod tests {
         let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, pubkey).unwrap();
         let text = String::from_utf8(decoded).unwrap();
         assert!(text.contains("minisign public key: C7B00BE51896957F"), "{text}");
+    }
+
+    /// MCPP date versions (`YYYY.M.D-x`) stay strictly ordered under `semver::Version`, which
+    /// `tauri-plugin-updater` uses to decide whether a manifest announces a newer build.
+    #[test]
+    fn mcpp_date_versions_sort_chronologically_in_semver() {
+        use semver::Version;
+        let versions: Vec<Version> =
+            ["0.1.66", "2026.12.26-1", "2026.12.26-2", "2026.12.26-10", "2026.12.27-1", "2027.1.1-1"]
+                .into_iter()
+                .map(|v| Version::parse(v).unwrap())
+                .collect();
+        for pair in versions.windows(2) {
+            assert!(pair[0] < pair[1], "{} should be older than {}", pair[0], pair[1]);
+        }
     }
 
     /// Switching a nightly back to Stable does not downgrade it: the updater installs only a

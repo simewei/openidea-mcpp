@@ -2,6 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const SEMVER =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
+
 export function buildUpdaterManifest({
   version,
   tag,
@@ -11,7 +14,7 @@ export function buildUpdaterManifest({
   notes = "",
   pubDate = new Date().toISOString(),
 }) {
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+  if (!SEMVER.test(version)) {
     throw Error(`Invalid updater version: ${version}`);
   }
   if (!tag) throw Error("Missing release tag");
