@@ -51,7 +51,7 @@ import {
 import { expireAspireDashboard, watchAspireDashboard } from "@/workbench/aspireDashboard";
 import { applyBuildPolicyToCommand } from "./buildCommand";
 import { ConsoleModel } from "./console";
-import { mcppRootFor, mcppTestProgram } from "./mcpp";
+import { confirmMcppClean, mcppRootFor, mcppTestProgram } from "./mcpp";
 import { joinPath, jvmFrameTarget } from "./links";
 import { confirmRerun, confirmTerminate } from "./dialogs";
 import {
@@ -1424,6 +1424,12 @@ async function startRunIn(
     return null;
   }
   check?.signal.throwIfAborted();
+  if (!options.launch && config.kind === "mcpp" && config.detected && config.args[0] === "clean") {
+    const project = useProject.getState().project;
+    const confirmation = confirmMcppClean(config);
+    if (confirmation && (!(await confirmation) || project !== useProject.getState().project)) return null;
+    check?.signal.throwIfAborted();
+  }
   if (!options.launch && isCMakeBuild(config)) {
     const root = useProject.getState().project?.root;
     const error = await buildCMake(config.id, options.show !== false, config.name);

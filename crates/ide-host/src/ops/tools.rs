@@ -142,7 +142,25 @@ pub async fn tools_list(host: &Host, window: &str) -> IdeResult<Vec<ToolInfo>> {
 pub async fn tools_info(host: &Host, window: &str, name: String) -> IdeResult<ToolInfo> {
     let tools = tools(host, window)?;
     let langs = languages(host, window);
-    blocking(move || tools.info(&name, &langs)).await
+    let project = host.project(window).ok();
+    blocking(move || {
+        let mut info = tools.info(&name, &langs)?;
+        // Only probe an explicitly requested tool in a trusted project. Listing tools stays cheap.
+        if info.version.is_none()
+            && matches!(name.as_str(), "mcpp-ide" | "mcppls" | "clang++" | "g++" | "lldb-dap")
+            && let Some(path) = info.path.as_deref()
+            && let Some(project) = project
+        {
+            project.require_trust()?;
+            let mut command = std::process::Command::new(path);
+            command.current_dir(&project.root).arg("--version");
+            if let Some((true, output)) = ide_tools::run_quiet(command, std::time::Duration::from_secs(4)) {
+                info.version = ide_tools::parse_version(&output);
+            }
+        }
+        Ok(info)
+    })
+    .await
 }
 
 /// A language server stopped for a tool install, in the project manager that runs it.

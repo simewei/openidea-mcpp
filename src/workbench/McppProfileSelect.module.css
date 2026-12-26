@@ -1,0 +1,15 @@
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--fg-muted);
+  flex: none;
+}
+
+.titleButton:disabled {
+  color: var(--fg-faint);
+}

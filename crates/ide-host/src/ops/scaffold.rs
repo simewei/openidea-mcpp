@@ -48,17 +48,21 @@ pub async fn scaffold_mcpp_toolchains() -> IdeResult<Option<Vec<String>>> {
     blocking_value(|| {
         let search = ide_core::process::host_var_os("PATH")?;
         let program = ide_core::process::find_executable("mcpp", &search)?;
-        // Keep the query independent of project manifests and build scripts.
-        let dir = tempfile::tempdir().ok()?;
-        let mut command = std::process::Command::new(&program);
-        command.current_dir(dir.path()).env("PATH", &search);
-        ide_core::mcpp::require(command, None).ok()?;
-        let mut command = std::process::Command::new(program);
-        command.current_dir(dir.path()).env("PATH", search).args(["toolchain", "list", "--format", "json"]);
-        let (ok, output) = ide_tools::run_quiet(command, std::time::Duration::from_secs(10))?;
-        ok.then(|| native_toolchains(&output)).flatten()
+        installed_toolchains(&program, &search)
     })
     .await
+}
+
+pub(super) fn installed_toolchains(program: &std::path::Path, search: &std::ffi::OsStr) -> Option<Vec<String>> {
+    // Keep the query independent of project manifests and build scripts.
+    let dir = tempfile::tempdir().ok()?;
+    let mut command = std::process::Command::new(program);
+    command.current_dir(dir.path()).env("PATH", search);
+    ide_core::mcpp::require(command, None).ok()?;
+    let mut command = std::process::Command::new(program);
+    command.current_dir(dir.path()).env("PATH", search).args(["toolchain", "list", "--format", "json"]);
+    let (ok, output) = ide_tools::run_quiet(command, std::time::Duration::from_secs(10))?;
+    ok.then(|| native_toolchains(&output)).flatten()
 }
 
 // MCPP machine output, mcpp.toolchain.list. An available cross target need not be installed.

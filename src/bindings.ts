@@ -1866,15 +1866,18 @@ export const commands = {
 	profile: string | null,
 	finishedAt: number | null,
 } | null, IdeError>(__TAURI_INVOKE("mcpp_build_result", { root, previous })),
-	mcppDependencies: (root: string) => typedError<McppDependency[], IdeError>(__TAURI_INVOKE("mcpp_dependencies", { root })),
+	mcppDependencies: (root: string) => typedError<McppDependency_Serialize[], IdeError>(__TAURI_INVOKE("mcpp_dependencies", { root })),
 	mcppDescribeOnline: (server: ServerId, offer: string) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_describe_online", { server, offer })),
+	mcppEnvironment: (root: string) => typedError<McppEnvironment, IdeError>(__TAURI_INVOKE("mcpp_environment", { root })),
 	mcppLibraryAdd: (root: string, dependency: string, version: string, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_library_add", { root, dependency, version, request })),
 	mcppLibrarySearch: (root: string, keyword: string, index: string | null, request: RequestId) => typedError<McppCatalog, IdeError>(__TAURI_INVOKE("mcpp_library_search", { root, keyword, index, request })),
 	mcppManageDependency: (root: string, action: McppDependencyAction, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_manage_dependency", { root, action, request })),
 	/**  Static membership is independent of hidden run configurations. Only inspect the window's own roots. */
 	mcppMembers: () => typedError<McppMember_Serialize[], IdeError>(__TAURI_INVOKE("mcpp_members")),
 	mcppModuleGraph: (request: RequestId, doc: DocId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_module_graph", { request, doc })),
+	mcppProfiles: () => typedError<{ [key in string]: McppProfile }, IdeError>(__TAURI_INVOKE("mcpp_profiles")),
 	mcppSelectBuildSystem: (root: string, system: string) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_select_build_system", { root, system })),
+	mcppSelectProfile: (root: string, profile: McppProfile) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_select_profile", { root, profile })),
 	/**
 	 *  Protocol 2 test/list returns a program and all its source files, including
 	 *  multi-file tests. Keep the member's aggregate test command if listing fails.
@@ -16379,20 +16382,46 @@ export type McppCatalog = {
 	total: number,
 };
 
-export type McppDependency = {
+export type McppDependency = McppDependency_Serialize | McppDependency_Deserialize;
+
+export type McppDependencyAction = { kind: "change"; dependency: string; previous: string; version: string } | { kind: "remove"; dependency: string; previous: string } | { kind: "update"; dependency: string; previous: string } | { kind: "fetch"; from: string | null };
+
+export type McppDependency_Deserialize = {
 	section: string,
 	identity: string,
 	version: string | null,
 	resolved: string | null,
+	source?: string | null,
+	workspaceVersion?: string | null,
+	inherited?: boolean | null,
 	editable: boolean,
 };
 
-export type McppDependencyAction = { kind: "change"; dependency: string; previous: string; version: string } | { kind: "remove"; dependency: string; previous: string } | { kind: "update"; dependency: string; previous: string } | { kind: "fetch"; from: string | null };
+export type McppDependency_Serialize = {
+	section: string,
+	identity: string,
+	version: string | null,
+	resolved: string | null,
+	source?: string | null,
+	workspaceVersion?: string | null,
+	inherited?: boolean | null,
+	editable: boolean,
+};
 
 /**  Result of a single user-approved mcppls build description (S3 §4). */
 export type McppDownloadResult = {
 	fetched: boolean,
 	message: string,
+};
+
+export type McppEnvironment = {
+	defaultProfile: string | null,
+	toolchain: string | null,
+	inherited: boolean,
+	installed: string[] | null,
+	host: string,
+	compiler: string | null,
+	platform: string | null,
 };
 
 export type McppLibrary = {
@@ -16426,6 +16455,8 @@ export type McppMember_Serialize = {
 	dependencies?: IpcPath[] | null,
 	devDependencies?: IpcPath[] | null,
 };
+
+export type McppProfile = "project" | "dev" | "release";
 
 export type McppView = "modules" | "packages" | "cache" | "summary";
 

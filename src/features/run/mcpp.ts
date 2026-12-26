@@ -1,3 +1,5 @@
+import { confirm } from "@/workbench/messages";
+import { tx } from "@/platform/i18n";
 import { mcppMemberFor } from "@/platform/mcppWorkspace";
 import type { RunConfig } from "@/platform/ipc";
 import { ipcPath, isSameOrInside } from "@/platform/paths";
@@ -114,4 +116,28 @@ export function mcppSelection(config: RunConfig, program: string, id?: string): 
     detected: true,
     isTest: true,
   };
+}
+
+export function confirmMcppClean(config: RunConfig) {
+  const workspace = config.params?.mcppWorkspace;
+  if (
+    !workspace ||
+    config.kind !== "mcpp" ||
+    config.command !== "mcpp" ||
+    config.args[0] !== "clean" ||
+    config.args.includes("--report")
+  )
+    return;
+  const member = config.params?.mcppRoot;
+  if (!member) return;
+  const shared = member === workspace || config.args.includes("--stale");
+  const target = (shared ? workspace : member) + "/target";
+  return confirm({
+    title: tx("Clean MCPP Project"),
+    message: shared
+      ? tx`This cleanup affects the shared workspace directory ${target}. Continue?`
+      : tx`Clean ${target}? Shared workspace build results will be kept.`,
+    ok: tx("Clean"),
+    focusCancel: true,
+  });
 }

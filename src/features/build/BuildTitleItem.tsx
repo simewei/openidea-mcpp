@@ -1,3 +1,4 @@
+import { McppProfileSelect } from "@/workbench/McppProfileSelect";
 import { IconButton } from "@/ui";
 import { executeAction } from "@/platform/actions";
 import { useContextKeys } from "@/platform/context";
@@ -24,7 +25,7 @@ export function BuildTitleItem() {
       ((!!c["build.maven"] || !!c["build.gradle"]) && COMPILED_KINDS.has(String(c["run.selectedKind"] ?? ""))),
   );
   const running = useContextKeys((c) => !!c[BUILD_RUNNING]);
-  const mcpp = useContextKeys((c) => !!c["run.mcppBuild"]);
+  const mcpp = useContextKeys((c) => (typeof c["run.mcppBuild"] === "string" ? c["run.mcppBuild"] : null));
   if (!shown) return null;
 
   const title = targetName ? tx`Build '${targetName}'` : tx("Build Project");
@@ -41,15 +42,18 @@ export function BuildTitleItem() {
   };
 
   return (
-    <IconButton
-      icon="build-project"
-      size="large"
-      iconSize={16}
-      className={styles.titleButton}
-      title={title}
-      shortcut={shortcut}
-      disabled={running}
-      onClick={onClick}
-    />
+    <>
+      {mcpp && <McppProfileSelect root={mcpp} variant="title" className={styles.mcppProfile} />}
+      <IconButton
+        icon="build-project"
+        size="large"
+        iconSize={16}
+        className={styles.titleButton}
+        title={title}
+        shortcut={shortcut}
+        disabled={running}
+        onClick={onClick}
+      />
+    </>
   );
 }

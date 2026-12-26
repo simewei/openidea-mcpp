@@ -4,24 +4,33 @@ import { setContext } from "@/platform/context";
 import { executeAction, getAction, registerAction } from "@/platform/actions";
 import { emitLocalIdeEvent, type RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useMcppMembers } from "@/platform/mcppWorkspace";
+import { useMcppMembers, useMcppProfiles } from "@/platform/mcppWorkspace";
 import {
   menuGroupItems,
   notifyBuildCompleted,
   notifications,
   provideRunConfigurationChecks,
   provideNotificationService,
+  useBuildViewTabs,
+  useContributions,
   useMenuSlotItems,
 } from "@/workbench/contributions";
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
 import { createElement } from "react";
-import { Panel } from "./Panel";
+import { ProjectPanel } from "./ProjectPanel";
+import { PackagesPanel, PackagesHeaderActions } from "./PackagesPanel";
+import { ModulesPanel, ModulesHeaderActions } from "./ModulesPanel";
+import { CachePanel } from "./CachePanel";
+import { EnvironmentStatus } from "./EnvironmentStatus";
 import { moduleDependencies, directDependencies } from "./moduleGraph";
 import { Diagram, layoutInput, boundedGraph } from "./Diagram";
 import ELK from "elkjs/lib/elk.bundled.js";
-import { activate, owner, useMcpp, change } from ".";
+import { activate, owner, useMcpp, change, selectRoot } from ".";
 
 const mocks = vi.hoisted(() => ({
+  profile: vi.fn(),
+  environment: vi.fn(),
+  tool: vi.fn(),
   servers: vi.fn(),
   restart: vi.fn(),
   describe: vi.fn(),
@@ -48,6 +57,9 @@ vi.mock("@/platform/ipc", async (original) => {
     ...ipc,
     commands: {
       ...ipc.commands,
+      mcppSelectProfile: mocks.profile,
+      mcppEnvironment: mocks.environment,
+      toolsInfo: mocks.tool,
       lspServers: mocks.servers,
       lspRestart: mocks.restart,
       mcppDescribeOnline: mocks.describe,
@@ -170,16 +182,46 @@ it("only offers the action for trusted MCPP projects", () => {
   expect(getAction(id)).toBeUndefined();
 });
 
-const mount = () => render(createElement(Panel));
-const click = async (text: string) => fireEvent.click(await screen.findByText(text));
-it("opens one persistent project panel with versions and inline actions", async () => {
+const mountProject = () => render(createElement(ProjectPanel));
+const mountPackages = () => render(createElement(PackagesPanel));
+const mountModules = () => render(createElement(ModulesPanel));
+const mountCache = () => render(createElement(CachePanel));
+const click = async (text: string) => fireEvent.click((await screen.findAllByText(text))[0]!);
+
+it("registers dedicated tool windows, build compile-times tab and environment status item by responsibility", () => {
+  const toolWindows = useContributions.getState().toolWindows;
+  expect(toolWindows.get("mcpp")?.anchor).toBe("right");
+  expect(toolWindows.get("mcpp")?.secondary).toBeUndefined();
+  expect(toolWindows.get("mcpp-modules")).toMatchObject({ anchor: "right", secondary: true });
+  expect(toolWindows.get("mcpp-packages")?.anchor).toBe("bottom");
+  expect(toolWindows.get("mcpp-packages")?.secondary).toBeUndefined();
+  expect(toolWindows.get("mcpp-cache")).toMatchObject({ anchor: "bottom", secondary: true });
+  expect(useBuildViewTabs.getState().tabs.has("mcpp-compile-times")).toBe(true);
+  expect(useContributions.getState().statusItems.has("mcpp.environment")).toBe(true);
+  project(false);
+  expect(useContributions.getState().toolWindows.has("mcpp")).toBe(false);
+  expect(useContributions.getState().toolWindows.has("mcpp-packages")).toBe(false);
+  expect(useContributions.getState().toolWindows.has("mcpp-modules")).toBe(false);
+  expect(useContributions.getState().toolWindows.has("mcpp-cache")).toBe(false);
+  expect(useBuildViewTabs.getState().tabs.has("mcpp-compile-times")).toBe(false);
+  expect(useContributions.getState().statusItems.has("mcpp.environment")).toBe(false);
+  useMcppMembers.setState({
+    project: "/app",
+    members: [{ root: "/app", workspaceRoot: "/app", name: "app", state: "ready" }],
+  });
+  expect(useContributions.getState().toolWindows.has("mcpp")).toBe(true);
+  expect(useContributions.getState().toolWindows.has("mcpp-packages")).toBe(false);
+  expect(useContributions.getState().toolWindows.has("mcpp-modules")).toBe(false);
+  expect(useContributions.getState().toolWindows.has("mcpp-cache")).toBe(false);
+});
+
+it("opens the packages window with versions and inline actions", async () => {
   await executeAction(manage);
-  expect(mocks.show).toHaveBeenCalledWith("mcpp", true);
-  mount();
+  expect(mocks.show).toHaveBeenCalledWith("mcpp-packages", true);
+  mountPackages();
   await click("mcpplibs.mtest");
-  expect(screen.getByText(/mcpp.lock 1.0.1/)).toBeTruthy();
+  expect(screen.getAllByText(/mcpp.lock 1.0.1/).length).toBeGreaterThan(0);
   await click("Change Version");
-  expect(mocks.search).toHaveBeenCalledWith("/app", "mtest", null, expect.any(Number));
   await waitFor(() =>
     expect(mocks.manage).toHaveBeenCalledWith(
       "/app",
@@ -189,8 +231,10 @@ it("opens one persistent project panel with versions and inline actions", async 
   );
 });
 it("opens special entries in the manifest and lets the user cancel removal", async () => {
-  mount();
+  mountPackages();
   await click("helper");
+  const editButtons = await screen.findAllByRole("button", { name: "Edit in mcpp.toml" });
+  fireEvent.click(editButtons[0]!);
   expect(mocks.openFile).toHaveBeenCalledWith("/app/mcpp.toml", { focus: true });
   mocks.confirm.mockResolvedValue(false);
   await click("mcpplibs.mtest");
@@ -202,7 +246,7 @@ it.each(["remove", "update"] as const)("confirms %s against the selected member"
   configs = [config("/app"), config("/app/lib")];
   refresh();
   await executeAction(manage, "/app/lib");
-  mount();
+  mountPackages();
   await click("mcpplibs.mtest");
   await click(kind === "remove" ? "Remove dependency" : "Update lock file");
   await waitFor(() =>
@@ -215,8 +259,7 @@ it.each(["remove", "update"] as const)("confirms %s against the selected member"
 });
 it("shows cache and sends the selected host directory offline", async () => {
   mocks.folder.mockResolvedValue("/tmp/离线 包");
-  mount();
-  await click("Cache");
+  mountCache();
   await screen.findByText("2 MiB");
   await click("Import offline dependencies…");
   await waitFor(() =>
@@ -231,10 +274,11 @@ it("searches the catalogue, shows details and adds to the selected member", asyn
   );
   mocks.list.mockResolvedValue({ status: "ok", data: [] });
   await executeAction(id);
+  expect(mocks.show).toHaveBeenCalledWith("mcpp-packages", true);
   expect(useMcpp.getState().roots).toHaveLength(2);
-  mount();
+  mountPackages();
   fireEvent.change(screen.getByLabelText("Search MCPP libraries"), { target: { value: " mtest " } });
-  await screen.findByText(/mcpplibs · MIT/);
+  await screen.findAllByText(/mcpplibs · MIT/);
   await click("Add to project");
   expect(mocks.search).toHaveBeenCalledWith("/app/lib", "mtest", null, expect.any(Number));
   await waitFor(() => expect(mocks.add).toHaveBeenCalledWith("/app/lib", "mcpplibs.mtest", "2", expect.any(Number)));
@@ -255,13 +299,14 @@ it("rechecks unsaved edits and trust after confirmation", async () => {
   await change("/app", add);
   expect(mocks.add).not.toHaveBeenCalled();
 });
-it("cancels the current search on a tab change", async () => {
+it("cancels the current search on unmount", async () => {
   mocks.search.mockImplementation(() => new Promise(() => {}));
   await executeAction(id);
-  mount();
-  await waitFor(() => expect(mocks.search).toHaveBeenCalledOnce());
-  await click("Project");
-  expect(mocks.cancel).toHaveBeenCalledWith(mocks.search.mock.calls[0]?.[3]);
+  const view = mountPackages();
+  await waitFor(() => expect(mocks.search).toHaveBeenCalled());
+  const requestId = mocks.search.mock.calls[0]?.[3];
+  view.unmount();
+  expect(mocks.cancel).toHaveBeenCalledWith(requestId);
 });
 it("reports failed jobs and permits retry", async () => {
   const add = { kind: "add", dependency: "lib", version: "1" } as const;
@@ -284,7 +329,8 @@ it("groups interfaces with their importers and navigates to the import", async (
     ]),
   });
   await executeAction("mcpp.moduleGraph");
-  mount();
+  expect(mocks.show).toHaveBeenCalledWith("mcpp-modules", true);
+  mountModules();
   await click("tests/check.cpp:6");
   expect(screen.getByText("src/score.cppm")).toBeTruthy();
   expect(mocks.openFile).toHaveBeenCalledWith(path, { selection: pos, focus: true });
@@ -302,7 +348,7 @@ it("shows the build graph when the language server is unavailable", async () => 
     }),
   });
   await executeAction("mcpp.moduleGraph");
-  mount();
+  mountModules();
   await click("src/main.cpp");
   expect(screen.getByText("score")).toBeTruthy();
   expect(mocks.openFile).toHaveBeenCalledWith("/app/src/main.cpp", expect.any(Object));
@@ -310,7 +356,7 @@ it("shows the build graph when the language server is unavailable", async () => 
 it("cancels an active graph request on trust loss", async () => {
   mocks.graph.mockImplementation(() => new Promise(() => {}));
   await executeAction("mcpp.moduleGraph");
-  mount();
+  mountModules();
   await waitFor(() => expect(mocks.graph).toHaveBeenCalledOnce());
   act(() => project(false));
   expect(mocks.cancel).toHaveBeenCalledWith(mocks.graph.mock.calls[0]?.[0]);
@@ -319,10 +365,11 @@ it("cancels an active graph request on trust loss", async () => {
 it("opens a dedicated graph tab per member and kind and reuses its key", async () => {
   configs = [config("/app"), config("/app/lib")];
   refresh();
-  mount();
-  await click("Module dependency graph");
+  render(createElement(ModulesHeaderActions));
+  render(createElement(PackagesHeaderActions));
+  fireEvent.click(screen.getByLabelText("Module dependency graph"));
   await executeAction("mcpp.showModuleGraph", "/app");
-  await click("Package dependency graph");
+  fireEvent.click(screen.getByLabelText("Package dependency graph"));
   await executeAction("mcpp.showModuleGraph", "/app/lib");
   const inputs = mocks.openInput.mock.calls.map(([input]) => input);
   expect(inputs[0]).toMatchObject({ kind: "mcpp-diagram", data: { root: "/app", kind: "modules" } });
@@ -551,7 +598,7 @@ it("lists declared members without visible run actions and waits for an explicit
     ],
   });
   refresh();
-  mount();
+  mountProject();
   expect(useMcpp.getState().root).toBe("");
   expect(useMcpp.getState().roots).toEqual([deep, "/app/tools"]);
   expect(owner(deep + "/tests/main.cpp")).toBe(deep);
@@ -564,7 +611,7 @@ it("lists declared members without visible run actions and waits for an explicit
   fireEvent.change(search, { target: { value: "image/resize" } });
   fireEvent.keyDown(search, { key: "Enter" });
   await screen.findByText("score_app");
-  expect(mocks.list).toHaveBeenCalledWith(deep);
+  expect(mocks.view).toHaveBeenCalledWith(deep, "summary", expect.any(Number));
 });
 
 it.each([true, false])(
@@ -602,3 +649,96 @@ it.each([true, false])(
     }
   },
 );
+
+it("keeps profile choices with the member and only probes tools when opening the status popup", async () => {
+  setContext("projectOpen", true);
+  mocks.profile.mockResolvedValue({ status: "ok", data: null });
+  mocks.environment.mockResolvedValue({
+    status: "ok",
+    data: {
+      defaultProfile: "release",
+      toolchain: "llvm@22",
+      inherited: true,
+      host: "example-host",
+      installed: ["llvm 22"],
+    },
+  });
+  mocks.tool.mockImplementation((name: string) =>
+    Promise.resolve({ status: "ok", data: { path: "/tools/" + name, status: "onPath", version: "1.2.3" } }),
+  );
+  configs = [config("/app"), config("/app/lib")];
+  refresh();
+  selectRoot("/app");
+  mountProject();
+  render(createElement(EnvironmentStatus));
+  await screen.findByText("score_app");
+  expect(mocks.environment).not.toHaveBeenCalled();
+  await act(async () => {
+    await executeAction("mcpp.selectProfile", { root: "/app", profile: "dev" });
+  });
+  expect(mocks.profile).toHaveBeenCalledExactlyOnceWith("/app", "dev");
+  expect(useMcppProfiles.getState().values["/app"]).toBe("dev");
+  await act(async () => {
+    selectRoot("/app/lib");
+  });
+  expect(screen.getByLabelText("MCPP build profile").textContent).toContain("Project default");
+  fireEvent.click(screen.getByLabelText("Build environment"));
+  expect(await screen.findByText(/Workspace toolchain/)).toBeTruthy();
+  expect(screen.getByText("llvm@22")).toBeTruthy();
+  expect(mocks.environment).toHaveBeenCalledWith("/app/lib");
+  expect(screen.getByText("/tools/lldb-dap")).toBeTruthy();
+  await executeAction("mcpp.selectProfile", { root: "/elsewhere", profile: "release" });
+  expect(mocks.profile).toHaveBeenCalledTimes(1);
+});
+
+it("shows the inherited declaration and the resolved package source together", async () => {
+  mocks.list.mockResolvedValue({
+    status: "ok",
+    data: [
+      {
+        section: "dependencies",
+        identity: "lib.net",
+        workspaceVersion: "2",
+        inherited: true,
+        resolved: "2.1",
+        source: "index+lib@2.1",
+        editable: false,
+      },
+    ],
+  });
+  mountPackages();
+  expect(await screen.findByText(/Inherited from workspace.*Workspace 2.*index\+lib@2.1/)).toBeTruthy();
+  expect(screen.getAllByText(/mcpp.lock 2.1/).length).toBeGreaterThan(0);
+});
+
+it("offers selectable member options in packages panel even for a single-member virtual root and explains empty workspaces", async () => {
+  const root = "/app";
+  const only = "/app/apps/demo";
+  configs = [];
+  useMcppMembers.setState({
+    project: root,
+    members: [
+      { root, workspaceRoot: root, name: "ws", state: "virtualRoot" },
+      { root: only, workspaceRoot: root, name: "demo", state: "ready" },
+    ],
+  });
+  refresh();
+  mountPackages();
+  expect(useMcpp.getState().root).toBe("");
+  fireEvent.click(await screen.findByRole("option", { name: /demo/ }));
+  expect(useMcpp.getState().root).toBe(only);
+  expect((await screen.findAllByText(/mcpp.lock 1.0.1/)).length).toBeGreaterThan(0);
+
+  cleanup();
+  useMcppMembers.setState({
+    project: root,
+    members: [
+      { root, workspaceRoot: root, name: "ws", state: "virtualRoot" },
+      { root: "/app/broken", workspaceRoot: root, name: "broken", state: "missing" },
+    ],
+  });
+  refresh();
+  mountPackages();
+  expect(await screen.findByText("No available MCPP members.")).toBeTruthy();
+  expect(screen.getByText(/\/app\/broken · Missing mcpp.toml/)).toBeTruthy();
+});

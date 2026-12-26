@@ -1313,7 +1313,7 @@ impl Host {
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
-            mcpp: Default::default(),
+            mcpp: crate::ops::mcpp::Backend::new(&self.local_data_dir, &project_key),
             #[cfg(feature = "full")]
             flutter: ide_flutter::FlutterDaemon::new(
                 root.clone(),
@@ -1861,7 +1861,7 @@ impl Host {
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
-            mcpp: Default::default(),
+            mcpp: crate::ops::mcpp::Backend::new(&self.local_data_dir, &project_key),
             #[cfg(feature = "full")]
             flutter: ide_flutter::FlutterDaemon::new(
                 dir.clone(),

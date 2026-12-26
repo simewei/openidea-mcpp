@@ -4,10 +4,11 @@ import workerUrl from "elkjs/lib/elk-worker.min.js?url";
 import { tx } from "@/platform/i18n";
 import { ipcPath } from "@/platform/paths";
 import { basename } from "@/platform/project";
-import { Checkbox, Icon, IconButton, SearchField, Toolbar } from "@/ui";
+import { Checkbox, Icon, IconButton, SearchField, Select, Toolbar } from "@/ui";
 import { editorService, type EditorInput } from "@/workbench/contributions";
 import { refresh, useMcpp, type DiagramInput } from ".";
 import { buildGraph, moduleDependencies, directDependencies, type Graph } from "./moduleGraph";
+import { useMemberOptions } from "./shared";
 import { useRead } from "./useRead";
 import s from "./Diagram.module.css";
 
@@ -116,6 +117,8 @@ export function Diagram({ input }: { input: EditorInput }) {
 }
 
 function GraphPage({ root, kind }: DiagramInput) {
+  const roots = useMcpp((state) => state.roots);
+  const memberOptions = useMemberOptions();
   const { data: raw, notice: loadNotice } = useRead(kind, (id) => buildGraph(root, kind, id), 0, [root, kind]);
   const viewport = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<number | "fit" | null>(null);
@@ -163,7 +166,27 @@ function GraphPage({ root, kind }: DiagramInput) {
   return (
     <div className={s.page} data-mcpp-graph={kind}>
       <div className={s.header}>
-        <strong title={root}>{basename(root)}</strong>
+        {roots.length > 1 ? (
+          <Select
+            aria-label={tx("Choose an MCPP project")}
+            value={root}
+            searchable
+            searchPlaceholder={tx("Search members")}
+            options={memberOptions}
+            onChange={(next) =>
+              void editorService().openInput(
+                {
+                  kind: "mcpp-diagram",
+                  key: "mcpp-diagram:" + kind + ":" + next,
+                  data: { root: next, kind } satisfies DiagramInput,
+                },
+                { focus: true },
+              )
+            }
+          />
+        ) : (
+          <strong title={root}>{basename(root)}</strong>
+        )}
         <SearchField
           className={s.search}
           aria-label={tx("Find a graph node")}

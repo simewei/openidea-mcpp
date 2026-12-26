@@ -629,12 +629,15 @@ mcp_unload_background_project                always             project_host bin
 mcpp_build_result                            trusted            project_host bindings async
 mcpp_dependencies                            trusted            project_host bindings async
 mcpp_describe_online                         trusted            project_host bindings async
+mcpp_environment                             trusted            project_host bindings async
 mcpp_library_add                             trusted            project_host bindings async
 mcpp_library_search                          trusted            project_host bindings async
 mcpp_manage_dependency                       trusted            project_host bindings async
 mcpp_members                                 always             project_host bindings async
 mcpp_module_graph                            trusted            project_host bindings async
+mcpp_profiles                                trusted            project_host bindings async
 mcpp_select_build_system                     trusted            project_host bindings async
+mcpp_select_profile                          trusted            project_host bindings async
 mcpp_test_programs                           trusted            project_host bindings async
 mcpp_view                                    trusted            project_host bindings async
 menu_configure                               always             desktop      bindings sync

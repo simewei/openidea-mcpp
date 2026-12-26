@@ -19,12 +19,14 @@ import {
   SplitHandle,
   SplitPanel,
   Spinner,
+  Tabs,
   Tree,
   fileIconName,
   type TreeHandle,
   type TreeRowState,
   T,
 } from "@/ui";
+import { buildViewTabs, useBuildViewTabs } from "@/workbench/contributions";
 import type { BuildMessage, Severity } from "@/platform/ipc";
 import {
   ROOT_KEY,
@@ -89,6 +91,25 @@ useBuildFilters.subscribe((s) => {
     /* storage unavailable */
   }
 });
+
+const useBuildTab = create<{ tab: string }>(() => ({ tab: "output" }));
+
+export function BuildHeaderTabs() {
+  const tab = useBuildTab((s) => s.tab);
+  const map = useBuildViewTabs((s) => s.tabs);
+  const extra = useMemo(() => buildViewTabs(map), [map]);
+  if (!extra.length) return null;
+  const activeId = extra.some((item) => item.id === tab) ? tab : "output";
+  return (
+    <Tabs
+      variant="compact"
+      aria-label={tx("Build views")}
+      activeId={activeId}
+      onSelect={(id) => useBuildTab.setState({ tab: id })}
+      items={[{ id: "output", label: "Build Output" }, ...extra.map((item) => ({ id: item.id, label: item.label }))]}
+    />
+  );
+}
 
 export function BuildHeaderActions() {
   const running = useBuildRun((s) => s.status === "running");
@@ -376,8 +397,19 @@ function BuildOutput() {
 }
 
 export function BuildView() {
+  const tab = useBuildTab((s) => s.tab);
+  const extra = useBuildViewTabs((s) => s.tabs);
+  const activeExtra = tab !== "output" ? extra.get(tab) : undefined;
   const hasBuild = useBuildRun((s) => s.status !== null);
   const font = useConsoleFont();
+  if (activeExtra) {
+    const ExtraView = activeExtra.component;
+    return (
+      <div className={styles.view}>
+        <ExtraView />
+      </div>
+    );
+  }
   if (!hasBuild) {
     return (
       <div className={styles.view}>

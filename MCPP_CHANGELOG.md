@@ -43,7 +43,11 @@
 | 2026-12-26 | 082     | [接入 GitHub 应用内检测更新与升级](#mcpp-updater)     | 接续 037–039，按文件历史追溯         |
 | 2026-12-26 | 083     | [改用 YYYY.M.D-x 日期版本号](#mcpp-calver)            | 接续 082，按文件历史追溯             |
 | 2026-12-26 | 084–086 | [同步终端构建与工作区共享结果](#mcpp-build-sync)      | 接续 042、046、059、078–081          |
+| 2026-12-26 | 087–090 | [成员配置与共享依赖](#mcpp-member-profiles)           | 接续 059、060、084–086               |
+| 2026-12-26 | 091–092 | [按职责拆分 MCPP 工作台界面](#mcpp-deep-ui)           | 接续 030–036、046、087–090           |
 | 2026-12-26 | 093–097 | [跨成员引用、导入和改名](#mcpp-workspace-symbols)     | 接续 043、045、078、084–086          |
+| 2026-12-26 | 098     | [修复未选成员时的 MCPP 成员选择器](#mcpp-member-pick) | 接续 091–092                         |
+| 2026-12-26 | 099     | [统一顶栏 MCPP 构建配置下拉样式](#mcpp-title-profile) | 接续 087                             |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -760,6 +764,60 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 - 新增模块后，打开的依赖图自动增加节点和导入连线。先写导入再创建接口，在终端构建成功后，编辑器自动清除模块缺失提示。终端构建先结束时，IDE 的并行作业继续运行，直到收到自己的完成通知。
 - 前端 247 项通过，9 项跳过。Rust 成员和运行配置 7 项、宿主 8 项通过，含同名程序、未声明包、共享锁文件和实际具名程序启动。接口生成、前端类型检查、格式检查及相关 Rust 包的 Clippy 检查通过。桌面操作覆盖浅色和深色主题，未在 Windows、Linux 或 SSH 主机上实测。
 
+<a id="mcpp-member-profiles"></a>
+
+## 2026-12-26　成员构建配置、工具环境和共享依赖
+
+### 087　为每个成员选择构建配置
+
+[工具栏和面板](src/workbench/McppProfileSelect.tsx)共用配置选择器。默认沿用项目清单，选择 `dev` 或 `release` 后，[宿主](crates/ide-host/src/ops/mcpp.rs)向构建、运行、调试和用例传入明确的配置。这样，默认启用优化的项目也能切回开发配置。运行配置中手写的参数优先，程序参数仍放在 `--` 之后。[偏好](crates/ide-host/src/ops/mcpp/profile.rs)按工程和成员保存在 IDE 数据目录，切回“项目默认”即清除该成员的选择。
+
+### 088　展开时检查构建环境
+
+[构建环境](src/features/mcpp/Environment.tsx)区分清单要求、已安装的原生工具链和最近构建记录。点击工具可打开对应设置。面板复用[工具查询](crates/ide-host/src/ops/tools.rs)和[新建工程的工具链清单](crates/ide-host/src/ops/scaffold.rs)，使用工程所在主机的 MCPP 查询。工具没有提供版本时显示检测状态。
+
+### 089　区分共享依赖与成员覆盖
+
+[依赖读取](crates/ide-host/src/ops/mcpp.rs)识别内联声明和点号写法的工作区继承，显示工作区版本、成员声明、上一次解析的版本和来源。修改前提示清单、共享锁文件和成员数量。IDE 在同一项目中按锁文件所属目录排队，执行前检查是否有未保存的相关文件。操作结束后重新读取依赖。
+
+### 090　清理前显示目录范围
+
+[运行入口](src/features/run/mcpp.ts)在执行工作区的自动清理配置前显示目标目录，区分成员产物和根目录的共享产物。成员目录执行普通清理时，共享结果仍可用。界面不提供批量清理。
+
+**087–090 的验证结果**
+
+- 在 macOS 桌面版对默认使用 `release` 的成员选择 `dev`，实际构建记录为 `dev`。重开工程后选择仍生效。再把另一个成员改成 `release`，工具栏仍保留第一个成员的选择。浅色和深色主题均能查看配置，清理提示显示所选目录。
+- 宿主 13 项通过，涵盖构建、运行、LLDB 断点、具名用例、单条调试、带空格的中文参数、共享依赖与受限模式。前端 278 项通过、9 项跳过。接口生成、类型检查和宿主 Clippy 检查通过。
+- 配置选择器仅提供项目默认、`dev` 和 `release`。工具链和目标平台提供信息查看，尚未验证 Windows、Linux 和 SSH 主机上的配置切换。
+
+<a id="mcpp-deep-ui"></a>
+
+## 2026-12-26　按职责拆分 MCPP 工作台界面
+
+### 091　将单一 MCPP 侧页拆分为多职责工具窗、构建标签、状态栏浮窗和设置页
+
+此前工程成员、构建目标、依赖编辑、库搜索、模块关系、编译耗时、全局缓存和环境诊断全部塞在左侧一个分段标签侧页中，内容过长且操作割裂。现在按业务职责把这些界面深度集成到工作台各处，并移除了旧版单一侧页。
+
+- **右侧上 · MCPP 工程**（[ProjectPanel.tsx](src/features/mcpp/ProjectPanel.tsx)）：负责工作区成员选择、不可用成员提示、构建配置切换、生命周期动作（`build`、`test`、`clean`、`fetch`）、构建目标和用例程序，和左侧项目文件树并排对照。
+- **右侧下 · C++ 模块**（[ModulesPanel.tsx](src/features/mcpp/ModulesPanel.tsx)）：专注命名模块的接口、实现与导入引用，区分 `mcppls` 实时数据与构建记录，支持跟随当前打开的 C++ 文件自动高亮，顶栏直达编辑区[模块依赖图](src/features/mcpp/Diagram.tsx)。
+- **底部左 · MCPP 包管理**（[PackagesPanel.tsx](src/features/mcpp/PackagesPanel.tsx)）：采用左右分栏，把已声明依赖和索引库搜索合并在一处。右侧宽屏展示依赖段落、清单版本、`mcpp.lock` 锁定版本、工作区继承或成员覆盖状态、版本更换与锁文件更新，以及包依赖上下游关系，顶栏直达包依赖图。
+- **底部左 · 构建窗口编译耗时**（[CompileTimesView.tsx](src/features/mcpp/CompileTimesView.tsx)）：通过[构建标签扩展点](src/workbench/contributions/runDebug.ts)接入[构建窗口](src/features/build/BuildView.tsx)顶部内容标签，构建完成后可直接切换到「编译耗时」查看相对耗时条并点击跳转源码。
+- **底部右 · MCPP 缓存**（[CachePanel.tsx](src/features/mcpp/CachePanel.tsx)）：独立管理缺失依赖获取、离线目录导入、缓存按类型占用分布和最大条目排行。
+- **状态栏环境浮窗与独立设置页**（[EnvironmentStatus.tsx](src/features/mcpp/EnvironmentStatus.tsx)、[McppSettingsPage.tsx](src/features/mcpp/McppSettingsPage.tsx)）：在状态栏右侧常驻显示当前成员与配置，点击弹窗按需探测主机、工具链和工具状态；在[延迟设置页注册表](src/features/deferredSettingsPages.ts)中新增「设置 → 构建、执行、部署 → MCPP」，共用 `tools.mcpp.path` 配置。
+- **入口衔接与文案**（[index.ts](src/features/mcpp/index.ts)、[en.json](src/platform/locales/text/en.json)、[zh.json](src/platform/locales/text/zh.json)）：原有右键菜单与命令分别路由到对应专职工具窗，成员切换在各 MCPP 视图间保持同步，依赖图顶栏新增多成员切换选择器。
+
+**091 的验证结果**
+
+- 前端相关 10 个用例文件共 251 项通过、9 项跳过，覆盖工具窗注册与受限模式收起、包管理双栏操作、模块导航、缓存离线导入、构建窗口编译耗时标签切换、状态栏延迟探测、中英文文案目录和 WebKit 兼容检查。
+- TypeScript 类型检查、Oxlint（改动范围零告警）、Oxfmt 格式检查、Knip（新增文件零未使用导出）和 Vite 生产构建全部通过。
+- 尚未在桌面端真实启动窗口截图验证深浅色主题与多成员工作区的实际拖拽交互。
+
+### 092　移除设置页无效缓存按钮并修复 MCPP 列表行高压缩
+
+接续 091。独立设置窗口不挂载工作台工具窗服务，[MCPP 设置页](src/features/mcpp/McppSettingsPage.tsx)中的「缓存与下载」按钮点击无响应，已移除该按钮。
+
+同时，[包管理面板](src/features/mcpp/PackagesPanel.tsx)及其他 MCPP 滚动列此前缺少 `flex: none`，列表项较多时被弹性列压缩变扁，导致包简介与元信息被截断。现在为各滚动列子项补充 `flex: none`，把包管理左栏列表项改为多行布局（首行包名与版本，次行展示工作区继承、段落标签、锁文件版本、简介两行折行及索引与许可证），并适当放宽左栏默认宽度。
+
 <a id="mcpp-workspace-symbols"></a>
 
 ## 2026-12-26　跨成员引用、导入和改名
@@ -789,6 +847,24 @@ MCPP 的构建步骤可能写入 `namespace.name`。[产物归属](crates/ide-ru
 - 前端相关检查 355 项通过、9 项跳过。Rust 成员和配置 8 项、宿主共享结果 1 项、真实语言服务跳转 1 项、接口生成 2 项通过。类型、格式和相关 Rust 包的 Clippy 检查通过。
 - 三成员工程中，从导出函数定位到 4 个调用点，含未打开的文件。分别应用函数、分区、主模块和结构体改名，涉及 5、2、7、3 个文件，每次修改后工作区构建均成功。另一份同名函数未变。接受分区导出符号的补全后，生成主模块导入并编译成功。
 - 在 500 个模拟成员上每轮查询 10000 次文件归属，三轮均匹配，逐项扫描与按目录查找的中位耗时分别为 697 和 8 毫秒。仅测量归属查询。未验证完整大型工作区的冷启动或远程主机。
+
+<a id="mcpp-member-pick"></a>
+
+## 2026-12-26　修复未选成员时的 MCPP 成员选择器
+
+### 098　统一内联成员选择列表并补齐空工作区反馈
+
+接续 091–092。此前打开虚拟根工作区且尚未选定成员时，[ProjectPanel.tsx](src/features/mcpp/ProjectPanel.tsx) 把虚拟滚动列表包在 `flex: none` 分区里导致选项区塌陷不可见；同时 [shared.tsx](src/features/mcpp/shared.tsx) 的 `MemberPicker` 在成员数不超过 1 时直接隐藏，致使「MCPP 包管理」「C++ 模块」「MCPP 缓存」「编译耗时」只显示「选择 MCPP 工程」文字而没有任何可选项。
+
+现在在 [shared.tsx](src/features/mcpp/shared.tsx) 中提供统一的 `MemberChooser` 内联成员列表，各 MCPP 面板在尚未选定成员时直接列出可搜索、可点击的成员按钮；当工作区没有可用成员时，明确展示原因、不可用成员清单与刷新按钮。同时在 [index.ts](src/features/mcpp/index.ts) 中让刷新重新探测成员，并允许打开或切换编辑器文件时自动选中所属成员。
+
+<a id="mcpp-title-profile"></a>
+
+## 2026-12-26　统一顶栏 MCPP 构建配置下拉样式
+
+### 099　顶部工具栏构建配置改用无边框工具栏下拉控件
+
+接续 087。顶部工具栏中的 MCPP 构建配置选择器此前直接复用表单样式的带框下拉框，放在灰色窗口标题栏上与相邻的无边框运行配置、分支和新建任务下拉按钮视觉割裂。现在为 [McppProfileSelect.tsx](src/workbench/McppProfileSelect.tsx) 增加 `variant="title"` 模式，改用与 CMake 配置和运行选择器一致的 `BarButton`（`variant="title"`）与 `Menu`，并在 [BuildTitleItem.tsx](src/features/build/BuildTitleItem.tsx) 中启用；侧栏表单内继续保持带框下拉框样式。
 
 ## 后续如何记录
 

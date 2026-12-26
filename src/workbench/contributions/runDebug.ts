@@ -533,3 +533,36 @@ export function followLaunchBuild(
     }
   );
 }
+
+// ---------------------------------------------------------------------------
+// Extra content tabs in the Build tool window (e.g. MCPP Compile Times).
+
+export interface BuildViewTabContribution {
+  id: string;
+  label: string;
+  order?: number;
+  component: ComponentType;
+}
+
+export const useBuildViewTabs = create<{ tabs: ReadonlyMap<string, BuildViewTabContribution> }>(() => ({
+  tabs: new Map(),
+}));
+
+export function registerBuildViewTab(tab: BuildViewTabContribution): () => void {
+  useBuildViewTabs.setState((s) => {
+    const tabs = new Map(s.tabs);
+    tabs.set(tab.id, tab);
+    return { tabs };
+  });
+  return () =>
+    useBuildViewTabs.setState((s) => {
+      if (s.tabs.get(tab.id) !== tab) return s;
+      const tabs = new Map(s.tabs);
+      tabs.delete(tab.id);
+      return { tabs };
+    });
+}
+
+export function buildViewTabs(map = useBuildViewTabs.getState().tabs): BuildViewTabContribution[] {
+  return [...map.values()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id));
+}

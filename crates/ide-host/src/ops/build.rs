@@ -2163,7 +2163,8 @@ pub async fn build_run(
                     items: Vec::new(),
                 });
             }
-            let built = super::mcpp::build(&project, &dir, kind, &token, |e| {
+            let profile = project.mcpp.profile(&dir);
+            let built = super::mcpp::build(&project, &dir, kind, profile, &token, |e| {
                 let _ = on_event.send(e);
             })
             .await;
@@ -2175,7 +2176,10 @@ pub async fn build_run(
                         if plan.system != compile::BuildSystem::Mcpp {
                             return Err(IdeError::invalid("The selected MCPP project changed"));
                         }
-                        let plan = prepare_plan(plan, &project.root, &project.settings.effective())?;
+                        let mut plan = prepare_plan(plan, &project.root, &project.settings.effective())?;
+                        for step in &mut plan.steps {
+                            profile.apply(&mut step.args);
+                        }
                         compile::run(&dir, &plan, &token, &|e| {
                             let _ = on_event.send(e);
                         })

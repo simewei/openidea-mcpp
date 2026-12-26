@@ -227,6 +227,14 @@ async fn mcpp_debug_stops_after_assignment_in_the_built_program() {
         extra_json: Some(serde_json::json!({"mcpp":{"args":["run"]},"env":[]}).to_string()),
     };
     for factor in [2, 3] {
+        if factor == 3 {
+            fs::write(
+                root.join("mcpp.toml"),
+                "[package]\nname='score_app'\nversion='0.1.0'\n[build]\ndefault-profile='release'",
+            )
+            .unwrap();
+            mcpp::mcpp_select_profile(&host, "main", root.clone(), mcpp::McppProfile::Dev).await.unwrap();
+        }
         fs::write(
             root.join("src/score.cppm"),
             format!("export module score;\nexport int bonus(int n) {{ return n * {factor}; }}\n"),
@@ -518,6 +526,7 @@ UTest second{"connect slow", [] { expect(eq(1 + 1, 3)); }};
     let host = Arc::new(Host::new(config));
     host.trust.decide(&root, true, false).unwrap();
     host.open_project("main", &root).unwrap();
+    mcpp::mcpp_select_profile(&host, "main", root.clone(), mcpp::McppProfile::Dev).await.unwrap();
     let mut items = run::run_configs(&host, "main").await.unwrap();
     let base = items.iter().find(|c| c.args == ["test"]).unwrap().clone();
     items.extend(mcpp::mcpp_test_programs(&host, "main", base, RequestId::next()).await.unwrap());
@@ -763,5 +772,125 @@ async fn shared_mcpp_results_match_declared_package_outputs_even_with_a_common_c
     assert!(read(Some(record.revision)).await.unwrap().unwrap().status.is_empty());
     host.set_project_trust(&root, false, false).await.unwrap();
     assert!(read(None).await.is_err());
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_profiles_persist_outside_the_project_and_dependencies_show_their_source() {
+    use mcpp::McppProfile::*;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("workspace");
+    let first = root.join("first");
+    let second = root.join("second");
+    for dir in [&first, &second] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(
+            dir.join("mcpp.toml"),
+            format!(
+                "[package]\nname='{}'\n[dependencies]\nlib.net.workspace=true\nlib.math='3'",
+                dir.file_name().unwrap().to_string_lossy()
+            ),
+        )
+        .unwrap();
+    }
+    fs::write(
+        root.join("mcpp.toml"),
+        "[workspace]\nmembers=['first','second']\n[workspace.dependencies]\nlib.net='1'\nlib.math='2'",
+    )
+    .unwrap();
+    fs::write(root.join("mcpp.lock"), "[package.'lib.net']\nversion='1.2.3'\nsource='index+lib@1.2.3'").unwrap();
+    let host = open(temp.path(), &root);
+    let rows = mcpp::mcpp_dependencies(&host, "main", first.clone()).await.unwrap();
+    assert_eq!(rows[0].inherited, Some(false));
+    assert_eq!(rows[0].workspace_version.as_deref(), Some("2"));
+    assert_eq!(rows[0].version.as_deref(), Some("3"));
+    assert_eq!(rows[1].inherited, Some(true));
+    assert_eq!(rows[1].workspace_version.as_deref(), Some("1"));
+    assert_eq!(rows[1].resolved.as_deref(), Some("1.2.3"));
+    assert_eq!(rows[1].source.as_deref(), Some("index+lib@1.2.3"));
+    assert!(!rows[1].editable);
+    assert!(mcpp::mcpp_select_profile(&host, "main", root.clone(), Dev).await.is_err());
+    mcpp::mcpp_select_profile(&host, "main", first.clone(), Dev).await.unwrap();
+    mcpp::mcpp_select_profile(&host, "main", second.clone(), Release).await.unwrap();
+    host.shutdown().await;
+    drop(host);
+    let host = open(temp.path(), &root);
+    let profiles = mcpp::mcpp_profiles(&host, "main").await.unwrap();
+    let values = serde_json::to_value(profiles).unwrap();
+    assert_eq!(values[ide_core::ipc_path::to_ipc(&first)], "dev");
+    assert_eq!(values[ide_core::ipc_path::to_ipc(&second)], "release");
+    mcpp::mcpp_select_profile(&host, "main", first.clone(), Project).await.unwrap();
+    assert_eq!(mcpp::mcpp_profiles(&host, "main").await.unwrap().len(), 1);
+    assert_eq!(fs::read_dir(&first).unwrap().count(), 1);
+    host.set_project_trust(&root, false, false).await.unwrap();
+    assert!(mcpp::mcpp_select_profile(&host, "main", first, Release).await.is_err());
+    assert!(mcpp::mcpp_profiles(&host, "main").await.is_err());
+    host.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires MCPP and the native toolchain"]
+async fn mcpp_profile_overrides_release_and_preserves_program_arguments() {
+    use mcpp::McppProfile::*;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("profile demo");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("mcpp.toml"), "[package]\nname='example'\nversion='0.1.0'\n[build]\ndefault-profile='release'")
+        .unwrap();
+    fs::write(root.join("src/main.cpp"),"#include <cstdio>\nint main(int argc, char** argv) { if (argc==3) std::printf(\"%s|%s\\n\",argv[1],argv[2]); }").unwrap();
+    let host = open(temp.path(), &root);
+    let environment = mcpp::mcpp_environment(&host, "main", root.clone()).await.unwrap();
+    assert_eq!(environment.default_profile.as_deref(), Some("release"));
+    for (profile, expected) in [(Project, "release"), (Release, "release"), (Dev, "dev")] {
+        mcpp::mcpp_select_profile(&host, "main", root.clone(), profile).await.unwrap();
+        let built = ops::build::build_run(
+            &host,
+            "main",
+            BuildKind::Build,
+            Some(root.clone()),
+            None,
+            RequestId::next(),
+            vec![],
+            ops::Channel::new(|_| {}),
+        )
+        .await
+        .unwrap();
+        assert!(built.success, "{built:?}");
+        let record = mcpp::mcpp_build_result(&host, "main", root.clone(), None).await.unwrap().unwrap();
+        assert_eq!(record.profile.as_deref(), Some(expected));
+    }
+    let mut config =
+        run::configs(&host, "main").unwrap().into_iter().find(|c| c.kind == "mcpp" && c.args == ["run"]).unwrap();
+    config.args.extend(["--".into(), "中文 参数".into(), "--release".into()]);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    run::run_start(
+        &host,
+        "main",
+        config,
+        ops::Channel::new(move |chunk| {
+            let _ = tx.send(chunk);
+        }),
+        Some(RequestId::next()),
+    )
+    .await
+    .unwrap();
+    let mut stdout = String::new();
+    tokio::time::timeout(std::time::Duration::from_secs(45), async {
+        while let Some(chunk) = rx.recv().await {
+            if let ide_run::OutputChunk::Stdout { text } = chunk {
+                stdout.push_str(&text);
+            }
+            if stdout.contains("中文 参数|--release") {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(stdout.contains("中文 参数|--release"), "{stdout}");
+    assert_eq!(
+        mcpp::mcpp_build_result(&host, "main", root.clone(), None).await.unwrap().unwrap().profile.as_deref(),
+        Some("dev")
+    );
     host.shutdown().await;
 }

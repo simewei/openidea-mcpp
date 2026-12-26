@@ -18,7 +18,7 @@ import {
   registerToolWindow,
 } from "@/workbench/contributions";
 import { BuildTitleItem } from "./BuildTitleItem";
-import { BuildHeaderActions, BuildView } from "./BuildView";
+import { BuildHeaderActions, BuildHeaderTabs, BuildView } from "./BuildView";
 import {
   BUILD_RUNNING,
   followLaunchBuild,
@@ -76,6 +76,7 @@ export function activate(): () => void {
       stripe: "onUse",
       order: 6,
       component: BuildView,
+      headerContent: BuildHeaderTabs,
       headerActions: BuildHeaderActions,
       useBadge: useErrorBadge,
     }),

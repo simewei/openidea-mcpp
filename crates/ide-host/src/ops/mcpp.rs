@@ -1,6 +1,8 @@
 //! MCPP project operations. The editor owns trust and process lifetime; mcpp-ide
 //! owns the catalogue and writes manifests (mcpp-community/mcpp-ide, protocol 2).
 mod mtest;
+mod profile;
+pub use profile::McppProfile;
 
 use crate::{Host, Project};
 use ide_build::compile::{BuildEvent, BuildKind, BuildMessage, BuildResult, BuildSystem};
@@ -10,7 +12,7 @@ use ide_jsonrpc::Peer;
 use ide_run::RunConfig;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -117,11 +119,19 @@ pub(crate) struct Backend {
     sessions: Arc<parking_lot::Mutex<HashMap<PathBuf, Arc<Session>>>>,
     starting: parking_lot::Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
     listings: tokio::sync::Semaphore,
+    profiles: profile::ProfileStore,
+    edits: parking_lot::Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
 }
 
-impl Default for Backend {
-    fn default() -> Self {
-        Self { sessions: Default::default(), starting: Default::default(), listings: tokio::sync::Semaphore::new(2) }
+impl Backend {
+    pub(crate) fn new(data: &Path, project_key: &str) -> Self {
+        Self {
+            profiles: profile::ProfileStore::new(data, project_key),
+            edits: Default::default(),
+            sessions: Default::default(),
+            starting: Default::default(),
+            listings: tokio::sync::Semaphore::new(2),
+        }
     }
 }
 
@@ -129,7 +139,6 @@ struct Session {
     last_use: parking_lot::Mutex<tokio::time::Instant>,
     peer: Peer,
     streaming_launch: bool,
-    dependency_edit: tokio::sync::Mutex<()>,
     tools: [Option<PathBuf>; 2],
     events: broadcast::Sender<Value>,
 }
@@ -163,7 +172,25 @@ async fn checked_cli(root: &Path, configured: Option<PathBuf>, token: &Cancellat
     super::blocking(move || ide_core::mcpp::checked_path(&dir, configured.as_deref(), Some(&cancel))).await
 }
 
+fn operation_lock(
+    locks: &parking_lot::Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
+    dir: &Path,
+) -> Arc<tokio::sync::Mutex<()>> {
+    let mut entries = locks.lock();
+    entries.retain(|_, lock| lock.strong_count() > 0);
+    let slot = entries.entry(dir.to_owned()).or_default();
+    slot.upgrade().unwrap_or_else(|| {
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        *slot = Arc::downgrade(&lock);
+        lock
+    })
+}
+
 impl Backend {
+    pub(super) fn profile(&self, root: &Path) -> McppProfile {
+        self.profiles.get(root)
+    }
+
     pub(crate) fn stop(&self) {
         for (_, session) in self.sessions.lock().drain() {
             session.peer.kill();
@@ -172,16 +199,7 @@ impl Backend {
 
     async fn get(&self, project: &Project, root: &Path, token: &CancellationToken) -> IdeResult<Arc<Session>> {
         // A slow handshake must not block a different member.
-        let lock = {
-            let mut starts = self.starting.lock();
-            starts.retain(|_, lock| lock.strong_count() > 0);
-            let slot = starts.entry(root.to_owned()).or_default();
-            slot.upgrade().unwrap_or_else(|| {
-                let lock = Arc::new(tokio::sync::Mutex::new(()));
-                *slot = Arc::downgrade(&lock);
-                lock
-            })
-        };
+        let lock = operation_lock(&self.starting, root);
         let _starting = tokio::select! {
             _ = token.cancelled() => return Err(IdeError::cancelled()),
             guard = lock.lock() => guard,
@@ -245,7 +263,6 @@ impl Backend {
             events,
             streaming_launch,
             tools,
-            dependency_edit: Default::default(),
         });
         session.peer.notify("initialized", json!({}))?;
         let mut sessions = self.sessions.lock();
@@ -356,6 +373,102 @@ pub async fn mcpp_build_result(
             }
         }
         Ok(record)
+    })
+    .await
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_profiles(host: &Host, window: &str) -> IdeResult<BTreeMap<String, McppProfile>> {
+    let project = host.project(window)?;
+    project.require_trust()?;
+    let values = project.mcpp.profiles.values.lock().clone();
+    Ok(values)
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_select_profile(host: &Host, window: &str, root: PathBuf, profile: McppProfile) -> IdeResult<()> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    super::blocking(move || {
+        project.require_trust()?;
+        if !root.starts_with(project.root_of(&root))
+            || !project_roots::uses_mcpp(&root)
+            || ide_run::mcpp::virtual_workspace(&root)
+        {
+            return Err(IdeError::invalid("Select an MCPP workspace member before building"));
+        }
+        project.mcpp.profiles.select(&root, profile)?;
+        project.sink.emit(ide_core::IdeEvent::McppChanged { root: root.into(), kind: "profile".into() });
+        Ok(())
+    })
+    .await
+}
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct McppEnvironment {
+    pub default_profile: Option<String>,
+    pub toolchain: Option<String>,
+    pub inherited: bool,
+    pub installed: Option<Vec<String>>,
+    pub host: String,
+    pub compiler: Option<String>,
+    pub platform: Option<String>,
+}
+
+fn manifest_table(root: &Path) -> Option<toml::Table> {
+    std::fs::read_to_string(root.join("mcpp.toml")).ok()?.parse().ok()
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_environment(host: &Host, window: &str, root: PathBuf) -> IdeResult<McppEnvironment> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    super::blocking(move || {
+        project.require_trust()?;
+        let boundary = project.root_of(&root);
+        if !root.starts_with(&boundary) || !project_roots::uses_mcpp(&root) {
+            return Err(IdeError::invalid("Select MCPP for this project first"));
+        }
+        let ws = ide_run::mcpp::workspace_for(&root, &boundary);
+        let manifest = manifest_table(&root).unwrap_or_default();
+        let build = manifest.get("build");
+        let default_profile = build
+            .and_then(|b| b.get("default-profile").or_else(|| b.get("profile")))
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned);
+        let local = manifest.get("toolchain").and_then(|t| t.get("default")).and_then(toml::Value::as_str);
+        let workspace = ws.and_then(manifest_table);
+        let shared = workspace.as_ref().and_then(|t| t.get("workspace")?.get("toolchain")?.get("default")?.as_str());
+        let search = ide_core::tool_path::search_path_in(&root);
+        let program = ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")
+            .or_else(|| ide_core::tool_path::find_command("mcpp", &search, &root));
+        let installed = program.and_then(|p| super::scaffold::installed_toolchains(&p, &search));
+        let record = ide_run::mcpp::McppBuildRecord::read(ws.unwrap_or(&root), None);
+        let output = record
+            .as_ref()
+            .filter(|r| r.packages.iter().flatten().any(|dir| dir.as_ref() == root))
+            .and_then(|r| r.output.as_deref());
+        let compiler = output.and_then(|dir| {
+            let path = dir.join("toolchain");
+            if path.is_symlink() {
+                return None;
+            }
+            std::fs::read_to_string(path)
+                .ok()?
+                .lines()
+                .find_map(|line| line.strip_prefix("compiler ").map(str::to_owned))
+        });
+        let platform = output.and_then(|dir| dir.parent()?.file_name()?.to_str()).map(str::to_owned);
+        Ok(McppEnvironment {
+            default_profile,
+            toolchain: local.or(shared).map(str::to_owned),
+            inherited: local.is_none() && shared.is_some(),
+            installed,
+            host: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
+            compiler,
+            platform,
+        })
     })
     .await
 }
@@ -528,6 +641,15 @@ pub struct McppDependency {
     pub identity: String,
     pub version: Option<String>,
     pub resolved: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub workspace_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub inherited: Option<bool>,
     pub editable: bool,
 }
 
@@ -554,6 +676,8 @@ fn dependencies(root: &Path, lock_root: &Path) -> IdeResult<Vec<McppDependency>>
     let manifest = std::fs::read_to_string(root.join("mcpp.toml"))?;
     let manifest = toml_edit::Document::parse(manifest).map_err(|e| IdeError::invalid(e.to_string()))?;
     let lock = std::fs::read_to_string(lock_root.join("mcpp.lock")).ok().and_then(|s| s.parse::<toml::Table>().ok());
+    let workspace = manifest_table(lock_root);
+    let shared = workspace.as_ref().and_then(|t| t.get("workspace")?.get("dependencies"));
     let packages = lock.as_ref().and_then(|t| t.get("package")).and_then(toml::Value::as_table);
     let mut rows = Vec::new();
     for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -564,6 +688,7 @@ fn dependencies(root: &Path, lock_root: &Path) -> IdeResult<Vec<McppDependency>>
         while let Some((identity, value)) = pending.pop() {
             // Only expand namespace tables. An inline declaration is one dependency.
             if let Some(children) = value.as_table()
+                && children.get("workspace").and_then(toml_edit::Item::as_bool).is_none()
                 && (children.is_dotted()
                     || !["version", "path", "git", "workspace", "features", "url", "branch", "tag", "rev"]
                         .iter()
@@ -574,16 +699,26 @@ fn dependencies(root: &Path, lock_root: &Path) -> IdeResult<Vec<McppDependency>>
             }
             let version = value.as_str().or_else(|| value.get("version").and_then(toml_edit::Item::as_str));
             let editable = section == "dependencies" && value.is_str() && package_arg(&identity);
-            let resolved = locked
-                .and_then(|map| map.get(&identity))
-                .and_then(|p| p.get("version"))
-                .and_then(toml::Value::as_str)
-                .map(str::to_owned);
+            let record = locked.and_then(|map| map.get(&identity));
+            let resolved = record.and_then(|p| p.get("version")?.as_str()).map(str::to_owned);
+            let source = record.and_then(|p| p.get("source")?.as_str()).map(|s| {
+                // A Git URL can carry user information. Expose the source kind only.
+                if s.starts_with("git+") { "git".to_owned() } else { s.to_owned() }
+            });
+            let inherited = value.get("workspace").and_then(toml_edit::Item::as_bool) == Some(true);
+            let declaration = shared.and_then(|map| {
+                map.get(&identity).or_else(|| identity.split('.').try_fold(map, |node, key| node.get(key)))
+            });
+            let workspace_version =
+                declaration.and_then(|v| v.as_str().or_else(|| v.get("version")?.as_str())).map(str::to_owned);
             rows.push(McppDependency {
                 section: section.into(),
                 identity,
                 version: version.map(str::to_owned),
                 resolved,
+                source,
+                workspace_version,
+                inherited: (inherited || declaration.is_some()).then_some(inherited),
                 editable,
             });
         }
@@ -728,10 +863,15 @@ async fn dependency_job(
     let project = host.project(window)?;
     let token = host.begin_project_request(window, request);
     let result = async {
-        let session = project.mcpp.get(&project, &root, &token).await?;
+        let member = root.clone();
+        let boundary = project.root_of(&root);
+        let shared =
+            super::blocking(move || Ok(ide_run::mcpp::workspace_for(&member, &boundary).unwrap_or(&member).to_owned()))
+                .await?;
+        let edit = operation_lock(&project.mcpp.edits, &shared);
         let _edit = tokio::select! {
             _ = token.cancelled() => return Err(IdeError::cancelled()),
-            guard = session.dependency_edit.lock() => guard,
+            guard = edit.lock() => guard,
         };
         if let Some((dependency, previous)) = expected {
             if !package_arg(&dependency) {
@@ -754,11 +894,13 @@ async fn dependency_job(
         if !project_roots::uses_mcpp(&root) || token.is_cancelled() {
             return Err(IdeError::cancelled());
         }
-        for file in ["mcpp.toml", "mcpp.lock"] {
-            if let Some(id) = project.documents.by_path(&root.join(file))
+        let session = project.mcpp.get(&project, &root, &token).await?;
+        for file in [root.join("mcpp.toml"), root.join("mcpp.lock"), shared.join("mcpp.toml"), shared.join("mcpp.lock")]
+        {
+            if let Some(id) = project.documents.by_path(&file)
                 && project.documents.is_dirty(id)?
             {
-                return Err(IdeError::invalid(format!("Save {file} before changing dependencies")));
+                return Err(IdeError::invalid(format!("Save {} before changing dependencies", file.display())));
             }
         }
         let mut output = String::new();
@@ -814,6 +956,9 @@ pub async fn mcpp_module_graph(
 ide_command::domain!(
     mcpp:
     mcpp_members,
+    mcpp_profiles,
+    mcpp_select_profile,
+    mcpp_environment,
     mcpp_build_result,
     mcpp_test_programs,
     mcpp_describe_online,
@@ -859,6 +1004,7 @@ pub(super) async fn build(
     project: &Project,
     root: &Path,
     kind: BuildKind,
+    profile: McppProfile,
     token: &CancellationToken,
     send: impl Fn(BuildEvent),
 ) -> IdeResult<Option<BuildResult>> {
@@ -873,7 +1019,16 @@ pub(super) async fn build(
         }
         Err(e) => return Err(e),
     };
+    if !session.streaming_launch && profile.name().is_some() {
+        return Ok(None);
+    }
+    let mut params = json!({"kind":"build","root":root,"color":false});
+    // mcpp-ide 1.6 omits the switch for profile=dev. job/start appends args verbatim.
+    if let Some(name) = profile.name() {
+        params["args"] = json!(["--profile", name]);
+    }
     let system = BuildSystem::Mcpp;
+    let command = profile.name().map_or_else(|| "mcpp build".to_owned(), |name| format!("mcpp build --profile {name}"));
     let title = format!("MCPP · {}", root.display());
     let start = std::time::Instant::now();
     send(BuildEvent::Started { system, title: title.clone() });
@@ -887,24 +1042,20 @@ pub(super) async fn build(
         }
     };
     let result = session
-        .job("mcpp-ide/job/start", json!({"kind":"build","root":root,"color":false}), token, |event| {
-            match event["event"].as_str() {
-                Some("output") => {
-                    if let Some(s) = event["text"].as_str() {
-                        send(BuildEvent::Output { text: s.to_owned(), stderr: false });
-                    }
+        .job("mcpp-ide/job/start", params, token, |event| match event["event"].as_str() {
+            Some("output") => {
+                if let Some(s) = event["text"].as_str() {
+                    send(BuildEvent::Output { text: s.to_owned(), stderr: false });
                 }
-                Some("started") => {
-                    send(BuildEvent::Step { command: "mcpp build".to_owned(), cwd: root.to_path_buf().into() })
-                }
-                Some("progress") => {
-                    let finished = event["finished"].as_f64().unwrap_or_default();
-                    let fraction = event["total"].as_f64().filter(|v| *v > 0.0).map(|total| (finished / total) as f32);
-                    send(BuildEvent::Progress { message: "MCPP".into(), fraction });
-                }
-                Some("diagnostic") => report(event),
-                _ => {}
             }
+            Some("started") => send(BuildEvent::Step { command: command.clone(), cwd: root.to_path_buf().into() }),
+            Some("progress") => {
+                let finished = event["finished"].as_f64().unwrap_or_default();
+                let fraction = event["total"].as_f64().filter(|v| *v > 0.0).map(|total| (finished / total) as f32);
+                send(BuildEvent::Progress { message: "MCPP".into(), fraction });
+            }
+            Some("diagnostic") => report(event),
+            _ => {}
         })
         .await?;
     for d in result["diagnostics"].as_array().into_iter().flatten() {
@@ -987,7 +1138,7 @@ pub(super) async fn prepare_debug(
         return Ok(None);
     };
     let Some(mcpp) = extra.as_object_mut().and_then(|o| o.remove("mcpp")) else { return Ok(None) };
-    let args: Vec<String> =
+    let mut args: Vec<String> =
         serde_json::from_value(mcpp["args"].clone()).map_err(|e| IdeError::invalid(e.to_string()))?;
     let case = if let Some(value) = mcpp.get("case") {
         let id = value.as_str().ok_or_else(|| IdeError::invalid("Invalid mtest case"))?;
@@ -1013,7 +1164,8 @@ pub(super) async fn prepare_debug(
         return Err(IdeError::invalid("Select MCPP for this project first"));
     }
     let project = host.project(window)?;
-    let simple = args.len() == 1 || (args.len() == 2 && !args[1].starts_with('-'));
+    let explicit = project.mcpp.profile(&root).apply(&mut args);
+    let simple = !explicit && (args.len() == 1 || (args.len() == 2 && !args[1].starts_with('-')));
     let session = if simple {
         match project.mcpp.get(&project, &root, token).await {
             Ok(s) if case.is_none() || s.streaming_launch => Some(s),
@@ -1089,6 +1241,10 @@ pub(super) async fn prepare_run(
             return Err(IdeError::invalid("Expected the selected MCPP test program"));
         }
     }
+    let aggregate = config.args == ["test"] && !config.extras.params.contains_key("mcppTest");
+    if config.command == "mcpp" {
+        project.mcpp.profile(&root).apply(&mut config.args);
+    }
     let end = config.args.iter().position(|s| s == "--").unwrap_or(config.args.len());
     let simple = config.command == "mcpp"
         && (test.is_some() || config.args.first().is_some_and(|arg| arg == "run"))
@@ -1106,7 +1262,7 @@ pub(super) async fn prepare_run(
     let Some(session) = session else {
         if test.is_none() {
             let configured = if config.command == "mcpp" {
-                if config.args == ["test"] && !config.extras.params.contains_key("mcppTest") {
+                if aggregate {
                     config.args.extend(["--message-format".into(), "json".into()]);
                 }
                 ide_sdk::apply::tool_command(&project.root, &project.settings.effective(), "mcpp")

@@ -19,7 +19,34 @@ export async function moduleLocations(request: number, doc: number): Promise<Loc
   return JSON.parse(await call(commands.mcppModuleGraph(request, doc)));
 }
 
+export type ModuleGraphResult = { groups: Group[]; live: boolean };
+
 // mcppls provides editor positions. mcpp-ide also knows the last build without an open document.
+export async function moduleGraph(
+  root: string,
+  request: number,
+  ctx = activeEditor()?.ctx,
+): Promise<ModuleGraphResult> {
+  if (ctx?.language === "cpp" && owner(ctx.path) === root) {
+    const rows = await moduleLocations(request, ctx.doc).catch((e) => {
+      if (isCancelled(e)) throw e;
+      return null;
+    });
+    if (rows) {
+      const groups = new Map<string, Group>();
+      for (const { name, path, role, pos } of rows) {
+        const group = groups.get(name) ?? { name, links: [] as Link[] };
+        group.links.push({ name: relativePath(root, path), role, path, pos });
+        groups.set(name, group);
+      }
+      if (groups.size) {
+        return { groups: Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name)), live: true };
+      }
+    }
+  }
+  return { groups: await graph(root, "modules", request, undefined), live: false };
+}
+
 export async function graph(root: string, kind: GraphKind, request: number, ctx = activeEditor()?.ctx) {
   if (kind === "modules" && ctx?.language === "cpp" && owner(ctx.path) === root) {
     const rows = await moduleLocations(request, ctx.doc).catch((e) => {

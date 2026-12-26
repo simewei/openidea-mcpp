@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { McppMember } from "./ipc";
+import type { McppMember, McppProfile } from "./ipc";
 import { ipcPath } from "./paths";
 
 /** The host reads manifests even for members whose run configurations are hidden. */
@@ -41,6 +41,11 @@ export function mcppScope(root: string, path: string) {
     for (const dir of member?.devDependencies ?? []) visible.add(dir);
   return { workspace: workspace ?? root, visible };
 }
+
+export const useMcppProfiles = create<{ values: Partial<Record<string, McppProfile>>; pending: boolean }>(() => ({
+  values: {},
+  pending: false,
+}));
 
 // Reverse the declared path edges once per search, including consumers of re-exporting members.
 export function mcppConsumers(root: string) {

@@ -11,7 +11,7 @@ import { diagnosticsFor } from "@/editor/lsp/diagnostics";
 import { choosePath } from "@/platform/choosePath";
 import { executeAction, registerAction } from "@/platform/actions";
 import { tx, txTemplate } from "@/platform/i18n";
-import { useMcppMembers, mcppMemberFor } from "@/platform/mcppWorkspace";
+import { useMcppMembers, mcppMemberFor, useMcppProfiles } from "@/platform/mcppWorkspace";
 import {
   call,
   commands,
@@ -29,7 +29,9 @@ import {
   editorService,
   notifications,
   onBuildCompleted,
+  registerBuildViewTab,
   registerEditorKind,
+  registerStatusItem,
   registerToolWindow,
   toolWindowService,
   registerMenuGroup,
@@ -41,6 +43,7 @@ import { create } from "zustand";
 import { confirm } from "@/workbench/messages";
 import { invalidate, useBuilds, watchBuilds } from "./builds";
 import { installModuleDownloads } from "./downloads";
+import { EnvironmentStatus } from "./EnvironmentStatus";
 import { moduleImports } from "./moduleImports";
 import { symbolRename, symbolUsages } from "./symbols";
 import { moduleRename } from "./moduleRename";
@@ -92,23 +95,42 @@ async function savedManifest(manifest: string, signal: AbortSignal) {
   }
 }
 
-export type Page = "project" | "libraries" | "modules" | "cache";
-export const useMcpp = create<{ roots: string[]; root: string; page: Page; revision: number; busy: boolean }>(() => ({
+export const useMcpp = create<{
+  roots: string[];
+  root: string;
+  revision: number;
+  busy: boolean;
+  followEditor: boolean;
+  packagesFocusSeq: number;
+}>(() => ({
   roots: [],
   root: "",
-  page: "project",
   revision: 0,
   busy: false,
+  followEditor: true,
+  packagesFocusSeq: 0,
 }));
+
 export function refresh() {
   useMcpp.setState((s) => ({ revision: s.revision + 1 }));
 }
+
 let active: AbortController | undefined;
-export function select(root: string, page: Page) {
+
+export function selectRoot(root: string) {
   if (!useMcpp.getState().roots.includes(root)) return;
   if (useMcpp.getState().root !== root) active?.abort();
-  useMcpp.setState({ root, page });
+  useMcpp.setState({ root });
 }
+
+export function setFollowEditor(followEditor: boolean) {
+  useMcpp.setState({ followEditor });
+}
+
+export function focusPackagesSearch() {
+  useMcpp.setState((s) => ({ packagesFocusSeq: s.packagesFocusSeq + 1 }));
+}
+
 type Edit = McppDependencyAction | { kind: "add"; dependency: string; version: string } | { kind: "offline" };
 export async function change(root: string, edit: Edit) {
   if (active || useMcpp.getState().root !== root || !projectRoots().includes(root)) return;
@@ -154,6 +176,13 @@ export async function change(root: string, edit: Edit) {
         success = tx`MCPP finished resolving ${dependency}. Check mcpp.lock for the selected version.`;
       }
     }
+    const members = useMcppMembers.getState().members;
+    const workspace = members.find((m) => m.root === root && m.state === "ready")?.workspaceRoot;
+    if (workspace) {
+      const count = members.filter((m) => m.workspaceRoot === workspace && m.state === "ready").length;
+      const lock = workspace + "/mcpp.lock";
+      message += "\n\n" + tx`Member manifest: ${manifest}. Shared lock file: ${lock} (${count} members).`;
+    }
     if (
       !(await confirm({
         title: tx(action.kind === "add" ? title : manageTitle),
@@ -165,6 +194,12 @@ export async function change(root: string, edit: Edit) {
     )
       return;
     if (!(await savedManifest(manifest, signal)) || !projectRoots().includes(root)) return;
+    if (
+      workspace &&
+      (!(await savedManifest(manifestOf(workspace), signal)) ||
+        !(await savedManifest(workspace + "/mcpp.lock", signal)))
+    )
+      return;
     const request: RequestId = nextRequestId();
     const cancel = () => void commands.cancelRequest(request).catch(() => {});
     const task = {
@@ -183,7 +218,14 @@ export async function change(root: string, edit: Edit) {
     } finally {
       signal.removeEventListener("abort", cancel);
       upsertTaskSoon({ ...task, done: true });
-      if (!signal.aborted) refresh();
+      if (!signal.aborted) {
+        refresh();
+        if (workspace)
+          invalidate(
+            members.filter((m) => m.workspaceRoot === workspace && m.state === "ready").map((m) => m.root),
+            ["dependencies", "packages"],
+          );
+      }
     }
   } catch (e) {
     if (!signal.aborted && !isCancelled(e))
@@ -201,6 +243,7 @@ export async function change(root: string, edit: Edit) {
 export function openManifest(root: string) {
   if (projectRoots().includes(root)) void editorService().openFile(manifestOf(root), { focus: true });
 }
+
 export function owner(path: string) {
   const member = mcppMemberFor(path, useProject.getState().project?.root ?? "");
   if (member) return member.state === "ready" ? member.root : undefined;
@@ -210,9 +253,11 @@ export function owner(path: string) {
     .roots.filter((r) => isSameOrInside(path, r))
     .sort((a, b) => b.length - a.length)[0];
 }
+
 export type DiagramInput = { root: string; kind: GraphKind };
 const diagramTitle = (kind: GraphKind) =>
   kind === "modules" ? tx("Module dependency graph") : tx("Package dependency graph");
+
 function refreshMissingModule(root: string) {
   // A newly added module may be missing from the running server's compilation database.
   const ctx = activeEditor()?.ctx;
@@ -271,6 +316,19 @@ export function activate() {
   });
   let dispose: (() => void) | undefined;
   let generation = 0;
+  let profileSeq = 0;
+
+  async function readProfiles() {
+    if (!isTauri() || !useProject.getState().project?.trusted) return;
+    const seq = ++profileSeq;
+    try {
+      const values = await call(commands.mcppProfiles());
+      if (seq === profileSeq) useMcppProfiles.setState({ values });
+    } catch (error) {
+      if (seq === profileSeq && !isCancelled(error)) console.warn("MCPP profiles unavailable", error);
+    }
+  }
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function readMembers() {
     const project = useProject.getState().project;
@@ -284,6 +342,7 @@ export function activate() {
       if (seq === generation && !isCancelled(error)) console.warn("MCPP member discovery failed", error);
     }
   }
+
   const changed = new Set<string>();
   function manifestChanged(root: string) {
     changed.add(root);
@@ -298,9 +357,12 @@ export function activate() {
       void readMembers();
     }, 150);
   }
+
   function reset() {
     changed.clear();
     ++generation;
+    ++profileSeq;
+    useMcppProfiles.setState(useMcppProfiles.getInitialState());
     clearTimeout(timer);
     useMcppMembers.setState(useMcppMembers.getInitialState());
     active?.abort();
@@ -308,6 +370,7 @@ export function activate() {
     dispose = undefined;
     useMcpp.setState(useMcpp.getInitialState());
   }
+
   function sync() {
     const roots = projectRoots();
     const state = useMcpp.getState();
@@ -325,67 +388,84 @@ export function activate() {
     const root = roots.includes(state.root) ? state.root : choose ? "" : (roots[0] ?? "");
     useMcpp.setState({ roots, root });
     if (dispose) return;
-    const panel = registerToolWindow({
+
+    const projectWindow = registerToolWindow({
       id: "mcpp",
       title: "MCPP",
       icon: "module-outline",
-      anchor: "left",
+      anchor: "right",
       order: 2,
       stripe: "shown",
-      component: lazyComponent(() => import("./Panel").then((m) => m.Panel)),
+      component: lazyComponent(() => import("./ProjectPanel").then((m) => m.ProjectPanel)),
+      headerActions: lazyComponent(() => import("./ProjectPanel").then((m) => m.ProjectHeaderActions)),
     });
     if (!useProject.getState().project?.trusted) {
-      dispose = panel;
+      dispose = projectWindow;
       return;
     }
-    function register(id: string, title: string, page: Page, diagram?: GraphKind) {
+
+    type TargetWindow = "mcpp" | "mcpp-packages" | "mcpp-modules" | "mcpp-cache";
+    function register(
+      actionId: string,
+      actionTitle: string,
+      target: TargetWindow,
+      options?: { diagram?: GraphKind; focusSearch?: boolean },
+    ) {
+      const diagram = options?.diagram;
       const action = registerAction({
-        id,
-        title,
+        id: actionId,
+        title: actionTitle,
         category: "MCPP",
-        icon: diagram ? "hierarchy" : page === "libraries" ? "plus" : "module-outline",
-        keywords: page === "modules" ? ["mcppls", "import", "cppm"] : ["mcpp"],
+        icon: diagram
+          ? "hierarchy"
+          : options?.focusSearch
+            ? "plus"
+            : target === "mcpp-packages"
+              ? "package"
+              : target === "mcpp-cache"
+                ? "archive"
+                : "module-outline",
+        keywords: target === "mcpp-modules" ? ["mcppls", "import", "cppm"] : ["mcpp"],
         run({ arg }) {
-          const state = useMcpp.getState();
-          const root = typeof arg === "string" ? arg : (owner(activeEditor()?.ctx.path ?? "") ?? state.root);
-          if (!root && !diagram) {
-            useMcpp.setState({ page });
-            toolWindowService().show("mcpp", true);
+          const current = useMcpp.getState();
+          const chosen = typeof arg === "string" ? arg : (owner(activeEditor()?.ctx.path ?? "") ?? current.root);
+          if (!chosen && !diagram) {
+            if (options?.focusSearch) focusPackagesSearch();
+            toolWindowService().show(target, true);
             return;
           }
-          if (!state.roots.includes(root)) return;
+          if (!current.roots.includes(chosen)) return;
           if (diagram) {
             refresh();
             return editorService().openInput(
               {
                 kind: "mcpp-diagram",
-                key: "mcpp-diagram:" + diagram + ":" + root,
-                data: { root, kind: diagram } satisfies DiagramInput,
+                key: "mcpp-diagram:" + diagram + ":" + chosen,
+                data: { root: chosen, kind: diagram } satisfies DiagramInput,
               },
               { focus: true },
             );
           }
-          select(root, page);
+          selectRoot(chosen);
           refresh();
-          toolWindowService().show("mcpp", true);
+          if (options?.focusSearch) focusPackagesSearch();
+          toolWindowService().show(target, true);
         },
       });
-      const menu = registerMenuSlotItem("pluginTools", { action: id, label: title });
+      const menu = registerMenuSlotItem("pluginTools", { action: actionId, label: actionTitle });
       const context = registerMenuGroup({
-        id,
+        id: actionId,
         menus: ["projectView", "editor", "editorTab"],
         items: (_, ctx) => {
           const path = ctx.paths.length === 1 && ctx.paths[0];
           if (!path) return [];
-          const root = owner(path);
-          return root &&
-            (path === root ||
-              path === manifestOf(root) ||
-              (page === "modules" &&
-                diagram !== "packages" &&
-                activeEditor()?.ctx.language === "cpp" &&
-                activeEditor()?.ctx.path === path))
-            ? [{ kind: "action", action: id, arg: root, label: title }]
+          const memberRoot = owner(path);
+          const isModuleAction = target === "mcpp-modules" && diagram !== "packages";
+          return memberRoot &&
+            (path === memberRoot ||
+              path === manifestOf(memberRoot) ||
+              (isModuleAction && activeEditor()?.ctx.language === "cpp" && activeEditor()?.ctx.path === path))
+            ? [{ kind: "action", action: actionId, arg: memberRoot, label: actionTitle }]
             : [];
         },
       });
@@ -395,6 +475,8 @@ export function activate() {
         action();
       };
     }
+
+    void readProfiles();
     const builds = isTauri()
       ? watchBuilds(
           () => useMcpp.getState().root,
@@ -408,10 +490,97 @@ export function activate() {
           manifestChanged,
         )
       : undefined;
+
     const off = [
+      registerToolWindow({
+        id: "mcpp-modules",
+        title: "C++ Modules",
+        icon: "hierarchy",
+        anchor: "right",
+        secondary: true,
+        order: 20,
+        stripe: "shown",
+        component: lazyComponent(() => import("./ModulesPanel").then((m) => m.ModulesPanel)),
+        headerActions: lazyComponent(() => import("./ModulesPanel").then((m) => m.ModulesHeaderActions)),
+      }),
+      registerToolWindow({
+        id: "mcpp-packages",
+        title: "MCPP Packages",
+        icon: "package",
+        anchor: "bottom",
+        order: 28,
+        stripe: "shown",
+        component: lazyComponent(() => import("./PackagesPanel").then((m) => m.PackagesPanel)),
+        headerActions: lazyComponent(() => import("./PackagesPanel").then((m) => m.PackagesHeaderActions)),
+      }),
+      registerToolWindow({
+        id: "mcpp-cache",
+        title: "MCPP Cache",
+        icon: "archive",
+        anchor: "bottom",
+        secondary: true,
+        order: 10,
+        stripe: "shown",
+        component: lazyComponent(() => import("./CachePanel").then((m) => m.CachePanel)),
+        headerActions: lazyComponent(() => import("./CachePanel").then((m) => m.CacheHeaderActions)),
+      }),
+      registerBuildViewTab({
+        id: "mcpp-compile-times",
+        label: "Compile times",
+        order: 10,
+        component: lazyComponent(() => import("./CompileTimesView").then((m) => m.CompileTimesView)),
+      }),
+      registerStatusItem({
+        id: "mcpp.environment",
+        align: "right",
+        priority: 24,
+        title: "MCPP Environment",
+        component: EnvironmentStatus,
+      }),
       () => builds?.dispose(),
+      onIdeEvent("mcppChanged", (e) => {
+        if (e.kind === "profile") void readProfiles();
+      }),
+      registerAction({
+        id: "mcpp.selectProfile",
+        title: "MCPP build profile",
+        category: "MCPP",
+        hidden: true,
+        when: "projectOpen && !build.running",
+        async run({ arg }) {
+          if (!arg || typeof arg !== "object" || !("root" in arg) || !("profile" in arg)) return;
+          const { root, profile } = arg;
+          if (
+            typeof root !== "string" ||
+            !projectRoots().includes(root) ||
+            useMcppProfiles.getState().pending ||
+            (profile !== "project" && profile !== "dev" && profile !== "release")
+          )
+            return;
+          const project = useProject.getState().project?.root;
+          const session = useRemote.getState().session;
+          const current = () =>
+            project === useProject.getState().project?.root && session === useRemote.getState().session;
+          ++profileSeq;
+          useMcppProfiles.setState({ pending: true });
+          try {
+            await call(commands.mcppSelectProfile(root, profile));
+            if (current()) useMcppProfiles.setState((s) => ({ values: { ...s.values, [root]: profile } }));
+          } catch (error) {
+            if (current() && !isCancelled(error))
+              notifications().notify({
+                level: "error",
+                title: tx("Could not save the MCPP build profile"),
+                body: String(error),
+              });
+          } finally {
+            if (current()) useMcppProfiles.setState({ pending: false });
+          }
+        },
+      }),
       useMcpp.subscribe((state, prev) => {
         if (state.root !== prev.root || state.revision !== prev.revision) builds?.check(state.root);
+        if (state.revision !== prev.revision) void readMembers();
       }),
       registerAction({
         id: "mcpp.clean",
@@ -437,17 +606,19 @@ export function activate() {
         if (kind === "clean") return;
         refreshMissingModule(root);
       }),
-      register(id, title, "libraries"),
-      register("mcpp.manageDependencies", manageTitle, "project"),
-      register("mcpp.moduleGraph", "C++ Module Graph", "modules"),
-      register("mcpp.showModuleGraph", "Module dependency graph", "modules", "modules"),
-      register("mcpp.showPackageGraph", "Package dependency graph", "modules", "packages"),
+      register(id, title, "mcpp-packages", { focusSearch: true }),
+      register("mcpp.manageDependencies", manageTitle, "mcpp-packages"),
+      register("mcpp.moduleGraph", "C++ Module Graph", "mcpp-modules"),
+      register("mcpp.cache", "MCPP Cache", "mcpp-cache"),
+      register("mcpp.showModuleGraph", "Module dependency graph", "mcpp-modules", { diagram: "modules" }),
+      register("mcpp.showPackageGraph", "Package dependency graph", "mcpp-packages", { diagram: "packages" }),
     ];
     dispose = () => {
       off.forEach((fn) => fn());
-      panel();
+      projectWindow();
     };
   }
+
   const offRun = runConfigurationChecks()?.subscribe(sync);
   const offChoices = useMcppMembers.subscribe((s) => {
     if (s.project) sync();
@@ -483,12 +654,21 @@ export function activate() {
       void readMembers();
     }
   });
-  const offSave = onEditorEvent((e) => {
+  const offEditor = onEditorEvent((e) => {
     if (
       e.type === "docSaved" &&
       [manifestOf(useMcpp.getState().root), useMcpp.getState().root + "/mcpp.lock"].includes(e.path)
-    )
+    ) {
       refresh();
+      return;
+    }
+    if (e.type === "activeEditorChanged") {
+      const state = useMcpp.getState();
+      if (!state.followEditor || active) return;
+      const path = activeEditor()?.ctx.path;
+      const member = path && owner(path);
+      if (member && member !== state.root && state.roots.includes(member)) selectRoot(member);
+    }
   });
   sync();
   void readMembers();
@@ -501,7 +681,7 @@ export function activate() {
     offUsages();
     offImports();
     unregisterDiagram();
-    offSave();
+    offEditor();
     offRun?.();
     offProject();
     offRemote();

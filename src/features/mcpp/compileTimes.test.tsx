@@ -3,9 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { useBuilds } from "./builds";
-import { useMcpp } from ".";
-import { Panel } from "./Panel";
+import { refresh, useMcpp } from ".";
+import { CompileTimesView } from "./CompileTimesView";
 import { compileTimes, readCompileTimes } from "./compileTimes";
+import { BuildHeaderTabs, BuildView } from "@/features/build/BuildView";
+import { registerBuildViewTab } from "@/workbench/contributions";
 
 const openFile = vi.hoisted(() => vi.fn());
 vi.mock("@/workbench/contributions", async (original) => ({
@@ -113,15 +115,10 @@ it("does not follow a redirected build log", async () => {
   expect(await readCompileTimes(root, new AbortController().signal, record)).toEqual([]);
   expect(commands.fsReadTexts).not.toHaveBeenCalled();
 });
-it("reads only the two files on expansion, opens source and refreshes when records disappear", async () => {
-  vi.spyOn(commands, "mcppView").mockResolvedValue({ status: "ok", data: '{"targets":[{"name":"score_app"}]}' });
-  vi.spyOn(commands, "mcppDependencies").mockResolvedValue({ status: "ok", data: [] });
+it("reads only the two files on view load, opens source and refreshes when records disappear", async () => {
   useProject.setState({ project: { root, trusted: true } as never });
   useMcpp.setState({ root, roots: [root] });
-  render(<Panel />);
-  await screen.findByText("score_app");
-  expect(commands.fsReadTexts).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Compile times"));
+  render(<CompileTimesView />);
   await screen.findByText("134 ms");
   expect(commands.fsReadTexts).toHaveBeenCalledWith([
     record.directory + "/steps.tsv",
@@ -131,7 +128,31 @@ it("reads only the two files on expansion, opens source and refreshes when recor
   fireEvent.click(screen.getByText("src/score.cppm"));
   await waitFor(() => expect(openFile).toHaveBeenCalledWith("/app/src/score.cppm", { focus: true }));
   vi.mocked(commands.fsReadTexts).mockResolvedValue({ status: "ok", data: [steps, null] });
-  fireEvent.click(screen.getByLabelText("Refresh"));
+  refresh();
   await screen.findByText("Compile times appear after a successful build.");
   expect(screen.queryByText("134 ms")).toBeNull();
+});
+
+it("integrates compile times into the Build tool window tabs", async () => {
+  useProject.setState({ project: { root, trusted: true } as never });
+  useMcpp.setState({ root, roots: [root] });
+  const off = registerBuildViewTab({
+    id: "mcpp-compile-times",
+    label: "Compile times",
+    order: 10,
+    component: CompileTimesView,
+  });
+  try {
+    render(
+      <>
+        <BuildHeaderTabs />
+        <BuildView />
+      </>,
+    );
+    expect(screen.getByText("Build Output")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Compile times" }));
+    await screen.findByText("134 ms");
+  } finally {
+    off();
+  }
 });

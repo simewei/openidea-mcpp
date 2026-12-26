@@ -140,7 +140,7 @@ export function watchBuilds(
       const root = ipcPath(e.root);
       if (!known.has(root)) return;
       if (e.kind === "manifest") manifest(root);
-      else schedule(root);
+      else if (e.kind === "result") schedule(root);
     }),
     onIdeEvent("excludedDirsChanged", (e) => files(e.dirs)),
     onIdeEvent("fsChanged", (e) => files([...e.created, ...e.modified, ...e.removed])),

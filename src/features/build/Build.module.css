@@ -133,6 +133,10 @@
   color: var(--link-hover);
   text-decoration-color: currentColor;
 }
+.mcppProfile {
+  max-width: 135px;
+  min-width: 0;
+}
 .titleButton {
   width: 30px;
   height: 30px;

@@ -1,4 +1,4 @@
-import s from "./Panel.module.css";
+import s from "./shared.module.css";
 import { useEffect, useEffectEvent, useState } from "react";
 import { tx, txTemplate } from "@/platform/i18n";
 import { commands, isCancelled, nextRequestId, type RequestId } from "@/platform/ipc";
@@ -52,7 +52,7 @@ export function useRead<T>(
     previous: result?.data,
     data: state?.data,
     notice: !state ? (
-      <div className={s.note} role="status">
+      <div className={s.notice} role="status">
         {tx("Loading…")}
       </div>
     ) : state.error ? (
