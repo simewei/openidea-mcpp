@@ -178,6 +178,7 @@ beforeEach(() => {
 });
 const nameInput = () => screen.getByLabelText("Name:");
 const createButton = () => screen.getByRole("button", { name: "Create" });
+const checkRow = (id: string) => document.body.querySelector(`[data-mcpp-check="${id}"]`);
 
 describe("File › New Project… name and location", () => {
   beforeEach(() => {
@@ -197,7 +198,7 @@ describe("File › New Project… name and location", () => {
     mocks.requirements.mockImplementation(() => ok([{ program: "mcpp", satisfied: true }]));
     mocks.toolsInfo.mockImplementation((name: string) => ok({ status: name === "mcppls" ? "missing" : "installed" }));
     render(<NewProjectDialog onClose={() => {}} />);
-    expect(await screen.findByText(/mcpp .*required.*Detected/)).toBeInTheDocument();
+    await waitFor(() => expect(checkRow("mcpp")).toHaveTextContent(/mcpp.*Required.*Detected/));
     expect(await screen.findByText(/llvm 22.1.8/)).toBeVisible();
     const guide = screen.getByRole("button", { name: "Set up MCPP and the compiler" });
     expect(guide).toHaveAttribute("aria-expanded", "false");
@@ -205,8 +206,8 @@ describe("File › New Project… name and location", () => {
     expect(screen.getByText("mcpp toolchain list")).toBeVisible();
     fireEvent.click(guide);
     expect(screen.queryByText("mcpp toolchain list")).toBeNull();
-    expect(screen.getByText(/mcpp-ide .*optional.*Detected/)).toBeInTheDocument();
-    expect(screen.getByText(/mcppls .*optional.*Missing/)).toBeInTheDocument();
+    expect(checkRow("mcpp-ide")).toHaveTextContent(/mcpp-ide.*Optional.*Detected/);
+    expect(checkRow("mcppls")).toHaveTextContent(/mcppls.*Optional.*Missing/);
     expect(screen.getByText(/Language Servers › MCPP/)).toBeInTheDocument();
     expect(screen.getByText(/MCPP · run/)).toBeInTheDocument();
     expect(createButton()).toBeEnabled();
@@ -232,7 +233,8 @@ describe("File › New Project… name and location", () => {
     expect(mocks.toolchains).not.toHaveBeenCalled();
     expect(createButton()).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    expect(await screen.findByText(/2026.12.20.2 .*Detected/)).toBeVisible();
+    expect(await screen.findByText("2026.12.20.2")).toBeVisible();
+    expect(screen.queryByText(/requires MCPP 2026.12.20.2/)).toBeNull();
     expect(createButton()).toBeEnabled();
   });
 
@@ -243,7 +245,7 @@ describe("File › New Project… name and location", () => {
     mocks.toolsInfo.mockRejectedValue(new Error("unavailable"));
     render(<NewProjectDialog onClose={() => {}} />);
     expect(await screen.findByText(/Install MCPP and add mcpp to PATH/)).toBeInTheDocument();
-    expect(screen.getByText(/mcpp-ide .*Unknown/)).toBeInTheDocument();
+    expect(checkRow("mcpp-ide")).toHaveTextContent(/mcpp-ide.*Unknown/);
     expect(createButton()).toBeDisabled();
   });
 
@@ -272,7 +274,7 @@ describe("File › New Project… name and location", () => {
       if (os === "windows") expect(screen.getByText(/irm https:/)).toBeVisible();
       const retry = () => fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       retry();
-      expect(await screen.findByText(/toolchains for this host .*Missing/)).toBeVisible();
+      await waitFor(() => expect(checkRow("toolchains")).toHaveTextContent(/toolchains for this host.*Missing/));
       expect(screen.queryByText(install)).toBeNull();
       expect(createButton()).toBeEnabled();
       const command = "mcpp toolchain install " + compiler;
@@ -302,7 +304,7 @@ describe("File › New Project… name and location", () => {
     mocks.requirements.mockImplementation(() => ok([{ program: "mcpp", satisfied: true }]));
     try {
       render(<NewProjectDialog onClose={() => {}} />);
-      expect(await screen.findByText(/Remote C\+\+ toolchains .*Unknown/)).toBeVisible();
+      await waitFor(() => expect(checkRow("toolchains")).toHaveTextContent(/Remote C\+\+ toolchains.*Unknown/));
       expect(screen.getByText("Run these commands on the remote host.")).toBeVisible();
       expect(screen.getByText("mcpp toolchain install gcc 16")).toBeVisible();
       expect(mocks.toolchains).not.toHaveBeenCalled();

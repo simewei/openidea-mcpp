@@ -4,21 +4,81 @@ import { useTx } from "@/platform/i18n";
 import { call, commands, type Requirement } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
 import { hostOs, isRemoteWindow, useRemote } from "@/platform/remote";
-import { Button } from "@/ui";
+import { Button, Icon } from "@/ui";
 import styles from "./newProject.module.css";
 
-function useMcppTool(name: string) {
-  const [status, setStatus] = useState("Checking…");
+type ToolState = "Checking…" | "Detected" | "Missing" | "Unknown";
+type Tone = "ok" | "warning" | "danger" | "muted";
+
+interface ToolProbe {
+  status: ToolState;
+  version: string | null;
+  path: string | null;
+}
+
+function useMcppTool(name: string): ToolProbe {
+  const [probe, setProbe] = useState<ToolProbe>({ status: "Checking…", version: null, path: null });
   useEffect(() => {
     let live = true;
     call(commands.toolsInfo(name))
-      .then((tool) => live && setStatus(tool.status === "missing" ? "Missing" : "Detected"))
-      .catch(() => live && setStatus("Unknown"));
+      .then((tool) => {
+        if (!live) return;
+        setProbe({
+          status: tool.status === "missing" ? "Missing" : "Detected",
+          version: tool.version ?? null,
+          path: tool.path ?? null,
+        });
+      })
+      .catch(() => live && setProbe({ status: "Unknown", version: null, path: null }));
     return () => {
       live = false;
     };
   }, [name]);
-  return status;
+  return probe;
+}
+
+function toolTone(status: ToolState): Tone {
+  if (status === "Detected") return "ok";
+  if (status === "Missing") return "warning";
+  return "muted";
+}
+
+function StatusRow({
+  id,
+  name,
+  monoName = true,
+  role,
+  value,
+  tone,
+  title,
+  wrapValue = false,
+}: {
+  id: string;
+  name: string;
+  monoName?: boolean;
+  role?: string;
+  value: string;
+  tone: Tone;
+  title?: string;
+  wrapValue?: boolean;
+}) {
+  return (
+    <div
+      className={wrapValue ? `${styles.setupRow} ${styles.setupRowWrap}` : styles.setupRow}
+      data-mcpp-check={id}
+      title={title}
+    >
+      <span className={styles.setupDot} data-tone={tone} aria-hidden="true" />
+      <span className={monoName ? styles.setupName : styles.setupLabel}>{name}</span>
+      {role && <span className={styles.setupRole}>{role}</span>}
+      <span
+        className={wrapValue ? `${styles.setupValue} ${styles.setupValueWrap}` : styles.setupValue}
+        data-tone={tone}
+      >
+        {value}
+      </span>
+    </div>
+  );
 }
 
 function CommandLine({ command }: { command: string }) {
@@ -35,7 +95,7 @@ function CommandLine({ command }: { command: string }) {
       <Button
         size="small"
         variant="ghost"
-        icon="copy"
+        icon={feedback === "Copied" ? "check" : "copy"}
         aria-label={tx`Copy ${command}`}
         onClick={() =>
           void writeClipboardText(command).then(
@@ -57,57 +117,62 @@ function InstallSteps({ cli, hasCompiler }: { cli?: Requirement; hasCompiler: bo
   const windows = os === "windows";
   return (
     <div className={styles.setupSteps}>
-      {isRemoteWindow() && <strong>{tx("Run these commands on the remote host.")}</strong>}
-      <div>
+      {isRemoteWindow() && <div className={styles.setupStepTitle}>{tx("Run these commands on the remote host.")}</div>}
+      <div className={styles.setupStepText}>
         {windows
           ? tx("Open PowerShell. Review each command before running it.")
           : tx("Open Terminal. Review each command before running it.")}
       </div>
       {!hasCli && (
         <>
-          <strong>{cli?.found ? tx("1. Upgrade MCPP") : tx("1. Install MCPP")}</strong>
+          <div className={styles.setupStepTitle}>{cli?.found ? tx("1. Upgrade MCPP") : tx("1. Install MCPP")}</div>
           {windows ? (
             <>
-              <div>{tx("If xlings is missing, install it first, then reopen PowerShell.")}</div>
+              <div className={styles.setupStepText}>
+                {tx("If xlings is missing, install it first, then reopen PowerShell.")}
+              </div>
               <CommandLine command="irm https://d2learn.org/xlings-install.ps1.txt | iex" />
               <CommandLine command="xlings install mcpp -y" />
             </>
           ) : (
             <>
-              <div>{tx("Run the official installer, then reopen Terminal to load PATH.")}</div>
+              <div className={styles.setupStepText}>
+                {tx("Run the official installer, then reopen Terminal to load PATH.")}
+              </div>
               <CommandLine command="curl -fsSL https://github.com/mcpp-community/mcpp/releases/latest/download/install.sh | bash" />
             </>
           )}
           <CommandLine command="mcpp --version" />
         </>
       )}
-      <strong>{hasCli ? tx("Install a C++ toolchain") : tx("2. Install a C++ toolchain")}</strong>
-      <div>
+      <div className={styles.setupStepTitle}>
+        {hasCli ? tx("Install a C++ toolchain") : tx("2. Install a C++ toolchain")}
+      </div>
+      <div className={styles.setupStepText}>
         {hasCompiler
           ? tx("A native toolchain is installed. Skip installation unless you need another version.")
           : tx("Skip installation if the list already shows an installed toolchain for this host.")}
       </div>
       <CommandLine command="mcpp toolchain list" />
       {!hasCompiler && (
-        <div>
+        <div className={styles.setupStepText}>
           {tx("The first build can download the compiler automatically. To install it now, run the command below.")}
         </div>
       )}
       <CommandLine command={os === "macos" ? "mcpp toolchain install llvm 22" : "mcpp toolchain install gcc 16"} />
-      <div>
+      <div className={styles.setupStepText}>
         {tx(
           "After installation, click Check again. If your shell finds mcpp but the IDE does not, quit and reopen the IDE.",
         )}
       </div>
-      <div>
-        <Button
-          variant="ghost"
-          size="small"
-          onClick={() => void openExternalUrl("https://github.com/mcpp-community/mcpp#install")}
-        >
-          {tx("Official installation guide")}
-        </Button>
-      </div>
+      <button
+        type="button"
+        className={styles.setupLink}
+        onClick={() => void openExternalUrl("https://github.com/mcpp-community/mcpp#install")}
+      >
+        <span>{tx("Official installation guide")}</span>
+        <Icon name="external-link" size={12} />
+      </button>
     </div>
   );
 }
@@ -125,15 +190,17 @@ export function McppGuide({
   const backend = useMcppTool("mcpp-ide");
   const language = useMcppTool("mcppls");
   const cli = requirements?.find((r) => r.program === "mcpp");
-  const status = !requirements
-    ? "Checking…"
+  const cliTone: Tone = !requirements || !cli ? "muted" : cli.satisfied ? "ok" : cli.found ? "warning" : "danger";
+  const cliValue = !requirements
+    ? tx("Checking…")
     : !cli
-      ? "Unknown"
+      ? tx("Unknown")
       : cli.satisfied
-        ? "Detected"
+        ? cli.found || tx("Detected")
         : cli.found
-          ? "Upgrade required"
-          : "Missing";
+          ? `${cli.found} · ${tx("Upgrade required")}`
+          : tx("Missing");
+
   const remote = useRemote((s) => s.session);
   const supported = !remote || remote.commands.includes("scaffold_mcpp_toolchains");
   const [inventory, setTools] = useState<string[] | null>();
@@ -149,65 +216,91 @@ export function McppGuide({
       live = false;
     };
   }, [cli?.satisfied, supported]);
+
+  const toolsTone: Tone = tools === undefined || tools === null ? "muted" : tools.length ? "ok" : "warning";
+  const toolsValue =
+    tools === undefined
+      ? tx("Checking…")
+      : tools === null
+        ? tx("Unknown")
+        : tools.length
+          ? tools.join(", ")
+          : tx("Missing");
+
   const pending = !requirements || (!!cli?.satisfied && tools === undefined);
   const open = expanded ?? (!pending && !tools?.length);
+
   return (
     <section className={styles.setup}>
-      <div className={styles.setupBar}>
-        <strong>{tx("MCPP setup")}</strong>
+      <div className={styles.setupHead}>
+        <span className={styles.setupTitle}>{tx("MCPP setup")}</span>
+        <span className={styles.setupRule} aria-hidden="true" />
         <Button size="small" variant="ghost" icon="refresh" disabled={pending} onClick={recheck}>
           {tx("Check again")}
         </Button>
       </div>
-      <div aria-live="polite">
-        <div>
-          {tx("mcpp (required to create projects)")} · {cli?.found && `${cli.found} · `}
-          {tx(status)}
-          {cli?.min && <div>{tx`OpenIDEA requires MCPP ${cli.min} or later.`}</div>}
-        </div>
-        {cli?.satisfied && (
-          <div>
-            {remote ? tx("Remote C++ toolchains") : tx("C++ toolchains for this host")} ·{" "}
-            {tools === undefined
-              ? tx("Checking…")
-              : tools === null
-                ? tx("Unknown")
-                : tools.length
-                  ? tools.join(", ")
-                  : tx("Missing")}
+
+      <div className={styles.setupList} aria-live="polite">
+        <StatusRow id="mcpp" name="mcpp" role={tx("Required")} value={cliValue} tone={cliTone} />
+        {cli && !cli.satisfied && cli.min && (
+          <div className={styles.setupAlert} data-tone={cliTone}>
+            {tx`OpenIDEA requires MCPP ${cli.min} or later.`}
           </div>
         )}
-        <div className={styles.fieldHint}>
-          {tx("mcpp-ide (optional, project tools)")} · {tx(backend)}
-        </div>
-        <div className={styles.fieldHint}>
-          {tx("mcppls (optional, C++ code completion)")} · {tx(language)}
-        </div>
+        {cli?.satisfied && (
+          <>
+            <StatusRow
+              id="toolchains"
+              name={remote ? tx("Remote C++ toolchains") : tx("C++ toolchains for this host")}
+              monoName={false}
+              value={toolsValue}
+              tone={toolsTone}
+              title={tools?.length ? tools.join(", ") : undefined}
+              wrapValue
+            />
+            {tools === null && (
+              <div className={styles.setupNote}>
+                {tx("Could not read the toolchain list. Check it in the terminal.")}
+              </div>
+            )}
+          </>
+        )}
+        <StatusRow
+          id="mcpp-ide"
+          name="mcpp-ide"
+          role={`${tx("Project tools")} · ${tx("Optional")}`}
+          value={backend.status === "Detected" ? backend.version || tx("Detected") : tx(backend.status)}
+          tone={toolTone(backend.status)}
+          title={backend.path ?? undefined}
+        />
+        <StatusRow
+          id="mcppls"
+          name="mcppls"
+          role={`${tx("C++ code completion")} · ${tx("Optional")}`}
+          value={language.status === "Detected" ? language.version || tx("Detected") : tx(language.status)}
+          tone={toolTone(language.status)}
+          title={language.path ?? undefined}
+        />
       </div>
-      {[backend, language].some((state) => state === "Missing" || state === "Unknown") && (
-        <div className={styles.fieldHint}>
+
+      {[backend.status, language.status].some((state) => state === "Missing" || state === "Unknown") && (
+        <div className={styles.setupNote}>
           {tx(
             "Install any missing optional tools and check their paths in Settings › Languages & Frameworks › Language Servers › MCPP.",
           )}
         </div>
       )}
-      {cli?.satisfied && tools === null && (
-        <div>{tx("Could not read the toolchain list. Check it in the terminal.")}</div>
-      )}
-      <div>
-        <Button
-          size="small"
-          variant="ghost"
-          icon={open ? "chevron-down" : "chevron-right"}
-          aria-expanded={open}
-          onClick={() => setExpanded(!open)}
-        >
-          {tx("Set up MCPP and the compiler")}
-        </Button>
+
+      <div className={styles.setupGuide}>
+        <button type="button" className={styles.setupToggle} aria-expanded={open} onClick={() => setExpanded(!open)}>
+          <Icon name="chevron-right" size={12} className={styles.setupChevron} data-open={open || undefined} />
+          <span>{tx("Set up MCPP and the compiler")}</span>
+        </button>
         {open && <InstallSteps cli={cli} hasCompiler={!!tools?.length} />}
       </div>
+
       {cli?.satisfied && (
-        <div className={styles.fieldHint}>
+        <div className={styles.setupTip}>
           {library
             ? tx("After creation, select MCPP · build and click Run. A module library has no standalone program.")
             : tx("After creation, select MCPP · run in the toolbar and click Run to start your first program.")}

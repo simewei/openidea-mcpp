@@ -55,7 +55,7 @@ function EnvironmentDetails({ root, onClose }: { root: string; onClose: () => vo
             )}
 
             <span className={s.label}>{tx("Installed toolchains")}</span>
-            <span className={`${s.value} ${s.mono}`}>
+            <span className={`${s.value} ${s.mono} ${s.valueWrap}`}>
               {data.env.installed?.join(", ") || (data.env.installed ? tx("None") : tx("Unknown"))}
             </span>
 

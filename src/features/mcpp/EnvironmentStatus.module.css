@@ -77,6 +77,14 @@
   white-space: nowrap;
 }
 
+.valueWrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  line-height: 1.45;
+}
+
 .mono {
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums;
