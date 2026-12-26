@@ -19,27 +19,6 @@ const IDE_UPDATES: SectionSpec = {
       hint: "At startup and every 4 hours while OpenIDEA runs. Each new version is announced once per session.",
     },
     {
-      kind: "select",
-      key: "general.updateChannel",
-      label: "Update channel",
-      hint: "Nightly builds are less tested and come from GitHub only. Switching back to Stable keeps the nightly until the next stable release. Settings are shared, and an older stable may not read ones a nightly changed.",
-      options: [
-        { value: "stable", label: "Stable" },
-        { value: "nightly", label: "Nightly" },
-      ],
-    },
-    {
-      kind: "select",
-      key: "general.updateSource",
-      label: "Update source",
-      hint: "Where updates are downloaded from. If it can't be reached, the other source is tried.",
-      options: [
-        { value: "auto", label: "Automatic" },
-        { value: "github", label: "GitHub" },
-        { value: "cnb", label: "CNB (China mirror)" },
-      ],
-    },
-    {
       kind: "custom",
       label: "Last checked",
       keywords: ["Check Now"],
@@ -75,7 +54,7 @@ const LANGUAGE_SERVER_UPDATES: SectionSpec = {
   ],
 };
 
-const IDE_KEYWORDS = ["upgrade", "version", "GitHub", "CNB", "channel", "nightly", "stable"];
+const IDE_KEYWORDS = ["upgrade", "version", "GitHub"];
 const LANGUAGE_SERVER_KEYWORDS = ["language server", "LSP", "debugger", "download"];
 
 /** System Settings › Updates; without OpenIDEA's own updates (`ide` false) only the language servers' section. */

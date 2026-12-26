@@ -33,6 +33,7 @@
 | 2026-12-26 | 063–076 | [跟进上游的编辑、调试和工程保护改动](#upstream-dec26) | 上游 `71464ce92` 至 `9560a46d9`      |
 | 2026-12-26 | 077     | [减少编辑区的图形内存](#webkit-scroll-layer)          | 接续 050–052，按文件历史追溯         |
 | 2026-12-26 | 078–081 | [大型工作区和按需用例](#mcpp-members)                 | 接续 021–023、042、059               |
+| 2026-12-26 | 082     | [接入 GitHub 应用内检测更新与升级](#mcpp-updater)     | 接续 037–039，按文件历史追溯         |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -690,6 +691,25 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 - 两个成员含有同名用例程序时，从面板和行旁分别启动了对应成员的程序，均正常退出。空闲的工程服务退出后，已打开文件的 C++ 语言服务继续工作。
 - 前端 383 项通过、9 项跳过。Rust 成员与运行配置 7 项、宿主 9 项通过，覆盖单条用例和 LLDB 调试。接口生成、前端类型检查和相关 Rust 包的 Clippy 检查通过。
 - 当前仅支持显式成员路径。桌面验证覆盖 macOS，未覆盖大型工作区的完整冷启动和全部成员构建。
+
+<a id="mcpp-updater"></a>
+
+## 2026-12-26　应用内更新
+
+### 082　接入 GitHub 版本检测、签名校验与应用内升级
+
+接续 037–039。此前 MCPP 发布脚本关闭了更新产物和更新地址，用户需要手动前往 GitHub 下载新安装包覆盖。现在将 [Tauri 配置](src-tauri/tauri.conf.json)中的更新公钥替换为 MCPP 专属公钥（密钥 ID `C7B00BE51896957F`，私钥保存在 GitHub Actions Secret `TAURI_SIGNING_PRIVATE_KEY`），更新地址指向 `simewei/openidea-mcpp` 的 `releases/latest/download/latest.json`。
+
+[窗口更新命令](src-tauri/src/commands/window.rs)和[后台更新协调](src-tauri/src/updates.rs)改为只读取当前配置的更新地址和 `OPENIDEA_UPDATE_ENDPOINT` 覆盖值，不再回退到上游的 CNB 镜像或 Nightly 通道。[更新源解析](src/platform/updateSource.ts)固定返回 `github`，[应用内更新提示](src/features/app/updates.tsx)和[更新设置页](src/features/settings/pages/updates.ts)隐藏了未启用的通道与镜像切换项，并同步清理 5 份多语言文案目录中的过期条目。
+
+[发布打包脚本](.github/scripts/mcpp-release.mjs)在 macOS 完成深度本地签名后，额外打包 `OpenIDEA-MCPP-<version>-macos-aarch64.app.tar.gz` 并附带 `--app-version` 签名，同时保留 `.dmg` 供首次安装；Windows x64 在签名构建时启用更新产物并产出 `-setup.exe.sig`。[清单生成脚本](.github/scripts/mcpp-updater-manifest.mjs)读取双端签名与[发布说明](.github/mcpp-release.md)生成包含 `notes`、`notes.zh-CN` 及双端条目的 `latest.json`，由 [MCPP 发布工作流](.github/workflows/mcpp.yml)随 Release 一同发布。
+
+**082 的验证结果**
+
+- 前端 8 个相关文件共 218 项通过、9 项跳过，覆盖应用内更新交互、设置页、更新日志、多语言目录及 `latest.json` 生成脚本。TypeScript、Oxlint、Oxfmt、生产构建与 WebKit 兼容检查通过。
+- Rust `openidea` 包更新相关 21 项通过，覆盖更新地址解析、MCPP 公钥配置校验及多窗口安装协调；`cargo fmt` 与 Clippy 检查通过。
+- 使用本机生成的私钥通过 `scripts/tauri.ts signer sign --app-version 0.1.67` 对模拟双端安装包签名，核对签名头版本绑定与密钥 ID 一致，并生成了完整的 `latest.json`。
+- 已安装的 `0.1.66` 及更早版本关闭了更新入口，需手动安装一次启用更新的新版本后，后续版本才可应用内升级。双端实际在线升级流程待下次通过 GitHub Actions 发出新版本后实机核对。
 
 ## 后续如何记录
 

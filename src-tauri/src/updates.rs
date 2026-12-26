@@ -3,8 +3,8 @@
 mod download;
 
 use crate::commands::window::{
-    ProgressThrottle, UpdateChannel, UpdateProgress, UpdateSource, check_update, install_verified, update_endpoint_env,
-    updater, updates_configured,
+    ProgressThrottle, UpdateProgress, UpdateSource, check_update, install_verified, update_endpoint_env, updater,
+    updates_configured,
 };
 use crate::state::AppState;
 use ide_core::updates::{UpdateCheck, UpdatePolicy};
@@ -110,11 +110,6 @@ pub fn configured_source(state: &AppState) -> UpdateSource {
         &settings.appearance.locale,
         &state.updates.system_locale.lock(),
     )
-}
-
-/// The update channel the settings pick (Stable or Nightly; the build's own by default).
-pub fn configured_channel(state: &AppState) -> UpdateChannel {
-    UpdateChannel::resolve(&state.global_settings.effective().general.update_channel)
 }
 
 #[derive(Default)]
@@ -411,10 +406,10 @@ pub async fn check(app: &AppHandle, source: Option<UpdateSource>) -> IdeResult<U
             return Ok(UpdateCheck { enabled: updates_configured(app), update: None });
         }
     }
-    let source = source.unwrap_or_else(|| configured_source(&state));
+    let _source = source.unwrap_or(UpdateSource::Github);
     state.updates.state.lock().policy.begin(Instant::now());
     emit_status(&state);
-    let result = check_update(app, source).await;
+    let result = check_update(app).await;
     let checked_at = result
         .as_ref()
         .ok()
@@ -438,12 +433,12 @@ pub async fn check(app: &AppHandle, source: Option<UpdateSource>) -> IdeResult<U
 /// kept by a previous attempt or process, and verifies the completed package.
 pub(crate) async fn download_update(
     app: &AppHandle,
-    source: UpdateSource,
+    _source: UpdateSource,
     token: &CancellationToken,
     mut on_version: impl FnMut(&str),
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> IdeResult<DownloadedUpdate> {
-    let updater = updater(app, source)?.ok_or_else(|| IdeError::unavailable("updates are not configured"))?;
+    let updater = updater(app)?.ok_or_else(|| IdeError::unavailable("updates are not configured"))?;
     let update = cancellable(token, async {
         updater.check().await.map_err(|error| IdeError::unavailable(ide_http::client::describe(&error)))
     })

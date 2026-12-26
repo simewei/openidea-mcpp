@@ -47,8 +47,8 @@
   "mainBinaryName": "openidea",
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFCOUU0MUFFOUY4NzZCNkQKUldSdGE0ZWZya0dlRzNnRFJUR2loUVdNZ1BmamxkNzFoaWNPUTBsRmI0cjhxZFRqQURybkMwakEK",
-      "endpoints": ["https://github.com/l0ng-ai/openidea/releases/latest/download/latest.json"]
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM3QjAwQkU1MTg5Njk1N0YKUldSL2xaWVk1UXV3eDd2RGtnTS93Ky92eVNrWEpuWXZUV0EyT1FjZUtmN3h3Z2Y2My8rQzNMYkgK",
+      "endpoints": ["https://github.com/simewei/openidea-mcpp/releases/latest/download/latest.json"]
     }
   }
 }

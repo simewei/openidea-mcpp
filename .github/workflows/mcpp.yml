@@ -38,7 +38,7 @@ jobs:
         with: { key: mcpp-checks }
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec oxlint src/features/mcpp
-      - run: pnpm vitest run src/features/mcpp src/platform/locales/textCatalog.test.ts src/platform/i18n.test.ts src/features/debugger/__tests__/launch.test.ts src/features/debugger/__tests__/startupBreakpoints.test.ts
+      - run: pnpm vitest run src/features/mcpp src/platform/locales/textCatalog.test.ts src/platform/i18n.test.ts src/features/debugger/__tests__/launch.test.ts src/features/debugger/__tests__/startupBreakpoints.test.ts src/features/app/__tests__/updates.test.ts src/features/settings/__tests__/updatesBody.test.tsx src/features/whats-new/__tests__/whatsNew.test.tsx scripts/mcpp-updater-manifest.test.ts
       - run: pnpm build
       - run: cargo test --locked -p ide-dap --lib "session::tests::"
       - run: cargo test --locked -p ide-run --lib mcpp
@@ -75,6 +75,10 @@ jobs:
         with: { key: "mcpp-${{ matrix.target }}", cache-on-failure: true }
       - run: pnpm install --frozen-lockfile
       - run: node .github/scripts/mcpp-release.mjs
+        env:
+          MCPP_REQUIRE_UPDATER_SIGNATURE: ${{ inputs.publish && '1' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mcpp-${{ matrix.platform }}
@@ -98,7 +102,7 @@ jobs:
           pattern: mcpp-*
           path: artifacts
           merge-multiple: true
-      - name: Publish both installers for this commit
+      - name: Publish installers and updater manifest for this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -106,7 +110,22 @@ jobs:
           version=$(jq -r .version src-tauri/tauri.conf.json)
           tag="mcpp-v$version"
           win="artifacts/OpenIDEA-MCPP-$version-windows-x64-setup.exe"
-          mac="artifacts/OpenIDEA-MCPP-$version-macos-aarch64.dmg"
-          test -s "$win" && test -s "$mac" || exit 1
-          gh release create "$tag" "$win" "$mac" --target "$GITHUB_SHA" --latest \
+          win_sig="$win.sig"
+          mac_dmg="artifacts/OpenIDEA-MCPP-$version-macos-aarch64.dmg"
+          mac_tar="artifacts/OpenIDEA-MCPP-$version-macos-aarch64.app.tar.gz"
+          mac_sig="$mac_tar.sig"
+          manifest="artifacts/latest.json"
+          for file in "$win" "$win_sig" "$mac_dmg" "$mac_tar" "$mac_sig"; do
+            test -s "$file" || { echo "::error::missing release asset: $file"; exit 1; }
+          done
+          node .github/scripts/mcpp-updater-manifest.mjs \
+            --version "$version" \
+            --tag "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --mac-sig "$mac_sig" \
+            --win-sig "$win_sig" \
+            --notes-file .github/mcpp-release.md \
+            --out "$manifest"
+          test -s "$manifest"
+          gh release create "$tag" "$win" "$mac_dmg" "$mac_tar" "$manifest" --target "$GITHUB_SHA" --latest \
             --title "OpenIDEA MCPP Edition $version" --notes-file .github/mcpp-release.md
