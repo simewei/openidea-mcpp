@@ -35,6 +35,7 @@ import {
 import { showContextMenu } from "@/ui";
 import { usePlatform } from "@/platform/platformInfo";
 import { alignScrollOnWayland } from "../cm/alignScrollOnWayland";
+import { webkitScrollLayer } from "../cm/webkitScrollLayer";
 import { appearanceEffects, baseExtensions, compartments, contributionExtensions, prefsOf } from "../cm/setup";
 import { effectiveAppearance, localAppearanceField, setLocalAppearance, type LocalAppearanceKey } from "../cm/prefs";
 import { highlightingLevelOf, setHighlightingLevel, type HighlightingLevel } from "../cm/localAppearance";
@@ -257,8 +258,10 @@ export class EditorSlot {
   }
 
   private slotExtensions() {
+    const { os } = usePlatform.getState();
     return [
-      usePlatform.getState().os === "linux" ? alignScrollOnWayland : [],
+      os === "linux" ? alignScrollOnWayland : [],
+      os === "macos" && navigator.vendor.includes("Apple Computer") ? webkitScrollLayer : [],
       this.model.manager.workspaceHistory.extension(this.historyTarget),
       documentSynced.of(() => this.model.sync.whenIdle()),
       EditorView.updateListener.of((u) => {
