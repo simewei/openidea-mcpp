@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { attachDocument } from "@/editor/api";
 import { ipcBackend, type MemoryBackend } from "@/editor/core/backend";
 import { DocumentManager } from "@/editor/core/model/document";
+import { executeAction } from "@/platform/actions";
 
 const mocks = vi.hoisted(() => ({
   label: "diff-project-2-1",
@@ -113,6 +114,34 @@ it("stays open with the changes when the project window cannot take them", async
   } finally {
     stop();
     await backend.close(doc.doc);
+  }
+});
+
+it("keeps external changes on idle save until the user explicitly saves the diff", async () => {
+  const stop = activateDiffWindow("project-2");
+  const path = "/p/a.ts";
+  const before = backend.files.get(path)!;
+  const doc = await attachDocument(path);
+  const view = new EditorView({ doc: doc.text(), extensions: [doc.extension] });
+  try {
+    view.dispatch({ changes: { from: 0, insert: "mine " } });
+    backend.files.set(path, "external\n");
+    backend.autosave = vi.fn(async () => false);
+    await executeAction("file.save", { skipUntitled: true });
+    expect(backend.autosave).toHaveBeenCalledWith(doc.doc);
+    expect(backend.files.get(path)).toBe("external\n");
+    expect((await backend.snapshot(doc.doc)).dirty).toBe(true);
+
+    await executeAction("file.save");
+    expect(backend.files.get(path)).toBe(`mine ${before}`);
+    expect((await backend.snapshot(doc.doc)).dirty).toBe(false);
+  } finally {
+    view.destroy();
+    doc.release();
+    delete backend.autosave;
+    await mocks.closeRequested!({ preventDefault: vi.fn() });
+    stop();
+    backend.files.set(path, before);
   }
 });
 

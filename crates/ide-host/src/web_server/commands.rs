@@ -442,9 +442,7 @@ pub fn register(dispatcher: &mut Dispatcher, shell: Arc<WebShellState>) {
         async move {
             let name: String = c.arg("name")?;
             let projects: Vec<PathBuf> = c.arg("projects")?;
-            let (host, window) = (c.host.clone(), c.window.clone());
-            let info =
-                c.host.blocking(move || crate::ops::project::save_workspace(&host, &window, &name, projects)).await?;
+            let info = crate::ops::project::workspace_update(&c.host, &c.window, name, projects).await?;
             if let Ok(project) = c.host.project(&c.window) {
                 s.record_project(&project);
             }

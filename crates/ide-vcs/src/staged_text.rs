@@ -193,6 +193,7 @@ impl Repo {
         let Some(contents) = updated_text(&bytes, text, encoding)? else {
             return Ok(current);
         };
+        write::require_unfiltered(self, &rel)?;
 
         // Let Git update the complete index, including its extensions, while its usual
         // lock protects the input version and prevents a concurrent writer from losing edits.
@@ -235,6 +236,7 @@ impl Repo {
                 staged_entry_at(&index, &rel).filter(|entry| entry.version() == edit.version).ok_or_else(stale)?;
             let bytes = blob_data(&repo, entry.id)?;
             if let Some(contents) = updated_text(&bytes, &edit.text, encoding(path, &bytes))? {
+                write::require_unfiltered(self, &rel)?;
                 write::write_index_blob(self, &rel, &contents, &scratch.env())?;
             }
         }

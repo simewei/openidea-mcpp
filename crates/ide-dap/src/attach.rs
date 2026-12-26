@@ -444,7 +444,7 @@ pub(crate) fn exe_path(pid: u32) -> Option<String> {
     (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn exe_path(_pid: u32) -> Option<String> {
     None
 }

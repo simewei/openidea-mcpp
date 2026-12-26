@@ -2913,9 +2913,9 @@ export class EditorController implements SlotHost {
     if (errors.length) throw combinedError(errors);
   }
 
-  async saveAll(opts?: { skipUntitled?: boolean }): Promise<void> {
+  async saveAll(opts?: { skipUntitled?: boolean; keepDiskChanges?: boolean }): Promise<void> {
     const results = await Promise.allSettled([
-      this.manager.saveAll("explicit", opts?.skipUntitled),
+      this.manager.saveAll("explicit", opts?.skipUntitled, opts?.keepDiskChanges ? new Set() : undefined),
       this.saveCustomDocuments(),
     ]);
     const errors = failures(results);

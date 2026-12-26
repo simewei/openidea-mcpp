@@ -122,9 +122,9 @@ export function activateDiffWindow(parent: string): () => void {
     pending = next.catch(() => {});
     return next;
   };
-  const save = async () => {
+  const save: typeof documents.save = async (opts) => {
     await saveStagedDocuments();
-    await documents.save();
+    await documents.save(opts);
   };
   const showDiff = async (data: DiffData) => {
     try {
@@ -154,9 +154,10 @@ export function activateDiffWindow(parent: string): () => void {
     id: "file.save",
     title: "Save All",
     category: "File",
-    run: async () => {
+    run: async ({ arg }) => {
       try {
-        await save();
+        const idle = (arg as { skipUntitled?: unknown } | undefined)?.skipUntitled === true;
+        await save(idle ? { skipUntitled: true, keepDiskChanges: true } : undefined);
       } catch (error) {
         showError(tx("Could not save diff"), error instanceof Error ? error.message : String(error));
       }

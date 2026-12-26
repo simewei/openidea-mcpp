@@ -981,8 +981,15 @@ pub async fn workspace_update(
     name: String,
     projects: Vec<PathBuf>,
 ) -> IdeResult<ProjectInfo> {
-    let (h, window) = (host.clone(), window.to_owned());
-    host.blocking(move || save_workspace(&h, &window, &name, projects)).await
+    let (h, label) = (host.clone(), window.to_owned());
+    let mut updated = host.blocking(move || save_workspace(&h, &label, &name, projects)).await?;
+    // Removing the last restricted member can restore the workspace without trusting that member.
+    if !updated.trusted {
+        host.refresh_project_trust().await?;
+        let project = host.project(window)?;
+        updated.trusted = project.root == updated.root.0 && project.is_trusted();
+    }
+    Ok(updated)
 }
 
 /// Attaches the trusted folder `path` to the window's project as a workspace member.

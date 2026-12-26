@@ -70,6 +70,12 @@ C/C++ 的实时模板包括 `main`、`fori`、`iter`（基于范围的 `for`）�
 
 在 C++ 类或结构体中，**生成…**（`⌘N` / `Alt+Insert`）提供 **构造函数**、**Getter**、**Setter**、**Getter 和 Setter**、**相等运算符**（`operator==` 与 `operator!=`）和 **流输出运算符**（`operator<<`，需要时添加 `#include <ostream>`），与 clangd 自己的生成操作并列。字段在对话框中选择，成员以内联方式写在类末尾的 `public:` 段中。访问器按去掉 `m_`、`_` 前缀或末尾 `_` 的字段名命名（`getName`、`isEnabled`、`setName`），标量和指针按值返回，其他类型按 `const &` 返回。
 
+如果成员是 `std::unique_ptr`，构造函数和 Setter 会用 `std::move` 把传入的值移给成员。遇到 `std::mutex` 这类无法复制或移动的成员时，生成器会跳过它。引用成员直接绑定到构造函数的参数。生成器给参数起名时，会避开 C++ 关键字和重复的参数名。
+
+对于一维数组，Getter 返回指向首个元素的指针，`operator==` 逐个比较元素。生成器会在构造函数的参数、Setter 和流输出中跳过数组。对于 `std::function` 回调，可以生成构造函数、Getter 和 Setter，生成运算符时会跳过它。成员列表会省略多维数组和函数指针。
+
+文件中已有 `import std;` 或 `import std.compat;` 时，生成器会直接使用导入的标准库。具名模块需要补充标准头文件时，生成器会把它们放在全局模块片段中。如果缺少这个片段，生成器会在模块声明前补上 `module;`。
+
 ### Apple 自带的 clangd
 
 Xcode 和 Command Line Tools 自带的 `clangd` 不运行 clang-tidy。如果项目里有 `.clang-tidy`，而 IDE 正在使用 Apple 的 clangd，会弹出提示并提供 **安装** 按钮，改装 LLVM 版本的 clangd。

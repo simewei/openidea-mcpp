@@ -221,6 +221,21 @@ describe("EditorController disk conflict notification", () => {
     return { backend, editor, slot, type, doc, conflict, expire };
   }
 
+  it("keeps external changes on idle save until the user explicitly saves", async () => {
+    const { backend, editor, conflict, doc } = await editedConflict();
+    backend.files.set("/p/a.ts", "external\n");
+    backend.autosave = vi.fn(async () => false);
+    conflict();
+    await editor.saveAll({ skipUntitled: true, keepDiskChanges: true });
+    expect(backend.autosave).toHaveBeenCalledWith(doc());
+    expect(backend.files.get("/p/a.ts")).toBe("external\n");
+    expect(editor.manager.get("/p/a.ts")?.getMeta().dirty).toBe(true);
+
+    await editor.saveAll();
+    expect(backend.files.get("/p/a.ts")).toBe("a1\n");
+    expect(editor.manager.get("/p/a.ts")?.getMeta().dirty).toBe(false);
+  });
+
   it("ignores a Load Changes from Disk left from a conflict that a save resolved", async () => {
     const { backend, editor, type, conflict, expire } = await editedConflict();
     const load = conflict();

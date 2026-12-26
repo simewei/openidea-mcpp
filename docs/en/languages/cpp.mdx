@@ -70,6 +70,12 @@ Live templates for C and C++ include `main`, `fori`, `iter` (range-based `for`),
 
 **Generate…** (`⌘N` / `Alt+Insert`) in a C++ class or struct offers **Constructor**, **Getter**, **Setter**, **Getter and Setter**, **Equality Operators** (`operator==` and `operator!=`) and **Stream Output Operator** (`operator<<`, adding `#include <ostream>` when needed), beside clangd's own generate actions. The fields are chosen in a dialog, and the members are written inline at the end of the class, in a `public:` section. Accessors are named after the field without its `m_`, `_` or trailing `_` (`getName`, `isEnabled`, `setName`), and return scalars and pointers by value, other types by `const &`.
 
+Constructors and setters move values such as `std::unique_ptr` into the field and skip non-movable fields such as `std::mutex`. Reference fields bind to the constructor argument. The IDE avoids parameter names that would clash with C++ keywords or other parameters.
+
+For a one-dimensional array, the getter returns a pointer to its first element and `operator==` compares its elements. Arrays have no setter or constructor parameter and are omitted from stream output. You can select a `std::function` field for constructors and accessors. Operators omit these callbacks. The field list excludes multidimensional arrays and function pointers.
+
+The IDE reuses `import std;` or `import std.compat;` when present. In a named module it adds any required standard headers in the global module fragment, creating the `module;` line if needed.
+
 ### Apple's clangd
 
 The `clangd` that ships with Xcode and the Command Line Tools does not run clang-tidy. When a project has a `.clang-tidy` file and the IDE is using Apple's clangd, it shows a warning with an **Install** button that installs the LLVM build instead.

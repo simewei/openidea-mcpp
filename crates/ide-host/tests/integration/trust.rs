@@ -425,7 +425,7 @@ async fn a_project_created_with_new_project_is_trusted() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn attached_container_member_trust_change_emits_event_for_workspace() {
+async fn a_restricted_project_restricts_the_workspace_it_is_in() {
     let tmp = tempfile::tempdir().unwrap();
     let base = dunce::canonicalize(tmp.path()).unwrap();
     let container = base.join("ws");
@@ -446,15 +446,17 @@ async fn attached_container_member_trust_change_emits_event_for_workspace() {
     });
     let host = Arc::new(Host::new(cfg));
 
+    // Projects without a decision of their own are covered by the workspace's.
     host.trust.decide(&container, true, false).unwrap();
     host.trust.decide(&member_a, true, false).unwrap();
-    host.trust.decide(&member_b, true, false).unwrap();
-    host.open_project("main", &container).unwrap();
+    let window = host.open_project("main", &container).unwrap();
+    assert!(window.is_trusted());
+    host.set_project_trust(&member_b, true, false).await.unwrap();
     events.lock().clear();
 
-    // Revoking trust on an attached-only member keeps the container window trusted, yet still emits
-    // ProjectTrustChanged for that member so open previews recheck its trust immediately.
     host.set_project_trust(&member_b, false, false).await.unwrap();
+    assert!(!window.is_trusted());
+    assert!(!host.trust.window_trusted(&container).unwrap());
     assert!(
         events.lock().iter().any(|ev| matches!(
             ev,
@@ -465,7 +467,10 @@ async fn attached_container_member_trust_change_emits_event_for_workspace() {
     );
 
     events.lock().clear();
+    host.set_project_trust(&container, true, false).await.unwrap();
+    assert!(!window.is_trusted(), "trusting the workspace again does not trust the restricted project");
     host.set_project_trust(&member_b, true, false).await.unwrap();
+    assert!(window.is_trusted());
     assert!(
         events.lock().iter().any(|ev| matches!(
             ev,
@@ -474,6 +479,11 @@ async fn attached_container_member_trust_change_emits_event_for_workspace() {
         "expected ProjectTrustChanged(member_b, true), got {:?}",
         *events.lock()
     );
+
+    host.set_project_trust(&member_b, false, false).await.unwrap();
+    let updated = ide_host::ops::project::workspace_update(&host, "main", "WS".into(), vec![member_a]).await.unwrap();
+    assert!(updated.trusted && window.is_trusted());
+    assert!(!host.trust.trusted(&member_b).unwrap());
 
     host.shutdown().await;
 }

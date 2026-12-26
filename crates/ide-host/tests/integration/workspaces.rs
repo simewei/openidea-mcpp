@@ -400,9 +400,9 @@ async fn attach_and_detach_preserve_the_primary_project_session() {
     for root in &roots {
         std::fs::create_dir(root).unwrap();
         std::fs::write(root.join("same.txt"), "needle").unwrap();
-        std::fs::write(root.join("package.json"), r#"{"scripts":{"test":"echo test"}}"#).unwrap();
+        std::fs::write(root.join("mcpp.toml"), "[package]\nname = 'demo'\nversion = '0.1.0'\n").unwrap();
     }
-    let host = Host::new(common::host_config(&base));
+    let host = Arc::new(Host::new(common::host_config(&base)));
     host.trust.decide(&roots[0], true, false).unwrap();
     let project = host.open_project("main", &roots[0]).unwrap();
     assert!(project.index.wait_idle(Duration::from_secs(10)));
@@ -480,7 +480,8 @@ async fn attach_and_detach_preserve_the_primary_project_session() {
     .unwrap();
     assert_eq!(hits.lock().unwrap().len(), 2);
     assert!(ops::project::save_workspace(&host, "main", "Primary", vec![roots[1].clone()]).is_err());
-    let updated = ops::project::save_workspace(&host, "main", "Primary", vec![roots[0].clone()]).unwrap();
+    let updated =
+        ops::project::workspace_update(&host, "main", "Primary".into(), vec![roots[0].clone()]).await.unwrap();
     assert!(updated.workspace.is_none());
     assert_eq!(updated.name, "primary");
     assert_eq!(updated.root.as_ref(), roots[0]);

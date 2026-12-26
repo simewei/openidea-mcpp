@@ -81,7 +81,36 @@ function javaDeclaration(text: string): string {
 }
 
 const C_SPECIFIERS =
-  /^(static|inline|extern|virtual|explicit|constexpr|consteval|friend|const|volatile|unsigned|signed|long|short|struct|enum|union|\[\[[^\]]*\]\])\s+/;
+  /^(static|inline|extern|virtual|explicit|constexpr|consteval|friend|const|volatile|struct|enum|union|\[\[[^\]]*\]\])\s+/;
+
+/** Words of a C / C++ parameter that alone are not its type, so what follows them may be: `const Foo`, `_In_ HWND`. */
+const C_QUALIFIER =
+  /^(?:const|volatile|register|restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Atomic|_[A-Z]\w*_|struct|enum|union|class|typename)$/;
+/** Words that end an unnamed parameter's type: `unsigned int`. */
+const C_BUILTIN_TYPE =
+  /^(?:void|bool|_Bool|char|wchar_t|char8_t|char16_t|char32_t|short|int|long|float|double|signed|unsigned|__int64|__int128|auto)$/;
+
+/** The name of the C / C++ parameter `param`, null when it has none (`const Foo`, `int (*)(int)`). */
+function cParamName(param: string): string | null {
+  // The empty comments are the ones `withoutLiterals` keeps: `Foo /**/`, `Foo *out /**/`.
+  let s = param.replace(/\[\[.*?\]\]|\/\*\*\//gs, " ");
+  // Template arguments hold types and expressions of their own.
+  for (let prev = ""; prev !== s;) {
+    prev = s;
+    s = s.replace(/<[^<>]*>/g, " ");
+  }
+  s = s.replace(/=.*$/s, "").trim();
+  // `int (*cmp)(int, int)`, `int (&row)[3]`, `int (Foo::*method)(int)`, `void (^done)(int)`.
+  const nested = /^[^(]*\(\s*(?:[\w:]+\s*)?[*&^]([\w\s*&^]*)(?:\[[^\]]*\]\s*)*\)\s*[([]/.exec(s);
+  if (nested) {
+    const name = /\w+(?=\s*$)/.exec(nested[1]!)?.[0];
+    return name && !C_QUALIFIER.test(name) ? name : null;
+  }
+  const name = /(\w+)\s*(?:\[[^\]]*\]\s*)*$/.exec(s);
+  if (!name || C_QUALIFIER.test(name[1]!) || C_BUILTIN_TYPE.test(name[1]!)) return null;
+  const type = s.slice(0, name.index);
+  return !type.endsWith("::") && type.match(/\w+/g)?.some((w) => !C_QUALIFIER.test(w)) ? name[1]! : null;
+}
 
 /**
  * Doxygen tags for the C / C++ function declared at the start of `text`: `@param` per named
@@ -104,15 +133,17 @@ export function cDocTags(text: string): string[] {
   const statement = /^(return|if|while|for|switch|sizeof|case|else|do|new|delete|throw|goto)$/;
   if (!m || statement.test(m[3]!) || statement.test((m[1] ?? "").trim().split(/\s+/)[0]!)) return [];
   const end = closing(s, open);
-  if (end < 0 || !/^\s*(const\s*)?(noexcept\s*)?(override\s*)?(->\s*[^{;]+)?(:[^{;]*)?\s*(\{|;|$)/.test(s.slice(end)))
+  if (
+    end < 0 ||
+    !/^\s*(const\s*)?(noexcept\s*)?(override\s*)?(final\s*)?(->\s*[^{;]+)?(:[^{;]*)?(=\s*(0|default|delete)\s*)?\s*(\{|;|$)/.test(
+      s.slice(end),
+    )
+  )
     return [];
-  const params = splitTopLevel(s.slice(open + 1, end - 1), true).flatMap((p) => {
-    const t = p.replace(/=.*$/s, "").trim();
-    if (!t || t === "void" || t === "...") return [];
-    // A parameter without a name (`int`) has nothing to document.
-    const name = /(\w+)\s*(\[[^\]]*\]\s*)*$/.exec(t)?.[1];
-    return name && /[\s*&]/.test(t) ? [name] : [];
-  });
+  const list = splitTopLevel(s.slice(open + 1, end - 1), true);
+  // `unsigned count(0);` is a variable.
+  if (list.some((p) => /^\s*[-\d"']/.test(p))) return [];
+  const params = list.flatMap((p) => cParamName(p) ?? []);
   const tags = params.map((n) => `@param ${n}`);
   const returnType = (m[1] ?? "").trim();
   if (returnType && !(returnType === "void" && !(m[2] ?? "").includes("*"))) tags.push("@return");
@@ -231,8 +262,41 @@ function defaultType(value: string): string | undefined {
   return /^new\s+([\w$.]+)/.exec(value)?.[1];
 }
 
-/** Code with string literals and comments emptied, so their text is not read as code. */
-const STRINGS_AND_COMMENTS = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
+const STRINGS_AND_COMMENTS = new RegExp(
+  [
+    /\b\d\w*(?:'\w+)+/, // a C++ number with digit separators (`1'000`), kept
+    /(?:[=(,:[!&|?{;]|=>|\breturn)\s*\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//, // a JavaScript regex where a value starts
+    /\/\/[^\n]*/,
+    /\/\*[\s\S]*?\*\//,
+    /"""(?:\\.|[^\\])*?"""/, // a Java text block
+    /R"([^\s()\\]*)\([\s\S]*?\)\1"/, // a C++ raw string
+    /"(?:\\.|[^"\\\n])*"/,
+    /'(?:\\.|[^'\\\n])*'/,
+    /`(?:\\.|[^`\\])*`/,
+  ]
+    .map((r) => r.source)
+    .join("|"),
+  "g",
+);
+
+/**
+ * Code with string literals emptied and comments blanked, so their text is not read as code. A
+ * block comment where a parameter's name could end stays as an empty one: in C++ `f(Event /*e*\/)`
+ * it stands for the name. A comment that `code` starts with stays whole, as what follows it already
+ * has its comment.
+ */
+// A text scan, not a parse: a PHP string over several lines or a template nested in a `${}` can mislead it.
+function withoutLiterals(code: string): string {
+  const start = code.length - code.trimStart().length;
+  return code.replace(STRINGS_AND_COMMENTS, (m, _delimiter, at: number) => {
+    if (/^\d/.test(m)) return m;
+    if (/^R?["'`]/.test(m)) return '""';
+    if (!m.startsWith("/")) return `${m.slice(0, m.indexOf("/"))}/ /`;
+    if (at === start) return m;
+    return m.startsWith("/*") && /^\s*[,)=[]/.test(code.slice(at + m.length)) ? "/**/" : " ";
+  });
+}
+
 /** What ends right before the `{` of a nested function body: `=>`, `function f(…)` or a method `f(…)`. */
 const NESTED_BODY =
   /(?:=>|\bfunction\b[^{};]*|(?:^|[^\w$.])(?!(?:if|for|await|while|switch|catch|with)\b)[\w$]+\s*\([^(){};]*\))\s*$/;
@@ -243,7 +307,7 @@ const NESTED_BODY =
  */
 // A text scan, not a parse: a regex literal or a `${}` with braces in a template can mislead it.
 function returnsValue(code: string): boolean {
-  const s = code.replace(STRINGS_AND_COMMENTS, '""');
+  const s = withoutLiterals(code);
   let depth = 0;
   let nested = Infinity;
   for (const m of s.matchAll(/[{}]|\breturn\b[ \t]*([^\s;}])?/g)) {
@@ -527,7 +591,7 @@ export function enterInDocComment(language: string | undefined): Command {
     const indent = /^[ \t]*/.exec(before)![0];
     const br = state.lineBreak;
     const below = line.number < state.doc.lines ? state.sliceDoc(state.doc.line(line.number + 1).from) : "";
-    const code = below.slice(0, 4000);
+    const code = withoutLiterals(below.slice(0, 4000));
     const tags =
       language === "php"
         ? phpDocTags(code)

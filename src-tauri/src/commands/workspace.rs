@@ -9,12 +9,7 @@ use tauri::{Manager, Window};
 
 pub(crate) async fn workspace_update(window: Window, name: String, projects: Vec<PathBuf>) -> IdeResult<ProjectInfo> {
     let host = window.state::<AppState>().host.clone();
-    let label = window.label().to_owned();
-    let info = tauri::async_runtime::spawn_blocking(move || {
-        ide_host::ops::project::save_workspace(&host, &label, &name, projects)
-    })
-    .await
-    .map_err(|e| IdeError::internal(e.to_string()))??;
+    let info = ide_host::ops::project::workspace_update(&host, window.label(), name, projects).await?;
     let state = window.state::<AppState>();
     let project = state.project(window.label())?;
     state.record_project(&project)?;

@@ -30,6 +30,7 @@
 | 2026-12-22 | 059     | [清理所选 MCPP 成员的构建产物](#mcpp-clean)           | 接续 046、048，按文件历史追溯        |
 | 2026-12-22 | 060     | [要求 MCPP 2026.12.20.2 或更高版本](#mcpp-version)    | 接续 049、056–059，按文件历史追溯    |
 | 2026-12-22 | 061–062 | [打开 Go 工程并按需启用 gopls](#go-projects)          | 按文件历史追溯                       |
+| 2026-12-26 | 063–076 | [跟进上游的编辑、调试和工程保护改动](#upstream-dec26) | 上游 `71464ce92` 至 `9560a46d9`      |
 
 编号对应一次可以独立说明的行为变化。同一笔提交可以包含多条记录。首次整理前的改动按提交和当时的验证结果归组，未单独提交的中间版本没有独立的 Git 快照。
 
@@ -574,6 +575,79 @@ macOS 桌面版使用真实语言服务和本机工具链模拟缺失及补齐�
 为了让用户自行决定何时启动代码分析，[默认设置](crates/ide-core/src/settings.rs)关闭 `languageServers.gopls.enabled`。[语言服务器页](src/features/tools/LanguageServersPage.tsx)把 Go 文件共用的开关放在 Go 分组，可全局或按项目设置。[配置读写](crates/ide-workspace/src/settings.rs)保留其他服务器的自定义名称，只指定 gopls 路径时仍默认关闭。
 
 本机通过 139 项前端用例、前端类型检查和 8 项 Rust 用例，覆盖工作区命令、语言识别、旧配置、开关和项目覆盖。在 [go-app](fixtures/go-app) 中执行 `go build ./...` 和 `go test ./...` 均通过。使用桌面版语言列表和 gopls v0.24.0 运行 [language_smoke](crates/ide-host/tests/language_smoke.rs) 的 Go 用例，1 项通过。未在桌面窗口手动操作或验证远程主机。
+
+<a id="upstream-dec26"></a>
+
+## 2026-12-26　跟进 OpenIDEA 的编辑、调试和工程保护改动
+
+从上次合入的 `0.1.62` 到本轮检查的 [OpenIDEA main](https://github.com/l0ng-ai/openidea/compare/71464ce92...9560a46d9)，共有 1531 个提交。本轮选取 21 个提交，优先处理可能丢失编辑、误操作和影响 C++ 日常开发的问题。下文的提交号均指上游仓库。
+
+### 063　保存期间按撤销，保留撤销后的内容
+
+写完文件后，如果用户立刻撤销，编辑器可能把撤销后的内容当成已保存。[文档管理](crates/ide-workspace/src/documents.rs)现在先登记刚写入的内容，再允许下一次编辑。保存其他文件和编辑其他文件可以同时进行。来源为 `93dfc7cda`。
+
+### 064　空闲自动保存时保留外部修改
+
+外部程序改写或删除了正在编辑的文件时，[主编辑器](src/editor/core/controller.ts)和[独立差异窗口](src/features/vcs/DiffWindow.tsx)自动保存会跳过该文件。用户可以保留编辑器里的改动并手动保存，也可以从磁盘重新加载。来源为 `f6644221a`。
+
+### 065　根据 C++ 字段类型生成成员函数
+
+[生成器](src/editor/lsp/semantic/cpp/generate.ts)用移动语义传递 `std::unique_ptr`，避免给只读字段生成 Setter，按元素比较一维数组，并跳过不适用的回调运算符。运算符声明和带花括号的默认参数不再遮住后面的字段。生成参数名时会避开关键字和重名。
+
+在 MCPP 模块里，如果已有 `import std;` 或 `import std.compat;`，生成器直接使用它。需要补头文件时，生成器会放到具名模块声明前的全局模块片段。新增头文件和生成的成员可以一次撤销。适用类型见 [C++ 说明](docs/zh/languages/cpp.mdx)。来源为 `6d03480ff`、`7c2b8c958`、`3a9b5ab4a`、`aaf620c5e`、`d1334ae5f`。
+
+### 066　为 C 和 C++ 函数补齐文档注释
+
+输入 `/**` 后按回车，[注释生成器](src/editor/core/cm/docComment.ts)只为有名字的参数写 `@param`。函数指针、数组引用、注释和默认值里的逗号或括号都能正确处理。返回类型只有 `unsigned`、`long` 等关键字时也会写 `@return`。来源为 `5707af1bb`、`7aa11e039`。
+
+### 067　等待 LLDB 加载大程序
+
+[调试会话](crates/ide-dap/src/lib.rs)等待 `lldb-dap` 和 CodeLLDB 加载模块，处理启动失败、连接关闭和用户停止。CodeLLDB 未指定源语言时，Cargo 工程按 Rust 处理，其他原生程序默认按 C++ 显示变量和求值。来源为 `2c25a40c8`。
+
+### 068　调试时使用手改的单文件编译命令
+
+例如把单文件命令改为 `g++ -std=c++20 main.cpp extra.cpp -o app && ./app --demo` 后，[调试入口](src/features/run/contextRun.ts)会编译这两个文件，再带上 `--demo` 启动程序。最后一步包含管道、重定向或命令中切换目录等复杂情况时，沿用自动生成的调试配置。来源为 `070795769`。
+
+### 069　从 Go 模块调试子目录
+
+接续 061。[Go 调试配置](src/features/debugger/launch.ts)把目录目标 `cmd/server` 传成 `./cmd/server`，让 Go 从当前模块找到程序。来源为 `e961121cd`。
+
+### 070　识别带 UTF-8 BOM 的 CMake 预设
+
+[预设读取](crates/ide-run/src/detect/cmake/presets.rs)在判断版本和读取内容时忽略文件开头的一个 UTF-8 字节顺序标记。项目预设、用户预设和它们引用的文件都适用。来源为 `948446fb4`。
+
+### 071　减少终端遇到长编译输出时的卡顿
+
+[终端重绘](src/features/terminal/linkHighlights.ts)只高亮网址。鼠标悬停时，[链接识别](src/features/terminal/links.ts)跳过没有行号的长串，仍可从编译错误跳到源码。来源为 `5b484481e`。
+
+### 072　让受限项目的决定在子目录和工作区生效
+
+[工程信任](crates/ide-host/src/trust.rs)按最近的目录决定是否允许执行命令。单独打开受限项目的子目录时，外层可信目录不会自动放行。工作区中有明确受限的项目时，整个窗口停用工程命令，[顶部提示](src/features/project-trust/index.tsx)指出对应项目。从可信工作区移除最后一个受限成员后，[工作区更新](crates/ide-host/src/ops/project.rs)会恢复窗口权限，移出的项目继续受限。来源为 `36d71c8a5`、`c1e8255ce`。
+
+### 073　处理远端提示和主机失联
+
+[远端事件](crates/ide-host/src/rpc.rs)把密码提示留在发起请求的主机。打开外部链接和显示 MCPP 下载请求都要求工程可信。远端主机失去响应时，[窗口关闭流程](src/features/app/closeGuard.ts)对状态查询和明确放弃编辑后的清理分别最多等 5 秒。用户选择保存时会等主机确认。来源为 `c1e8255ce`、`42d82945c`。
+
+### 074　切换变更列表或工程时停止原来的 Git 操作
+
+点击提交后，若用户在保存期间换了变更列表或关闭对话框，[提交检查](src/features/vcs/commitStore.ts)会停止这次提交。若在核对推送目标时打开其他工程，[提交后推送](src/features/vcs/commitUi.ts)会停止，避免操作新工程。来源为 `7231a7b49`、`7ebe78434`。
+
+### 075　只在搁置列表中响应删除键
+
+查看搁置差异或操作工具栏时，按 Delete 或 ⌘⌫ 不再删除选中的搁置内容。[搁置面板](src/features/vcs/shelf.tsx)只在列表获得焦点时接受这两个快捷键。来源为 `eff2b8ae6`。
+
+### 076　保护依赖 Git 过滤器的文件
+
+按行暂存、提交或直接编辑暂存区可能绕过 Git 的内容转换。对配置了 `clean` 或 `process` 过滤器的文件，[Git 写入](crates/ide-vcs/src/write.rs)和[暂存区编辑](crates/ide-vcs/src/staged_text.rs)会提示改用整文件操作，让 Git 执行配置的过滤器。来源为 `6476ec7e1`。
+
+**063–076 的本机验证**
+
+- macOS ARM64 上，前端 24 个文件的 1005 项用例通过，跳过 1 项 Windows 专用检查。前端类型检查通过。Rust 通过 161 项，覆盖文件保存、调试、运行配置、部分暂存、项目权限和工作区成员变更。
+- 在 960 × 680 的桌面窗口里，用浅色和深色主题确认受限提示指向正确的成员。移除它后，工作区立即恢复，移出的项目仍受限。编辑器和外部程序分别改写同一个 `.cppm` 后，空闲保存保留了两份内容。手动保存才把编辑器里的内容写回磁盘。
+- 在同一台机器上，终端识别 14000 个连续字符后的 `src/main.cpp:10:5`，改动前后各测 5 次，中位耗时从 298.72 毫秒降到 0.05 毫秒。每次都识别到相同的文件名和行列号。
+- Clang 22.1.8 按 C++23 检查了生成器写出的 1 份普通源码和 3 份模块源码，普通源码编译运行通过。在桌面编辑器中为 `score.cppm` 的数组生成相等运算符，保存后通过 Clang 检查，按一次撤销同时移除了头文件和运算符。生成器按字段声明识别类型，用户自定义的类型别名仍需核对。
+- MCPP 2026.12.22.2、mcpp-ide 1.6.0 和 LLDB 完成了[真实调试](crates/ide-host/tests/mcpp.rs)。修改模块并重新编译后，断点、单步、局部变量、监视表达式均符合预期。运行和调试选中了同一条 mtest 用例。加载 125 秒的情况用模拟调试器验证。
+- 在 [Go 示例](fixtures/go-app) 中用 `go list ./cmd/server` 和带调试信息的 `go build` 验证了子目录目标。远程事件和主机失联用模拟环境验证。Windows、Linux 桌面和真实 SSH 连接未实测。
 
 ## 后续如何记录
 
