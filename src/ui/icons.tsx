@@ -254,6 +254,8 @@ const ICONS = {
   "docker-push": "docker/pushImage",
   "file-makefile": "fileTypes/makefile",
   "file-cmake": "openidea/fileTypes/cmake",
+  "file-mcpp-toml": "openidea/fileTypes/mcppToml",
+  "file-mcpp-build": "openidea/fileTypes/mcppBuild",
   "file-bazel": "fileTypes/bazel",
   "file-jenkins": "fileTypes/jenkins",
   "file-terraform": "fileTypes/terraform",
@@ -1381,6 +1383,8 @@ const FILE_NAMES = table({
   "file-docker": "dockerfile containerfile",
   "file-makefile": "makefile gnumakefile bsdmakefile makefile.am makefile.in kbuild",
   "file-cmake": "cmakelists.txt cmakecache.txt",
+  "file-mcpp-toml": "mcpp.toml",
+  "file-mcpp-build": "build.mcpp",
   "file-perl": "makefile.pl build.pl cpanfile",
   "file-git": ".gitattributes .gitmodules .gitconfig .git-blame-ignore-revs .mailmap .worktreeinclude",
   "file-ignored":

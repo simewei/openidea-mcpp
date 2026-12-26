@@ -49,7 +49,9 @@ export function ProjectHeaderActions() {
           onClick={() => void executeAction("build.buildModule", { target: root })}
         />
       )}
-      {root && <IconButton icon="file-toml" size="small" title={tx("mcpp.toml")} onClick={() => openManifest(root)} />}
+      {root && (
+        <IconButton icon="file-mcpp-toml" size="small" title={tx("mcpp.toml")} onClick={() => openManifest(root)} />
+      )}
       <IconButton icon="refresh" size="small" title={tx("Refresh")} onClick={refresh} />
     </>
   );
