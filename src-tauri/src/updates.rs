@@ -102,6 +102,43 @@ pub fn portable_target(os: &str, arch: &str, bundle: Option<tauri::utils::config
     (os == "windows" && bundle.is_none()).then(|| format!("windows-{arch}-portable"))
 }
 
+/// Whether this Linux build runs from an unpacked `.tar.gz` directory
+/// rather than a system package or AppImage.
+pub fn installs_linux_tarball(os: &str, bundle: Option<tauri::utils::config::BundleType>) -> bool {
+    os == "linux" && bundle.is_none()
+}
+
+/// Package store root holding `exe` (`<root>/<App>.app/Contents/MacOS/<bin>` on macOS,
+/// otherwise the directory containing `exe`).
+fn install_root(exe: &Path) -> Option<&Path> {
+    let dir = exe.parent()?;
+    if dir.file_name() == Some(std::ffi::OsStr::new("MacOS"))
+        && let Some(contents) = dir.parent().filter(|p| p.file_name() == Some(std::ffi::OsStr::new("Contents")))
+        && let Some(bundle) = contents.parent().filter(|p| p.extension() == Some(std::ffi::OsStr::new("app")))
+    {
+        return bundle.parent();
+    }
+    Some(dir)
+}
+
+fn has_xlings_marker(exe: &Path) -> bool {
+    install_root(exe).is_some_and(|root| root.join(".xpkg-install.json").is_file() || root.join(".xpkg.lua").is_file())
+}
+
+/// Whether `exe` lives inside an xlings package payload (`.xpkg-install.json` or `.xpkg.lua`
+/// beside the installed app). Package-managed installs disable in-app self-updates so xlings
+/// stays the single source of truth for versions and cleanup.
+pub fn is_xlings_managed(exe: &Path) -> bool {
+    if has_xlings_marker(exe) {
+        return true;
+    }
+    std::fs::canonicalize(exe).ok().is_some_and(|real| real != exe && has_xlings_marker(&real))
+}
+
+pub fn managed_by_xlings() -> bool {
+    std::env::current_exe().ok().is_some_and(|exe| is_xlings_managed(&exe))
+}
+
 /// The update source the settings pick (`auto` follows the app's locale, then the system's).
 pub fn configured_source(state: &AppState) -> UpdateSource {
     let settings = state.global_settings.effective();
@@ -663,6 +700,11 @@ async fn run_detached_install(app: AppHandle, id: u64, source: UpdateSource, req
                     let exe = tauri::utils::platform::current_exe()?;
                     return ide_tools::portable_update::install(&exe, &bytes);
                 }
+                #[cfg(target_os = "linux")]
+                if installs_linux_tarball(std::env::consts::OS, tauri::utils::platform::bundle_type()) {
+                    let exe = tauri::utils::platform::current_exe()?;
+                    return ide_tools::tarball_update::install(&exe, &bytes);
+                }
                 if installs_rpm(std::env::consts::OS, tauri::utils::platform::bundle_type()) {
                     return install_rpm(&bytes);
                 }
@@ -771,6 +813,48 @@ mod tests {
                 assert_eq!(portable_target(os, arch, None), None);
             }
         }
+    }
+
+    #[test]
+    fn linux_unpacked_builds_use_tarball_updates() {
+        use tauri::utils::config::BundleType;
+        assert!(installs_linux_tarball("linux", None));
+        assert!(!installs_linux_tarball("linux", Some(BundleType::Deb)));
+        assert!(!installs_linux_tarball("linux", Some(BundleType::Rpm)));
+        assert!(!installs_linux_tarball("linux", Some(BundleType::AppImage)));
+        assert!(!installs_linux_tarball("macos", None));
+    }
+
+    #[test]
+    fn detects_xlings_managed_installs_across_desktop_layouts() {
+        let dir = tempfile::tempdir().unwrap();
+        let flat_exe = dir.path().join("openidea");
+        std::fs::write(&flat_exe, b"bin").unwrap();
+        assert!(!is_xlings_managed(&flat_exe));
+
+        let marker = dir.path().join(".xpkg-install.json");
+        std::fs::write(&marker, b"{}").unwrap();
+        assert!(is_xlings_managed(&flat_exe));
+
+        let mac_app = dir.path().join("OpenIDEA MCPP Edition.app");
+        let mac_exe = mac_app.join("Contents/MacOS/openidea");
+        std::fs::create_dir_all(mac_exe.parent().unwrap()).unwrap();
+        std::fs::write(&mac_exe, b"bin").unwrap();
+        assert!(is_xlings_managed(&mac_exe));
+
+        #[cfg(unix)]
+        {
+            let apps = tempfile::tempdir().unwrap();
+            let link = apps.path().join("OpenIDEA MCPP Edition.app");
+            std::os::unix::fs::symlink(&mac_app, &link).unwrap();
+            assert!(is_xlings_managed(&link.join("Contents/MacOS/openidea")));
+        }
+
+        std::fs::remove_file(&marker).unwrap();
+        assert!(!is_xlings_managed(&mac_exe));
+
+        std::fs::write(dir.path().join(".xpkg.lua"), b"-- pkg").unwrap();
+        assert!(is_xlings_managed(&mac_exe));
     }
 
     #[test]

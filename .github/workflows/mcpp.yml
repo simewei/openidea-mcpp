@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 发布当前 main 的 Windows x64 安装程序和 macOS Apple Silicon DMG
+        description: 发布当前 main 的全平台安装包（Windows x64/ARM64、macOS ARM64、Linux x86_64/ARM64）与更新清单
         type: boolean
         default: false
 
@@ -42,6 +42,7 @@ jobs:
       - run: pnpm build
       - run: cargo test --locked -p ide-dap --lib "session::tests::"
       - run: cargo test --locked -p ide-run --lib mcpp
+      - run: cargo test --locked -p ide-tools --lib tarball_update
       - run: cargo test --locked -p ide-host --test mcpp
 
   desktop:
@@ -54,9 +55,13 @@ jobs:
       matrix:
         include:
           - { platform: windows-x64, runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: windows-arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
           - { platform: macos-aarch64, runner: macos-latest, target: aarch64-apple-darwin }
+          - { platform: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { platform: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
     env:
       OPENIDEA_BUILD: ${{ github.sha }}
+      CARGO_INCREMENTAL: 0
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
       CARGO_PROFILE_RELEASE_OPT_LEVEL: 2
@@ -73,12 +78,29 @@ jobs:
         with: { toolchain: stable, targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { key: "mcpp-${{ matrix.target }}", cache-on-failure: true }
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xvfb
       - run: pnpm install --frozen-lockfile
+      - if: matrix.platform == 'windows-arm64'
+        run: |
+          if ((node -p "process.arch") -ne "arm64") { throw "Expected ARM64 Node" }
       - run: node .github/scripts/mcpp-release.mjs
         env:
           MCPP_REQUIRE_UPDATER_SIGNATURE: ${{ inputs.publish && '1' || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - if: runner.os == 'Linux'
+        name: Check extracted Linux desktop
+        run: |
+          mkdir -p target/check-linux
+          tar -xzf release-assets/*.tar.gz -C target/check-linux
+          cd target/check-linux/openidea-mcpp
+          ./openidea --cli --version
+          ./mcpp/bin/mcpp-ide --version
+          ./mcpp/bin/mcppls --version
+          test -s share/icons/hicolor/scalable/apps/openidea-mcpp.svg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mcpp-${{ matrix.platform }}
@@ -109,13 +131,19 @@ jobs:
           set -euo pipefail
           version=$(jq -r .version src-tauri/tauri.conf.json)
           tag="mcpp-v$version"
-          win="artifacts/OpenIDEA-MCPP-$version-windows-x64-setup.exe"
-          win_sig="$win.sig"
+          win_x64="artifacts/OpenIDEA-MCPP-$version-windows-x64-setup.exe"
+          win_x64_sig="$win_x64.sig"
+          win_arm64="artifacts/OpenIDEA-MCPP-$version-windows-arm64-setup.exe"
+          win_arm64_sig="$win_arm64.sig"
           mac_dmg="artifacts/OpenIDEA-MCPP-$version-macos-aarch64.dmg"
           mac_tar="artifacts/OpenIDEA-MCPP-$version-macos-aarch64.app.tar.gz"
           mac_sig="$mac_tar.sig"
+          linux_x64="artifacts/OpenIDEA-MCPP-$version-linux-x86_64.tar.gz"
+          linux_x64_sig="$linux_x64.sig"
+          linux_arm64="artifacts/OpenIDEA-MCPP-$version-linux-aarch64.tar.gz"
+          linux_arm64_sig="$linux_arm64.sig"
           manifest="artifacts/latest.json"
-          for file in "$win" "$win_sig" "$mac_dmg" "$mac_tar" "$mac_sig"; do
+          for file in "$win_x64" "$win_x64_sig" "$win_arm64" "$win_arm64_sig" "$mac_dmg" "$mac_tar" "$mac_sig" "$linux_x64" "$linux_x64_sig" "$linux_arm64" "$linux_arm64_sig"; do
             test -s "$file" || { echo "::error::missing release asset: $file"; exit 1; }
           done
           node .github/scripts/mcpp-updater-manifest.mjs \
@@ -123,9 +151,14 @@ jobs:
             --tag "$tag" \
             --repo "$GITHUB_REPOSITORY" \
             --mac-sig "$mac_sig" \
-            --win-sig "$win_sig" \
+            --win-x64-sig "$win_x64_sig" \
+            --win-arm64-sig "$win_arm64_sig" \
+            --linux-x64-sig "$linux_x64_sig" \
+            --linux-arm64-sig "$linux_arm64_sig" \
             --notes-file .github/mcpp-release.md \
             --out "$manifest"
           test -s "$manifest"
-          gh release create "$tag" "$win" "$mac_dmg" "$mac_tar" "$manifest" --target "$GITHUB_SHA" --latest \
+          gh release create "$tag" \
+            "$win_x64" "$win_arm64" "$mac_dmg" "$mac_tar" "$linux_x64" "$linux_arm64" "$manifest" \
+            --target "$GITHUB_SHA" --latest \
             --title "OpenIDEA MCPP Edition $version" --notes-file .github/mcpp-release.md

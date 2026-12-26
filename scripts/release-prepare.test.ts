@@ -8,6 +8,7 @@ import {
   apiVersion,
   cargoVersion,
   compare,
+  nextDateVersion,
   parseVersion,
   setCargoVersion,
   setJsonVersion,
@@ -58,6 +59,12 @@ describe("versions", () => {
       expect(compare(ordered[i - 1]!, ordered[i]!)).toBeLessThan(0);
       expect(compare(ordered[i]!, ordered[i]!)).toBe(0);
     }
+  });
+
+  it("computes the next YYYY.M.D-x version for a calendar day", () => {
+    const day = new Date(2026, 11, 27, 10, 0, 0);
+    expect(nextDateVersion(["2026.12.26-1"], day)).toBe("2026.12.27-1");
+    expect(nextDateVersion(["mcpp-v2026.12.27-1", "2026.12.27-2", "2026.12.26-9"], day)).toBe("2026.12.27-3");
   });
 
   it("changes only the workspace version in Cargo.toml", () => {

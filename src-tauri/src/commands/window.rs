@@ -663,11 +663,14 @@ pub(crate) fn update_endpoint_env() -> Option<String> {
     std::env::var("OPENIDEA_UPDATE_ENDPOINT").ok().filter(|s| !s.trim().is_empty())
 }
 
-/// Whether an update endpoint is configured: `plugins.updater.endpoints` in
-/// tauri.conf.json, or the `OPENIDEA_UPDATE_ENDPOINT` environment variable. Empty by
-/// default, and "Check for Updates…" is hidden then.
+/// Whether in-app updates are enabled: `OPENIDEA_UPDATE_ENDPOINT` always enables them for
+/// local verification; otherwise `plugins.updater.endpoints` must be non-empty and the app
+/// must not be managed inside an xlings package store.
 pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
-    !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
+    if update_endpoint_env().is_some() {
+        return true;
+    }
+    !config_endpoints(app).is_empty() && !crate::updates::managed_by_xlings()
 }
 
 fn config_endpoints<R: tauri::Runtime>(app: &AppHandle<R>) -> Vec<String> {

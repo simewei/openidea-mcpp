@@ -30,6 +30,8 @@ mod process;
 pub mod registry;
 pub mod server;
 pub mod sources;
+#[cfg(any(target_os = "linux", test))]
+pub mod tarball_update;
 pub mod vue;
 
 use ide_core::error::ErrorKind;
@@ -159,6 +161,15 @@ pub fn python_lib_dir(tools_root: &Path, name: &str) -> PathBuf {
 /// so a `PATH` computed at startup also covers tools installed later).
 pub fn tools_bin_dirs(app_data: &Path) -> Vec<PathBuf> {
     let dirs = bin_dirs_in(&tools_dir(app_data), Platform::current());
+    #[cfg(target_os = "linux")]
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let bin = dir.join("mcpp/bin");
+        if bin.join("mcppls").is_file() && bin.join("mcpp-ide").is_file() {
+            return std::iter::once(bin).chain(dirs).collect();
+        }
+    }
     #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe()
         && let Some(install) = exe.parent()

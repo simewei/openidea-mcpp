@@ -3,8 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { join, resolve } from "node:path";
 
 const mac = process.platform === "darwin" && process.arch === "arm64";
-if (!mac && !(process.platform === "win32" && process.arch === "x64")) throw Error("Unsupported release platform");
-const target = mac ? "aarch64-apple-darwin" : "x86_64-pc-windows-msvc";
+const linux = process.platform === "linux" && ["x64", "arm64"].includes(process.arch);
+const win = process.platform === "win32" && ["x64", "arm64"].includes(process.arch);
+if (!mac && !linux && !win) throw Error("Unsupported release platform");
+const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+const target = linux ? arch + "-unknown-linux-gnu" : mac ? "aarch64-apple-darwin" : arch + "-pc-windows-msvc";
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, { stdio: "inherit", ...options });
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const { version, bundle, plugins } = read("src-tauri/tauri.conf.json");
@@ -50,8 +53,8 @@ for (const [folder, url] of [
 }
 for (const file of ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"]) copyFileSync(file, service(file));
 const payload = read(service("payload/payload.json"));
-const runner = payload.platforms[mac ? "darwin-arm64" : "win32-x64"].runner;
-if (mac) {
+const runner = payload.platforms[linux ? "linux-" + process.arch : mac ? "darwin-arm64" : "win32-x64"].runner;
+if (mac || linux) {
   for (const [name, command] of [
     ["mcpp-ide", '"$base/backend/bin/mcpp-ide"'],
     ["mcppls", '"$base/payload/' + runner + '" "$base/payload/' + payload.server.path + '"'],
@@ -67,8 +70,8 @@ if (mac) {
 }
 function checkServices(base) {
   for (const [tool, expected] of [
-    [mac ? "bin/mcpp-ide" : "backend/bin/mcpp-ide.exe", "mcpp-ide 1.6.0"],
-    [mac ? "bin/mcppls" : "bin/mcppls.exe", "0.25.0"],
+    [mac || linux ? "bin/mcpp-ide" : "backend/bin/mcpp-ide.exe", "mcpp-ide 1.6.0"],
+    [mac || linux ? "bin/mcppls" : "bin/mcppls.exe", "0.25.0"],
   ]) {
     const result = execFileSync(resolve(base, tool), ["--version"], { encoding: "utf8", timeout: 30000 }).trim();
     if (!result.startsWith(expected)) throw Error(tool + ": " + result);
@@ -81,18 +84,18 @@ const config = {
   identifier: "io.github.simewei.openidea-mcpp",
   bundle: {
     // Windows enables Tauri's updater artifact build when signing so the NSIS binary is patched and signed;
-    // macOS packs and signs the .app.tar.gz after the deep ad-hoc codesign step below.
-    createUpdaterArtifacts: !mac && hasSigningKey,
+    // macOS and Linux pack and sign their tarballs after building below.
+    createUpdaterArtifacts: win && hasSigningKey,
     icon: bundle.icon,
     shortDescription: bundle.shortDescription,
     resources: { "../target/mcpp-desktop/": "mcpp/" },
-    ...(!mac && { windows: { nsis: { template: null } } }),
+    ...(win && { windows: { nsis: { template: null } } }),
   },
 };
 const configFile = resolve("target/mcpp-release.json");
 writeFileSync(configFile, JSON.stringify(config));
-const buildEnv = mac ? { ...process.env } : signEnv;
-if (mac) {
+const buildEnv = win ? signEnv : { ...process.env };
+if (!win) {
   delete buildEnv.TAURI_SIGNING_PRIVATE_KEY;
   delete buildEnv.TAURI_SIGNING_PRIVATE_KEY_PATH;
   delete buildEnv.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
@@ -104,8 +107,7 @@ run(
     "build",
     "--target",
     target,
-    "--bundles",
-    mac ? "app" : "nsis",
+    ...(linux ? ["--no-bundle"] : ["--bundles", mac ? "app" : "nsis"]),
     "--no-sign",
     "--config",
     configFile,
@@ -115,7 +117,24 @@ run(
 const output = "target/" + target + "/release/bundle";
 const dir = "release-assets";
 mkdirSync(dir, { recursive: true });
-const prefix = dir + "/OpenIDEA-MCPP-" + version + (mac ? "-macos-aarch64" : "-windows-x64");
+const base = dir + "/OpenIDEA-MCPP-" + version;
+if (linux) {
+  const root = "target/openidea-mcpp";
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(join(root, "share/icons/hicolor/scalable/apps"), { recursive: true });
+  run("cp", ["-a", stage, join(root, "mcpp")]);
+  run("install", ["-m755", "target/" + target + "/release/openidea", join(root, "openidea")]);
+  copyFileSync(
+    "src-tauri/icons/source/openidea-linux.svg",
+    join(root, "share/icons/hicolor/scalable/apps/openidea-mcpp.svg"),
+  );
+  checkServices(join(root, "mcpp"));
+  const tarball = base + "-linux-" + arch + ".tar.gz";
+  run("tar", ["-czf", resolve(tarball), "-C", "target", "openidea-mcpp"]);
+  if (hasSigningKey) signUpdaterAsset(tarball);
+  process.exit(0);
+}
+const prefix = base + (mac ? "-macos-aarch64" : "-windows-" + process.arch);
 if (mac) {
   const name = productName + ".app";
   const app = output + "/macos/" + name;
@@ -141,7 +160,10 @@ if (mac) {
   const installers = readdirSync(output + "/nsis").filter((n) => n.endsWith("-setup.exe"));
   if (installers.length !== 1) throw Error("Expected one NSIS installer");
   const binary = readFileSync("target/" + target + "/release/openidea.exe");
-  if (binary.readUInt16LE(binary.readUInt32LE(60) + 4) !== 0x8664) throw Error("Expected x64 executable");
+  const expectedMachine = arch === "aarch64" ? 0xaa64 : 0x8664;
+  if (binary.readUInt16LE(binary.readUInt32LE(60) + 4) !== expectedMachine) {
+    throw Error("Unexpected Windows architecture for " + target);
+  }
   const installer = output + "/nsis/" + installers[0];
   const dest = prefix + "-setup.exe";
   copyFileSync(installer, dest);

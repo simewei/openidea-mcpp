@@ -1,6 +1,7 @@
 /**
- * Prepares the release commit: `pnpm release:prepare 2026.12.26-1` sets the app version in
- * Cargo.toml, package.json and src-tauri/tauri.conf.json, refreshes Cargo.lock, and,
+ * Prepares the release commit: `pnpm release:prepare [2026.12.27-1]` sets the app version in
+ * Cargo.toml, package.json and src-tauri/tauri.conf.json (defaulting to today's next
+ * `YYYY.M.D-x` release number when omitted), refreshes Cargo.lock, and,
  * when wit/ carries a newer plugin API than the released snapshot, copies wit/*.wit
  * over sdk/rust/openidea-plugin/tests/api/released/ (the release workflow refuses a
  * tag whose wit/ and snapshot versions differ).
@@ -125,10 +126,33 @@ export function edit(path: string, change: (text: string) => string) {
   writeFileSync(path, after);
 }
 
+/**
+ * Computes today's next `YYYY.M.D-x` version given existing versions/tags (`mcpp-v` or bare).
+ */
+export function nextDateVersion(existing: readonly string[], now = new Date()): string {
+  const prefix = `${now.getFullYear()}.${now.getMonth() + 1}.${now.getDate()}-`;
+  let max = 0;
+  for (const raw of existing) {
+    const clean = raw.trim().replace(/^(?:mcpp-)?v/, "");
+    if (!clean.startsWith(prefix)) continue;
+    const seq = clean.slice(prefix.length);
+    if (/^[1-9]\d*$/.test(seq)) max = Math.max(max, Number(seq));
+  }
+  return `${prefix}${max + 1}`;
+}
+
+function existingReleaseTags(root: string): string[] {
+  const git = spawnSync("git", ["tag", "-l", "mcpp-v*"], { cwd: root, encoding: "utf8" });
+  if (git.status !== 0) return [];
+  return git.stdout.split(/\r?\n/).filter(Boolean);
+}
+
 function main() {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const version = parseVersion(process.argv[2]);
   const current = cargoVersion(readFileSync(join(root, "Cargo.toml"), "utf8"));
+  const arg = process.argv[2];
+  const version =
+    !arg || arg === "--auto" ? nextDateVersion([current, ...existingReleaseTags(root)]) : parseVersion(arg);
   if (compare(version, current) <= 0) throw new Error(`${version} is not newer than the current ${current}`);
 
   edit(join(root, "Cargo.toml"), (text) => setCargoVersion(text, version));

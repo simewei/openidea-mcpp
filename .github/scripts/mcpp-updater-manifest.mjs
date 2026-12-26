@@ -10,7 +10,10 @@ export function buildUpdaterManifest({
   tag,
   repo = "simewei/openidea-mcpp",
   macSig,
-  winSig,
+  winX64Sig,
+  winArm64Sig,
+  linuxX64Sig,
+  linuxArm64Sig,
   notes = "",
   pubDate = new Date().toISOString(),
 }) {
@@ -20,16 +23,26 @@ export function buildUpdaterManifest({
   if (!tag) throw Error("Missing release tag");
   if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) throw Error(`Invalid GitHub repository: ${repo}`);
 
-  const macSignature = macSig.trim();
-  const winSignature = winSig.trim();
-  if (!macSignature) throw Error("Empty macOS updater signature");
-  if (!winSignature) throw Error("Empty Windows updater signature");
+  const requireSig = (label, value) => {
+    const trimmed = String(value ?? "").trim();
+    if (!trimmed) throw Error(`Empty ${label} updater signature`);
+    return trimmed;
+  };
 
   const baseUrl = `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}`;
-  const macAsset = `OpenIDEA-MCPP-${version}-macos-aarch64.app.tar.gz`;
-  const winAsset = `OpenIDEA-MCPP-${version}-windows-x64-setup.exe`;
-  const macEntry = { signature: macSignature, url: `${baseUrl}/${encodeURIComponent(macAsset)}` };
-  const winEntry = { signature: winSignature, url: `${baseUrl}/${encodeURIComponent(winAsset)}` };
+  const entry = (asset, signature) => ({ signature, url: `${baseUrl}/${encodeURIComponent(asset)}` });
+
+  const macEntry = entry(`OpenIDEA-MCPP-${version}-macos-aarch64.app.tar.gz`, requireSig("macOS", macSig));
+  const winX64Entry = entry(`OpenIDEA-MCPP-${version}-windows-x64-setup.exe`, requireSig("Windows x64", winX64Sig));
+  const winArm64Entry = entry(
+    `OpenIDEA-MCPP-${version}-windows-arm64-setup.exe`,
+    requireSig("Windows arm64", winArm64Sig),
+  );
+  const linuxX64Entry = entry(`OpenIDEA-MCPP-${version}-linux-x86_64.tar.gz`, requireSig("Linux x86_64", linuxX64Sig));
+  const linuxArm64Entry = entry(
+    `OpenIDEA-MCPP-${version}-linux-aarch64.tar.gz`,
+    requireSig("Linux aarch64", linuxArm64Sig),
+  );
   const body = notes.trim();
 
   return {
@@ -39,8 +52,12 @@ export function buildUpdaterManifest({
     platforms: {
       "darwin-aarch64": macEntry,
       "darwin-aarch64-app": macEntry,
-      "windows-x86_64": winEntry,
-      "windows-x86_64-nsis": winEntry,
+      "windows-x86_64": winX64Entry,
+      "windows-x86_64-nsis": winX64Entry,
+      "windows-aarch64": winArm64Entry,
+      "windows-aarch64-nsis": winArm64Entry,
+      "linux-x86_64": linuxX64Entry,
+      "linux-aarch64": linuxArm64Entry,
     },
   };
 }
@@ -61,15 +78,17 @@ function main() {
   const version = args.version;
   const tag = args.tag ?? `mcpp-v${version}`;
   const repo = args.repo || "simewei/openidea-mcpp";
-  const macSig = readFileSync(resolve(args["mac-sig"]), "utf8");
-  const winSig = readFileSync(resolve(args["win-sig"]), "utf8");
+  const readSig = (flag) => readFileSync(resolve(args[flag]), "utf8");
   const notes = args["notes-file"] ? readFileSync(resolve(args["notes-file"]), "utf8") : "";
   const manifest = buildUpdaterManifest({
     version,
     tag,
     repo,
-    macSig,
-    winSig,
+    macSig: readSig("mac-sig"),
+    winX64Sig: readSig("win-x64-sig"),
+    winArm64Sig: readSig("win-arm64-sig"),
+    linuxX64Sig: readSig("linux-x64-sig"),
+    linuxArm64Sig: readSig("linux-arm64-sig"),
     notes,
     ...(args["pub-date"] ? { pubDate: args["pub-date"] } : {}),
   });
