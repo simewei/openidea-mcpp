@@ -10,6 +10,7 @@ import { call, commands } from "@/platform/ipc";
 import { structure, type Locals, type LocalSymbol, type NodeAt } from "@/editor/structure";
 import { comparePos, rangeContains, rangeToOffsets } from "./positions";
 import { isJvmLanguage, narrowByImports, packageOf } from "./jvmImports";
+import { mcppScope, mcppMemberFor, useMcppMembers } from "@/platform/mcppWorkspace";
 import { tx } from "@/platform/i18n";
 import { charAround } from "@/platform/codePoints";
 
@@ -101,7 +102,7 @@ function extensionOf(path: string): string {
 const FAMILIES: readonly string[][] = [
   ["java", "kt", "kts", "scala", "groovy"],
   ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "vue", "svelte"],
-  ["c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx", "m", "mm"],
+  ["c", "h", "cc", "cpp", "cxx", "c++", "cppm", "ixx", "mpp", "hpp", "hh", "hxx", "m", "mm"],
   ["py", "pyi"],
   ["rb", "rake"],
   ["ex", "exs"],
@@ -176,9 +177,18 @@ export async function projectIndexDefinitions(
   role: UsageRole,
   definitionsOnly = false,
 ): Promise<DeclarationTarget[]> {
+  const project = useMcppMembers.getState().project;
+  const member = project && mcppMemberFor(path, project);
+  const scope =
+    member && member.state === "ready" && member.workspaceRoot && compatibleFiles("main.cpp", path)
+      ? mcppScope(member.root, path)
+      : null;
   const matches = await call(commands.findSymbols(name, "all", SYMBOL_LIMIT));
   const symbols = filterSymbols(matches, name, role).filter(
-    (s) => (!definitionsOnly || s.definition) && compatibleFiles(path, s.path),
+    (s) =>
+      (!definitionsOnly || s.definition) &&
+      compatibleFiles(path, s.path) &&
+      (!scope || scope.visible.has(mcppMemberFor(s.path, project)?.root ?? "")),
   );
   return rankTargets(
     symbols.map((s) => ({

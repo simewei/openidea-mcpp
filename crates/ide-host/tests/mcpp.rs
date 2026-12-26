@@ -701,7 +701,11 @@ async fn shared_mcpp_results_match_declared_package_outputs_even_with_a_common_c
     for name in ["a", "b", "extra"] {
         let member = root.join("apps").join(name);
         fs::create_dir_all(&member).unwrap();
-        fs::write(member.join("mcpp.toml"), format!("[package]\nname='{name}'\n[dependencies]\nutil='2'")).unwrap();
+        fs::write(
+            member.join("mcpp.toml"),
+            format!("[package]\nname='{name}'\nnamespace='example'\n[dependencies]\nutil='2'"),
+        )
+        .unwrap();
         fs::write(member.join("build.mcpp"), "").unwrap();
         let dir = output.join("bin").join(name);
         fs::create_dir_all(&dir).unwrap();
@@ -711,7 +715,7 @@ async fn shared_mcpp_results_match_declared_package_outputs_even_with_a_common_c
             artifacts.push(json!({"kind":"bin","name":bin,"path":path,"launch":{"cwd":root}}));
         }
     }
-    let steps = "# mcpp steps v2\t6\tdev\nP\ta\t1\t0\t2\ta\tv1 (apps/a)\tproject\nP\textra\t1\t0\t2\textra\tv1 (apps/extra)\tproject\nP\tb\t1\t0\t2\tb\tv1 (apps/b)\tproject\nO\t0\t1\tbin/a/app\nO\t0\t2\tbin/a/a\nO\t1\t3\tbin/extra/app\nO\t1\t4\tbin/extra/extra\nO\t2\t5\tbin/b/app\nO\t2\t6\tbin/b/b";
+    let steps = "# mcpp steps v2\t6\tdev\nP\texample.a\t1\t0\t2\ta\tv1 (apps/a)\tproject\nP\textra\t1\t0\t2\textra\tv1 (apps/extra)\tproject\nP\tb\t1\t0\t2\tb\tv1 (apps/b)\tproject\nO\t0\t1\tbin/a/app\nO\t0\t2\tbin/a/a\nO\t1\t3\tbin/extra/app\nO\t1\t4\tbin/extra/extra\nO\t2\t5\tbin/b/app\nO\t2\t6\tbin/b/b";
     fs::write(plan.join("steps.tsv"), steps).unwrap();
     let pointer = root.join("target/.last-result.json");
     let file = plan.join("result.json");

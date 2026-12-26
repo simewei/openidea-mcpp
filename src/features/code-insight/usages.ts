@@ -300,8 +300,9 @@ export async function fetchUsages(
   // Names the server doesn't connect (pytest fixtures): their provider answers instead.
   const contributed = await contributedUsages({ doc: c.doc, path: c.path, pos: { line: c.line, col: c.col } }, request);
   if (contributed) {
-    const lines = await readManyFileLines(contributed.map((l) => l.path));
-    return { groups: groupUsages(contributed, lines, []), note: null, librariesSkipped: false };
+    const answer = Array.isArray(contributed) ? { locations: contributed, note: null } : contributed;
+    const lines = await readManyFileLines(answer.locations.map((l) => l.path));
+    return { groups: groupUsages(answer.locations, lines, []), note: answer.note, librariesSkipped: false };
   }
   let settled = false;
   // Partial results repeat those found before: lines read from disk are kept for the search.
@@ -677,7 +678,7 @@ async function runPopupSearch(c: CaretContext, libraries: boolean, widenable: bo
             .map((g) => ({ ...g, usages: filterUsageAccess(g.usages, ALL_ACCESS, fileSet, roots) }))
             .filter((g) => g.usages.length > 0);
     const total = usageCount(inSet);
-    if (shown || reopened || total > 1) {
+    if (shown || reopened || total > 1 || (total === 1 && note)) {
       if (!early && !reopened)
         useUsagesPopup.setState({ open: true, anchor: caretPoint(true, c.view ?? undefined), symbol: c.word });
       useUsagesPopup.setState({ groups, note, loading: false, scope });

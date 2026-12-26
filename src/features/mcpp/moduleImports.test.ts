@@ -1,4 +1,7 @@
 import { setDiagnostics } from "@codemirror/lint";
+import { CompletionContext, type CompletionSource } from "@codemirror/autocomplete";
+import { useProject } from "@/platform/project";
+import { useMcppMembers } from "@/platform/mcppWorkspace";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { contributedIntentionsAsync, contributedQuickFixes, editorContributions } from "@/editor/api";
@@ -62,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   view?.destroy();
   dispose();
+  useProject.setState({ project: null });
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -185,4 +189,72 @@ it("ignores unrelated errors", async () => {
   open(body, "bonus", "Too few arguments to function call");
   expect(await fixes()).toEqual([]);
   expect(commands.findSymbolsNamed).not.toHaveBeenCalled();
+});
+
+function dependency(reexport: string) {
+  useProject.setState({ project: { root: "/app", trusted: true } as never });
+  useMcppMembers.setState({
+    project: "/app",
+    members: [
+      { root: "/app", workspaceRoot: "/app", state: "ready", name: "app", dependencies: ["/app/lib"] },
+      { root: "/app/lib", workspaceRoot: "/app", state: "ready", name: "lib" },
+      { root: "/app/other", workspaceRoot: "/app", state: "ready", name: "other" },
+    ],
+  });
+  const part = "/app/lib/detail.cppm",
+    primary = "/app/lib/api.cppm";
+  const rows = [
+    { name: "score", role: "module-interface", path: primary },
+    { name: "score:detail", role: "module-partition-interface", path: part },
+    { name: "other", role: "module-interface", path: "/app/other/api.cppm" },
+  ];
+  const symbols = [part, "/app/other/api.cppm"].map((path) => ({
+    name: "bonus",
+    path,
+    kind: "function" as const,
+    container: null,
+    relPath: path,
+    definition: true,
+    score: 0,
+    indices: [],
+    range: { start: { line: 1, col: 11 }, end: { line: 1, col: 16 } },
+  }));
+  vi.mocked(commands.findSymbolsNamed).mockResolvedValue({ status: "ok", data: symbols });
+  vi.spyOn(commands, "findSymbols").mockResolvedValue({ status: "ok", data: symbols });
+  vi.mocked(commands.mcppModuleGraph).mockResolvedValue({ status: "ok", data: JSON.stringify(rows) });
+  vi.mocked(readManyFileLines).mockResolvedValue(
+    new Map([
+      [primary, ["export module score;", reexport]],
+      [part, ["export module score:detail;", "export int bonus(int n);"]],
+      ["/app/other/api.cppm", ["export module other;", "export int bonus(int n);"]],
+    ]),
+  );
+}
+it("offers only the public primary module for an exported dependency partition", async () => {
+  dependency("export import :detail;");
+  open(body);
+  const options = await fixes();
+  expect(options.map((f) => f.id)).toEqual(["mcpp.import:score"]);
+  options[0]!.run();
+  expect(view.state.doc.toString()).toBe("import score;\n" + body);
+});
+it.each(["import :detail;", "// export import :detail;", "export import :different;"])(
+  "does not expose a private partition through %s",
+  async (line) => {
+    dependency(line);
+    open(body);
+    expect(await fixes()).toEqual([]);
+  },
+);
+it("inserts the primary import and completes the identifier in a single change", async () => {
+  dependency("export import :detail;");
+  const from = open("int main() { return bon; }", "bon");
+  const pos = from + 3;
+  const source = view.state.languageDataAt<CompletionSource>("openideaCompletion", pos)[0]!;
+  const result = await source(new CompletionContext(view.state, pos, true, view));
+  const option = result!.options[0]!;
+  expect(option.detail).toBe("import score;");
+  if (typeof option.apply !== "function") throw Error("missing completion edit");
+  option.apply(view, option, from, pos);
+  expect(view.state.doc.toString()).toBe("import score;\nint main() { return bonus; }");
 });

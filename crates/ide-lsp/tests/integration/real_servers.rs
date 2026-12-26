@@ -112,6 +112,7 @@ async fn mcpp_imports_a_path_dependency_before_the_first_build() {
     )
     .unwrap();
     std::fs::write(lib.join("mcpp.toml"), "[package]\nname='mathkit'\nnamespace='test'\nversion='0.1.0'\n").unwrap();
+    std::fs::write(root.join("src/unrelated.cpp"), "int bonus(int n) { return n*2; }\n").unwrap();
     let interface = lib.join("src/score.cppm");
     std::fs::write(&interface, "export module score;\nexport int bonus(int n) { return n+1; }\n").unwrap();
     let path = root.join("src/main.cpp");
@@ -191,7 +192,12 @@ async fn mcpp_build_script_combines_unsaved_cpp_diagnostics_semantics_and_rules(
     retry("namespace and function tokens", Duration::from_secs(10), || async {
         let tokens = mgr.semantic_tokens(doc).await.ok()??;
         let has = |col, kind: &str| {
-            tokens.data.chunks_exact(5).any(|t| t[0] == 2 && t[1] == col && tokens.token_types[t[3] as usize] == kind)
+            tokens
+                .data
+                .as_chunks::<5>()
+                .0
+                .iter()
+                .any(|t| t[0] == 2 && t[1] == col && tokens.token_types[t[3] as usize] == kind)
         };
         (has(4, "namespace") && has(10, "function")).then_some(())
     })

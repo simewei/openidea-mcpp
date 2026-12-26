@@ -13,7 +13,8 @@ export interface UsageQuery {
 }
 
 /** Usages of the symbol at `query`, or null when the provider doesn't own that position. */
-type UsageProvider = (query: UsageQuery, request: RequestId) => Promise<Location[] | null>;
+type UsageAnswer = Location[] | { locations: Location[]; note: string | null };
+type UsageProvider = (query: UsageQuery, request: RequestId) => Promise<UsageAnswer | null>;
 
 export interface ContributedRename {
   /** The name being renamed, in the editor's document. */
@@ -40,7 +41,7 @@ export function registerRenameProvider(provider: RenameProvider): () => void {
   return () => void renameProviders.delete(provider);
 }
 
-export async function contributedUsages(query: UsageQuery, request: RequestId): Promise<Location[] | null> {
+export async function contributedUsages(query: UsageQuery, request: RequestId): Promise<UsageAnswer | null> {
   for (const provider of usageProviders) {
     // oxlint-disable-next-line no-await-in-loop -- first owner wins
     const found = await provider(query, request).catch(() => null);

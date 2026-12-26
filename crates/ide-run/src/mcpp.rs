@@ -30,6 +30,12 @@ pub struct McppMember {
     pub workspace_root: Option<IpcPath>,
     pub name: String,
     pub state: McppMemberState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub dependencies: Option<Vec<IpcPath>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub dev_dependencies: Option<Vec<IpcPath>>,
 }
 
 fn manifest(dir: &Path) -> Option<toml::Table> {
@@ -75,7 +81,52 @@ fn member(
         Some(_) => McppMemberState::Ready,
         None => McppMemberState::Missing,
     });
-    McppMember { root: dir.into(), workspace_root: workspace.map(Into::into), name, state }
+    McppMember {
+        root: dir.into(),
+        workspace_root: workspace.map(Into::into),
+        name,
+        state,
+        dependencies: None,
+        dev_dependencies: None,
+    }
+}
+
+// MCPP workspace §3: inherited paths are relative to the declaring root.
+// Keep paths only for ready members. A matching package name alone is not a dependency.
+fn link_dependencies(member: &mut McppMember, table: &toml::Table, workspace: &Path, shared: &toml::Table) {
+    if member.state != McppMemberState::Ready {
+        return;
+    }
+    let defaults = shared.get("workspace").and_then(|w| w.get("dependencies"));
+    for (section, slot) in
+        [("dependencies", &mut member.dependencies), ("dev-dependencies", &mut member.dev_dependencies)]
+    {
+        let Some(entries) = table.get(section).and_then(toml::Value::as_table) else { continue };
+        let mut pending: Vec<_> = entries.iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        while let Some((name, entry)) = pending.pop() {
+            let Some(declaration) = entry.as_table() else { continue };
+            let inherited = declaration.get("workspace").and_then(toml::Value::as_bool) == Some(true);
+            let (base, source) = if inherited {
+                let Some(dep) =
+                    defaults.and_then(|d| d.get(&name).or_else(|| name.split('.').try_fold(d, |v, k| v.get(k))))
+                else {
+                    continue;
+                };
+                (workspace, dep)
+            } else {
+                (member.root.as_ref(), entry)
+            };
+            if let Some(path) = source.get("path").and_then(toml::Value::as_str) {
+                let dir = project_roots::resolve(base, Path::new(path));
+                if dir.starts_with(workspace) && dir != member.root.0 {
+                    slot.get_or_insert_with(Vec::new).push(dir.into());
+                }
+            } else if !inherited {
+                pending
+                    .extend(declaration.iter().filter(|(_, v)| v.is_table()).map(|(k, v)| (format!("{name}.{k}"), v)));
+            }
+        }
+    }
 }
 
 /// MCPP 2026.12: explicit paths are relative to the declaring manifest, not to the IDE window.
@@ -92,7 +143,10 @@ fn workspace_members(
         return;
     };
     let root_state = (!table.contains_key("package")).then_some(VirtualRoot);
-    out.push(member(dir.to_owned(), Some(dir), Some(table), root_state));
+    let start = out.len();
+    let mut root = member(dir.to_owned(), Some(dir), Some(table), root_state);
+    link_dependencies(&mut root, table, dir, table);
+    out.push(root);
     let mut seen = HashSet::from([dir.to_owned()]);
     for item in paths {
         let Some(raw) = item.as_str().filter(|s| !s.trim().is_empty()) else {
@@ -119,7 +173,20 @@ fn workspace_members(
             data = manifest(&path);
             (!data.as_ref().is_some_and(|t| t.get("package").is_some_and(toml::Value::is_table))).then_some(Invalid)
         };
-        out.push(member(path, Some(dir), data.as_ref(), issue));
+        let mut row = member(path, Some(dir), data.as_ref(), issue);
+        if let Some(package) = &data {
+            link_dependencies(&mut row, package, dir, table);
+        }
+        out.push(row);
+    }
+    let rows = &mut out[start..];
+    let ready: HashSet<_> = rows.iter().filter(|m| m.state == Ready).map(|m| m.root.clone()).collect();
+    for row in rows {
+        for paths in [&mut row.dependencies, &mut row.dev_dependencies].into_iter().flatten() {
+            paths.retain(|path| ready.contains(path));
+            paths.sort();
+            paths.dedup();
+        }
     }
 }
 
@@ -189,6 +256,24 @@ mod tests {
             assert_eq!(test.cwd.as_deref(), Some(root.join(path).as_path()));
             assert_eq!(test.extras.params["mcppWorkspace"], ide_core::ipc_path::to_ipc(root));
         }
+    }
+
+    #[test]
+    fn mcpp_paths_resolve_in_the_declaring_manifest_and_stay_inside_ready_members() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for dir in ["app", "shared", "local", "tests", "unlisted"] {
+            package(&root.join(dir));
+        }
+        fs::write(
+            root.join("mcpp.toml"),
+            "[workspace]\nmembers=['app','shared','local','tests']\n[workspace.dependencies]\nlib.core={path='shared'}",
+        )
+        .unwrap();
+        fs::write(root.join("app/mcpp.toml"),"[package]\nname='app'\n[dependencies]\nlib.core.workspace=true\nlib.tools={path='../local'}\nother={path='../unlisted'}\n[dev-dependencies]\nlib.check={path='../tests'}").unwrap();
+        let rows = members(root, &|_| false);
+        assert_eq!(rows[1].dependencies, Some(vec![root.join("local").into(), root.join("shared").into()]));
+        assert_eq!(rows[1].dev_dependencies, Some(vec![root.join("tests").into()]));
     }
 
     #[test]

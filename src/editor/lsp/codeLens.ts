@@ -38,6 +38,7 @@ import {
   type RequestId,
   type SymbolKind,
 } from "@/platform/ipc";
+import { mcppMemberFor } from "@/platform/mcppWorkspace";
 import { useProject } from "@/platform/project";
 import { debounce, docOf, isUnavailable, lspDoc, lspRequest } from "./lsp";
 import { dedupeLocations } from "./navigation";
@@ -463,7 +464,10 @@ class UsagesLensPlugin {
         .filter((t) => t.line >= firstLine && t.line <= lastLine)
         .slice(0, MAX_PER_PASS);
       const key = (t: LensTarget) => `${t.line}:${t.col}:${t.name}`;
-      const todo = usages
+      // A module's background count omits unopened consumers. Run the wider query on click.
+      const moduleUsages = doc.language === "cpp" && /\.(?:cppm|ixx|mpp)$/i.test(doc.path)
+        && mcppMemberFor(doc.path, useProject.getState().project?.root ?? "")?.state === "ready";
+      const todo = usages && !moduleUsages
         ? visible.filter(
             (t) =>
               !this.cache.has(key(t)) &&
@@ -569,7 +573,7 @@ class UsagesLensPlugin {
             run: toggleAnnotations,
           });
         const n = usages ? this.cache.get(key(t)) : undefined;
-        if (n !== undefined) {
+        if (n !== undefined || (moduleUsages && usages)) {
           if (n === 0 && !allowNoUsages) continue;
           const run: NonNullable<CodeLens["run"]> = (v) => {
             const current = v.state.facet(codeLenses).find((l) => l.run === run);
@@ -577,7 +581,7 @@ class UsagesLensPlugin {
           };
           lenses.push({
             pos: offset,
-            title: usagesLabel(n),
+            title: moduleUsages ? tx("Find Usages") : usagesLabel(n!),
             tooltip: tx`Show usages of ${t.name}`,
             order: 10,
             kind: "usages",

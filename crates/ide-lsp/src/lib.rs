@@ -2900,6 +2900,24 @@ impl LspManager {
         let (method, cap, feature) = goto_method(kind);
         let (snap, targets) = self.doc_targets_impl(doc, feature, |c| c.has(cap), restore).await?;
         let result = self.goto_in(&snap, &targets, method, pos, None, None).await;
+        // clangd's background index may choose a same-named definition in another
+        // translation unit over the declaration actually imported by this file.
+        if kind == GotoKind::Definition
+            && let [target] = targets.as_slice()
+            && target.server.name == "mcppls"
+            && target.caps().has("declarationProvider")
+            && result.as_ref().is_ok_and(|locations| match locations.as_slice() {
+                [] => true,
+                [location] => location.path.starts_with(&target.server.root) && location.path != snap.path,
+                _ => false,
+            })
+            && let Ok(declarations) = self.goto_in(&snap, &targets, "textDocument/declaration", pos, None, None).await
+            && let [declaration] = declarations.as_slice()
+            && !declaration.path.starts_with(&target.server.root)
+            && matches!(declaration.path.extension().and_then(|s| s.to_str()), Some("cppm" | "ixx" | "mpp"))
+        {
+            return Ok(declarations);
+        }
         // JDT's selection-based definition can name the functional interface method for an
         // inherited method reference. Ask the Java binding command when that is what came back,
         // when the caret is on a method reference, or when the server found no target at all.

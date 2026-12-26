@@ -1872,7 +1872,7 @@ export const commands = {
 	mcppLibrarySearch: (root: string, keyword: string, index: string | null, request: RequestId) => typedError<McppCatalog, IdeError>(__TAURI_INVOKE("mcpp_library_search", { root, keyword, index, request })),
 	mcppManageDependency: (root: string, action: McppDependencyAction, request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_manage_dependency", { root, action, request })),
 	/**  Static membership is independent of hidden run configurations. Only inspect the window's own roots. */
-	mcppMembers: () => typedError<McppMember[], IdeError>(__TAURI_INVOKE("mcpp_members")),
+	mcppMembers: () => typedError<McppMember_Serialize[], IdeError>(__TAURI_INVOKE("mcpp_members")),
 	mcppModuleGraph: (request: RequestId, doc: DocId) => typedError<string, IdeError>(__TAURI_INVOKE("mcpp_module_graph", { request, doc })),
 	mcppSelectBuildSystem: (root: string, system: string) => typedError<null, IdeError>(__TAURI_INVOKE("mcpp_select_build_system", { root, system })),
 	/**
@@ -16405,14 +16405,27 @@ export type McppLibrary = {
 	latest: string | null,
 };
 
-export type McppMember = {
+export type McppMember = McppMember_Serialize | McppMember_Deserialize;
+
+export type McppMemberState = "ready" | "choose" | "cmake" | "virtualRoot" | "missing" | "invalid" | "outside" | "duplicate" | "excluded";
+
+export type McppMember_Deserialize = {
 	root: IpcPath,
 	workspaceRoot: IpcPath | null,
 	name: string,
 	state: McppMemberState,
+	dependencies?: IpcPath[] | null,
+	devDependencies?: IpcPath[] | null,
 };
 
-export type McppMemberState = "ready" | "choose" | "cmake" | "virtualRoot" | "missing" | "invalid" | "outside" | "duplicate" | "excluded";
+export type McppMember_Serialize = {
+	root: IpcPath,
+	workspaceRoot: IpcPath | null,
+	name: string,
+	state: McppMemberState,
+	dependencies?: IpcPath[] | null,
+	devDependencies?: IpcPath[] | null,
+};
 
 export type McppView = "modules" | "packages" | "cache" | "summary";
 

@@ -6,6 +6,7 @@ import { lspDoc } from "@/editor/lsp/lsp";
 import { closePopup, useLspPopup } from "@/editor/lsp/popupStore";
 import { startRename } from "@/editor/lsp/rename";
 import { contributedRename } from "@/editor/refactorProviders";
+import { useMcppMembers } from "@/platform/mcppWorkspace";
 import { commands, type FileMatches } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { streamSearch } from "@/platform/textSearch";
@@ -203,4 +204,42 @@ it("drops edits when another file changes before preview", async () => {
     return { status: "ok", data: edit };
   });
   await expect(rename!.edit("renamed", 4)).rejects.toThrow();
+});
+
+it("renames a primary module across consumers while preserving its partition suffix", async () => {
+  const other = "/app/client/src/use.cpp";
+  useMcppMembers.setState({
+    project: "/app",
+    members: [
+      { root: "/app", workspaceRoot: "/app", name: "api", state: "ready" },
+      { root: "/app/client", workspaceRoot: "/app", name: "client", state: "ready", dependencies: ["/app"] },
+      { root: "/app/nested", workspaceRoot: "/app", name: "nested", state: "ready" },
+    ],
+  });
+  files.set(other, ["import game.score;"]);
+  files.set("/app/nested/main.cpp", ["import game.score;"]);
+  files.set("/app/part.cppm", ["export module game.score:part;"]);
+  files.get(api)!.push("export import :part;");
+  const offset = open();
+  const rename = await contributedRename(view, offset);
+  const { edit } = await rename!.edit("math.score", 15);
+  const edits = edit.files.filter((f) => f.kind === "edit");
+  expect(edits.find((f) => f.path === other)?.edits).toHaveLength(1);
+  expect(edits.some((f) => f.path === "/app/nested/main.cpp")).toBe(false);
+  expect(edits.find((f) => f.path === "/app/part.cppm")?.edits[0]?.range.end.col).toBe(24);
+  expect(edits.find((f) => f.path === api)?.edits).toHaveLength(1);
+});
+it("renames just a partition in its declaration and relative imports", async () => {
+  const part = "/app/part.cppm";
+  files.set(part, ["export module game.score:part;"]);
+  files.get(api)!.push("export import :part;");
+  const offset = open(part, files.get(part)![0], "part");
+  const rename = await contributedRename(view, offset);
+  const { edit } = await rename!.edit("data", 16);
+  expect(edit.files).toHaveLength(2);
+  for (const file of edit.files)
+    if (file.kind === "edit") {
+      expect(file.edits[0]?.new_text).toBe("data");
+      expect(file.edits[0]!.range.end.col - file.edits[0]!.range.start.col).toBe(4);
+    }
 });

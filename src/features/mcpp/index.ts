@@ -5,6 +5,7 @@ import {
   openEditorPaths,
   registerEditorContribution,
   registerRenameProvider,
+  registerUsageProvider,
 } from "@/editor/api";
 import { diagnosticsFor } from "@/editor/lsp/diagnostics";
 import { choosePath } from "@/platform/choosePath";
@@ -41,6 +42,7 @@ import { confirm } from "@/workbench/messages";
 import { invalidate, useBuilds, watchBuilds } from "./builds";
 import { installModuleDownloads } from "./downloads";
 import { moduleImports } from "./moduleImports";
+import { symbolRename, symbolUsages } from "./symbols";
 import { moduleRename } from "./moduleRename";
 import { moduleLocations, type GraphKind } from "./moduleGraph";
 import { upsertTaskSoon } from "@/workbench/tasks";
@@ -202,6 +204,7 @@ export function openManifest(root: string) {
 export function owner(path: string) {
   const member = mcppMemberFor(path, useProject.getState().project?.root ?? "");
   if (member) return member.state === "ready" ? member.root : undefined;
+  if (useMcppMembers.getState().project) return;
   return useMcpp
     .getState()
     .roots.filter((r) => isSameOrInside(path, r))
@@ -253,6 +256,8 @@ export function activate() {
     if (root === useMcpp.getState().root) refresh();
   });
   const offRename = registerRenameProvider(moduleRename);
+  const offSymbolRename = registerRenameProvider(symbolRename);
+  const offUsages = registerUsageProvider(symbolUsages);
   const offImports = registerEditorContribution({ id: "mcpp.import", extensions: moduleImports });
   const unregisterDiagram = registerEditorKind({
     kind: "mcpp-diagram",
@@ -492,6 +497,8 @@ export function activate() {
     offChoices();
     offDownloads();
     offRename();
+    offSymbolRename();
+    offUsages();
     offImports();
     unregisterDiagram();
     offSave();

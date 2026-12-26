@@ -44,7 +44,15 @@ fn package(root: &Path, fields: &[&str], declared: &HashSet<PathBuf>) -> Option<
     if !declared.contains(&dir) || !local(&dir.join("mcpp.toml")) {
         return None;
     }
-    (manifest(&dir)?.get("package")?.get("name")?.as_str()? == *name).then(|| dir.into())
+    let table = manifest(&dir)?;
+    let package = table.get("package")?;
+    let short = package.get("name")?.as_str()?;
+    // A workspace plan can qualify the P row with the manifest namespace.
+    let qualified = package
+        .get("namespace")
+        .and_then(toml::Value::as_str)
+        .is_some_and(|ns| name.strip_prefix(ns).and_then(|tail| tail.strip_prefix('.')) == Some(short));
+    (*name == short || qualified).then(|| dir.into())
 }
 
 impl McppBuildRecord {
