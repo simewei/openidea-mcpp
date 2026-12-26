@@ -453,7 +453,7 @@ fn read_dependencies(root: &Path) -> IdeResult<Vec<McppDependency>> {
                 && (children.is_dotted()
                     || !["version", "path", "git", "workspace", "features", "url", "branch", "tag", "rev"]
                         .iter()
-                        .any(|key| children.contains_key(*key)))
+                        .any(|key| children.contains_key(key)))
             {
                 pending.extend(children.iter().map(|(k, v)| (format!("{identity}.{k}"), v)));
                 continue;

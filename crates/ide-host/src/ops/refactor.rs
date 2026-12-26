@@ -618,7 +618,6 @@ fn notebook_rename(syntax: &Syntax, path: &Path, old: &str, new: &str) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn python_module_names_follow_the_roots() {
@@ -693,6 +692,8 @@ mod tests {
     /// A notebook whose code cells are `cells` (`id`, `source`).
     #[cfg(feature = "full")]
     fn notebook(dir: &Path, cells: &[(&str, &str)]) -> PathBuf {
+        use serde_json::json;
+
         let path = dir.join("nb.ipynb");
         let cells: Vec<serde_json::Value> = cells
             .iter()
