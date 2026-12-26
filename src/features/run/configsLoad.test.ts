@@ -14,7 +14,15 @@ vi.mock("@/platform/ipc", async (importOriginal) => ({
 
 import type { RunConfig } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { loadConfigs, loadMcppTests, loadMcppTestsForFile, resetRuns, useRun, selectConfig } from "./store";
+import {
+  refreshMcppPrograms,
+  loadConfigs,
+  loadMcppTests,
+  loadMcppTestsForFile,
+  resetRuns,
+  useRun,
+  selectConfig,
+} from "./store";
 
 const cfg = (id: string): RunConfig => ({
   id,
@@ -152,4 +160,45 @@ it("forgets cancelled listings, ignores stale results and retries a failed membe
   ipc.mcppTestPrograms.mockResolvedValueOnce({ status: "ok", data: [program(a)] });
   await loadMcppTests("/p/a");
   expect(useRun.getState().configs).toEqual([a, program(a)]);
+});
+
+it("refreshes only the built member's detected programs without discarding other selections or test listings", async () => {
+  const a = member("a"),
+    b = member("b");
+  const binary = (base: RunConfig, id: string) => ({
+    ...base,
+    id,
+    isTest: false,
+    params: { ...base.params, mcppAction: "run", mcppBin: id },
+  });
+  const old = binary(a, "old"),
+    keep = binary(b, "keep"),
+    saved = { ...binary(a, "custom"), detected: false };
+  const listed = program(b);
+  useRun.setState({ configs: [a, b, old, keep, saved, listed], selectedId: keep.id, loaded: true });
+  ipc.runConfigs.mockResolvedValue({ status: "ok", data: [a, b, binary(a, "new"), saved] });
+  await refreshMcppPrograms(["/p/a"]);
+  expect(useRun.getState().configs).toEqual([a, b, keep, saved, listed, binary(a, "new")]);
+  expect(useRun.getState().selectedId).toBe(keep.id);
+  expect(ipc.mcppTestPrograms).not.toHaveBeenCalled();
+});
+
+it("ignores an earlier build response even when it arrives after a newer result", async () => {
+  const a = member("a");
+  const binary = (id: string) => ({ ...a, id, isTest: false, params: { ...a.params, mcppAction: "run", mcppBin: id } });
+  let release!: (v: unknown) => void;
+  useRun.setState({ configs: [a, binary("old")], loaded: true });
+  ipc.runConfigs
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    )
+    .mockResolvedValueOnce({ status: "ok", data: [a, binary("new")] });
+  const first = refreshMcppPrograms(["/p/a"]);
+  await refreshMcppPrograms(["/p/a"]);
+  release({ status: "ok", data: [a, binary("stale")] });
+  await first;
+  expect(useRun.getState().configs.map((c) => c.id)).toEqual([a.id, "new"]);
 });

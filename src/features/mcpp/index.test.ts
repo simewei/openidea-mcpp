@@ -388,7 +388,7 @@ it("reports an empty build graph, retries failures, and stops querying when trus
   );
   await screen.findByText("database unavailable");
   fireEvent.click(screen.getByLabelText("Refresh"));
-  await screen.findByText("Build the project and refresh to load the graph.");
+  await screen.findByText("Build the project to load the graph.");
   expect(mocks.view).toHaveBeenCalledWith("/app", "modules", expect.any(Number));
   act(() => project(false));
   expect(screen.getByText("This MCPP project is unavailable.")).toBeTruthy();
@@ -566,3 +566,39 @@ it("lists declared members without visible run actions and waits for an explicit
   await screen.findByText("score_app");
   expect(mocks.list).toHaveBeenCalledWith(deep);
 });
+
+it.each([true, false])(
+  "rechecks a lingering missing module once only for a confirmed interface (present: %s)",
+  async (provided) => {
+    const path = "/app/lib/src/main.cpp";
+    const pos = { line: 2, col: 7 };
+    mocks.servers.mockResolvedValue({ status: "ok", data: [{ id: 3, name: "mcppls", root: "/app" }] });
+    mocks.restart.mockResolvedValue({ status: "ok", data: null });
+    mocks.graph.mockResolvedValue({
+      status: "ok",
+      data: JSON.stringify([
+        { role: "import", name: "score", path, pos },
+        { role: "module-interface", name: provided ? "score" : "other", path: "/app/lib/src/score.cppm" },
+      ]),
+    });
+    vi.useFakeTimers();
+    try {
+      setFileDiagnostics(path, "mcppls", [
+        {
+          range: { start: pos, end: pos },
+          code: "module_not_found",
+          source: "clang",
+          severity: "error",
+          message: "Module not found",
+        },
+      ]);
+      notifyBuildCompleted({ kind: "build", system: "mcpp", file: "/app", userInitiated: true });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mocks.graph).toHaveBeenCalledOnce();
+      expect(mocks.restart).toHaveBeenCalledTimes(provided ? 2 : 1);
+    } finally {
+      vi.useRealTimers();
+      setFileDiagnostics(path, "mcppls", []);
+    }
+  },
+);

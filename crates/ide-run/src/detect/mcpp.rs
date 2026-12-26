@@ -1,67 +1,19 @@
 //! Read declared bin names without running build scripts. MCPP's build database groups
 //! several programs into one set, so the set name is not a valid substitute for a bin.
-use super::{ConfigExt, Scope, config, read_json, read_toml};
-use crate::RunConfig;
+use super::{ConfigExt, Scope, config, read_toml};
+use crate::{RunConfig, mcpp::McppBuildRecord};
 use ide_core::{ipc_path::to_ipc, project_roots::resolve};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
-// MCPP result.json: a build program can declare bins outside [targets].
-// Use only the names from a matching native build. The launcher always asks
-// MCPP for a fresh command and never executes a path from an old record.
-fn built_programs(dir: &Path) -> Option<Vec<String>> {
-    let target = dir.join("target");
-    let last = read_json(&target.join(".last-result.json"))?;
-    if last["kind"] != "mcpp.last-result" || last["data"]["status"] != "ok" {
-        return None;
-    }
-    let record = dunce::canonicalize(last["data"]["result"].as_str()?).ok()?;
-    if !record.starts_with(&target) || !record.ends_with("result.json") {
-        return None;
-    }
-    let built = record.metadata().ok()?.modified().ok()?;
-    for input in ["mcpp.toml", "build.mcpp", "mcpp.lock"] {
-        if dir.join(input).metadata().and_then(|m| m.modified()).is_ok_and(|changed| changed > built) {
-            return None;
-        }
-    }
-    let result = read_json(&record)?;
-    let data = &result["data"];
-    let variant = &data["configuration"];
-    if result["kind"] != "mcpp.result"
-        || data["status"] != "ok"
-        || data["finishedAt"] != last["data"]["finishedAt"]
-        || variant["profile"] != "dev"
-        || !variant["target"].is_null()
-        || !variant["platform"].is_null()
-    {
-        return None;
-    }
-    let output = Path::new(variant["outputDir"].as_str()?);
-    if !record.starts_with(output) || !output.starts_with(&target) {
-        return None;
-    }
-    Some(
-        data["artifacts"]
-            .as_array()?
-            .iter()
-            .filter_map(|a| {
-                let name = a["name"].as_str()?;
-                let path = Path::new(a["path"].as_str()?);
-                (a["kind"] == "bin"
-                    && !name.is_empty()
-                    && !name.starts_with('-')
-                    && a["entry"]["main"] != false
-                    && a["launch"]["via"].is_null()
-                    && Path::new(a["launch"]["cwd"].as_str()?) == dir
-                    && path.starts_with(output)
-                    && path.is_file())
-                .then(|| name.to_owned())
-            })
-            .collect(),
-    )
-}
-
-pub(super) fn detect(root: &Path, dir: &Path, choice: &str, out: &mut Vec<RunConfig>) {
+pub(super) fn detect(
+    root: &Path,
+    dir: &Path,
+    choice: &str,
+    workspace: Option<&Path>,
+    records: &mut HashMap<PathBuf, McppBuildRecord>,
+    out: &mut Vec<RunConfig>,
+) {
     let scope = Scope::new(root, dir);
     let path = to_ipc(dir);
     let mixed = dir.join("CMakeLists.txt").is_file();
@@ -112,9 +64,20 @@ pub(super) fn detect(root: &Path, dir: &Path, choice: &str, out: &mut Vec<RunCon
             }
         }
         if dir.join("build.mcpp").is_file() {
-            for bin in built_programs(dir).unwrap_or_default() {
-                if !out[start..].iter().any(|c| c.extras.params.get("mcppBin") == Some(&bin)) {
-                    out.push(make("run", Some(&bin)));
+            let origin = workspace.unwrap_or(dir);
+            let record = records
+                .entry(origin.to_owned())
+                .or_insert_with(|| McppBuildRecord::read(origin, None).unwrap_or_default());
+            let local = (origin != dir && dir.join("target/.last-result.json").is_file())
+                .then(|| McppBuildRecord::read(dir, None))
+                .flatten();
+            let (record, origin) = match local.as_ref() {
+                Some(local) if !record.covers(dir) || local.finished_at > record.finished_at => (local, dir),
+                _ => (&*record, origin),
+            };
+            for bin in record.programs(origin, dir) {
+                if !out[start..].iter().any(|c| c.extras.params.get("mcppBin") == Some(bin)) {
+                    out.push(make("run", Some(bin)));
                 }
             }
         }
@@ -154,15 +117,14 @@ mod tests {
         fs::write(root.join("mcpp.toml"), "[package]\nname='game'").unwrap();
         fs::write(root.join("build.mcpp"), "").unwrap();
         fs::write(&bin, "").unwrap();
-        let last =
-            serde_json::json!({"kind":"mcpp.last-result","data":{"result":record,"status":"ok","finishedAt":21}});
+        let last = serde_json::json!({"schemaVersion":1,"kindVersion":1,"kind":"mcpp.last-result","data":{"result":record,"status":"ok","finishedAt":21}});
         fs::write(root.join("target/.last-result.json"), last.to_string()).unwrap();
-        let mut data = serde_json::json!({"kind":"mcpp.result","data":{"status":"ok","finishedAt":21,
+        let mut data = serde_json::json!({"schemaVersion":1,"kindVersion":1,"kind":"mcpp.result","data":{"status":"ok","finishedAt":21,
             "configuration":{"outputDir":output,"profile":"dev","platform":null},
             "artifacts":[{"name":"service","path":bin,"kind":"bin","launch":{"cwd":root}}]}});
         fs::write(&record, data.to_string()).unwrap();
         let mut items = Vec::new();
-        detect(&root, &root, "mcpp", &mut items);
+        detect(&root, &root, "mcpp", None, &mut Default::default(), &mut items);
         assert_eq!(items[0].args, ["run", "service"]);
         assert!(!items[0].extras.params.contains_key("mcppMain"));
         for (field, wrong) in [
@@ -173,11 +135,11 @@ mod tests {
             let mut variant = data.clone();
             *variant.pointer_mut(field).unwrap() = wrong.into();
             fs::write(&record, variant.to_string()).unwrap();
-            assert!(built_programs(&root).is_none());
+            assert!(McppBuildRecord::read(&root, None).unwrap().programs(&root, &root).is_empty());
         }
         data["data"]["artifacts"][0]["kind"] = "static".into();
         fs::write(&record, data.to_string()).unwrap();
-        assert!(built_programs(&root).unwrap().is_empty());
+        assert!(McppBuildRecord::read(&root, None).unwrap().programs(&root, &root).is_empty());
     }
 
     #[test]
@@ -191,7 +153,7 @@ mod tests {
         let manifest = dir.join("mcpp.toml");
         let runs = |choice: &str| {
             let mut all = Vec::new();
-            detect(temp.path(), &dir, choice, &mut all);
+            detect(temp.path(), &dir, choice, None, &mut Default::default(), &mut all);
             all.into_iter().filter(|c| c.debug_adapter.is_some()).collect::<Vec<_>>()
         };
         fs::write(&manifest, "[package]\nname='game'").unwrap();

@@ -1,4 +1,7 @@
 //! Static MCPP project discovery. Reading the workspace table must not run build.mcpp.
+mod result;
+pub use result::McppBuildRecord;
+
 use ide_core::IpcPath;
 use ide_core::project_roots::{self, mcpp_choice};
 use serde::Serialize;
@@ -35,6 +38,21 @@ fn manifest(dir: &Path) -> Option<toml::Table> {
 
 fn declarations(table: &toml::Table) -> Option<&toml::Value> {
     table.get("workspace")?.get("members")
+}
+
+/// Only an explicit declaration within the open project can supply a shared lock.
+pub fn workspace_for<'a>(member: &'a Path, boundary: &Path) -> Option<&'a Path> {
+    member.ancestors().take_while(|dir| dir.starts_with(boundary)).find(|dir| {
+        let Some(table) = manifest(dir) else { return false };
+        declarations(&table).and_then(toml::Value::as_array).is_some_and(|members| {
+            *dir == member
+                || members
+                    .iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(Path::new)
+                    .any(|p| p.is_relative() && project_roots::resolve(dir, p) == member)
+        })
+    })
 }
 
 pub fn virtual_workspace(dir: &Path) -> bool {

@@ -520,7 +520,7 @@ pub fn client_accepts(event: &IdeEvent, trusted: bool) -> bool {
         // so one of the server would stand for a prompt of this machine.
         | IdeEvent::Askpass { .. }
         | IdeEvent::AskpassDone { .. } => false,
-        IdeEvent::McpRequest { .. } | IdeEvent::McpRequestClosed { .. } | IdeEvent::McppDownload { .. } => trusted,
+        IdeEvent::McpRequest { .. } | IdeEvent::McpRequestClosed { .. } | IdeEvent::McppDownload { .. } | IdeEvent::McppChanged { .. } => trusted,
         // Without a path it opens a URL in this machine's browser.
         IdeEvent::LspShowDocument { path, .. } => trusted || path.as_ref().is_some_and(|p| !p.as_os_str().is_empty()),
         IdeEvent::DbSourcesChanged

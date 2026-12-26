@@ -38,10 +38,11 @@ import {
 import { lazyComponent } from "@/ui";
 import { create } from "zustand";
 import { confirm } from "@/workbench/messages";
+import { invalidate, useBuilds, watchBuilds } from "./builds";
 import { installModuleDownloads } from "./downloads";
 import { moduleImports } from "./moduleImports";
 import { moduleRename } from "./moduleRename";
-import type { GraphKind } from "./moduleGraph";
+import { moduleLocations, type GraphKind } from "./moduleGraph";
 import { upsertTaskSoon } from "@/workbench/tasks";
 
 const id = "mcpp.addLibrary";
@@ -209,6 +210,44 @@ export function owner(path: string) {
 export type DiagramInput = { root: string; kind: GraphKind };
 const diagramTitle = (kind: GraphKind) =>
   kind === "modules" ? tx("Module dependency graph") : tx("Package dependency graph");
+function refreshMissingModule(root: string) {
+  // A newly added module may be missing from the running server's compilation database.
+  const ctx = activeEditor()?.ctx;
+  const project = useProject.getState().project;
+  if (!project?.trusted || !ctx || ctx.language !== "cpp" || owner(ctx.path) !== root) return;
+  const record = useBuilds.getState().members.get(root);
+  const current = () =>
+    project === useProject.getState().project &&
+    activeEditor()?.ctx.doc === ctx.doc &&
+    owner(ctx.path) === root &&
+    record === useBuilds.getState().members.get(root);
+  const missing = () => diagnosticsFor(ctx.path).filter((d) => d.code === "module_not_found");
+  if (!missing().length) return;
+  void call(commands.lspServers())
+    .then(async (servers) => {
+      const server = servers.find((s) => s.name === "mcppls" && ipcPath(s.root) === root);
+      if (!server || !current() || !missing().length) return;
+      await call(commands.lspRestart(server.id));
+      // mcppls 0.25 can publish the updated S3 graph while clangd still uses a stub.
+      // Retry once only if a reported import now has an interface in this member.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (!current() || !missing().length) return;
+      const rows = await moduleLocations(nextRequestId(), ctx.doc);
+      if (!current()) return;
+      const lines = new Set(missing().map((d) => d.range.start.line));
+      const provided = new Set(
+        rows.filter((r) => r.role === "module-interface" && owner(r.path) === root).map((r) => r.name),
+      );
+      if (
+        rows.some(
+          (r) => r.role === "import" && r.path === ctx.path && r.pos && lines.has(r.pos.line) && provided.has(r.name),
+        )
+      )
+        await call(commands.lspRestart(server.id));
+    })
+    .catch(() => {});
+}
+
 export function activate() {
   const offDownloads = installModuleDownloads((root) => {
     if (root === useMcpp.getState().root) refresh();
@@ -240,7 +279,22 @@ export function activate() {
       if (seq === generation && !isCancelled(error)) console.warn("MCPP member discovery failed", error);
     }
   }
+  const changed = new Set<string>();
+  function manifestChanged(root: string) {
+    changed.add(root);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const roots = new Set(changed);
+      changed.clear();
+      for (const m of useMcppMembers.getState().members) {
+        if (m.workspaceRoot && roots.has(m.workspaceRoot) && m.state === "ready") roots.add(m.root);
+      }
+      invalidate(roots, ["summary", "modules", "packages", "dependencies"]);
+      void readMembers();
+    }, 150);
+  }
   function reset() {
+    changed.clear();
     ++generation;
     clearTimeout(timer);
     useMcppMembers.setState(useMcppMembers.getInitialState());
@@ -336,7 +390,24 @@ export function activate() {
         action();
       };
     }
+    const builds = isTauri()
+      ? watchBuilds(
+          () => useMcpp.getState().root,
+          (roots, success) => {
+            if (success) {
+              const current = owner(activeEditor()?.ctx.path ?? "");
+              if (current && roots.includes(current)) refreshMissingModule(current);
+            }
+            void executeAction("run.refreshMcppPrograms", roots);
+          },
+          manifestChanged,
+        )
+      : undefined;
     const off = [
+      () => builds?.dispose(),
+      useMcpp.subscribe((state, prev) => {
+        if (state.root !== prev.root || state.revision !== prev.revision) builds?.check(state.root);
+      }),
       registerAction({
         id: "mcpp.clean",
         title: cleanTitle,
@@ -353,20 +424,13 @@ export function activate() {
       onBuildCompleted(({ system, file, kind }) => {
         if (system !== "mcpp") return;
         const root = ipcPath(file ?? useProject.getState().project?.root ?? "");
+        if (builds) {
+          builds.check(root);
+          return;
+        }
         if (root === useMcpp.getState().root) refresh();
         if (kind === "clean") return;
-        // A newly added module may be missing from the running server's compilation database.
-        const ctx = activeEditor()?.ctx;
-        if (!ctx || ctx.language !== "cpp" || owner(ctx.path) !== root) return;
-        const missing = () => diagnosticsFor(ctx.path).some((d) => d.code === "module_not_found");
-        if (!missing()) return;
-        void call(commands.lspServers())
-          .then((servers) => {
-            const server = servers.find((s) => s.name === "mcppls" && ipcPath(s.root) === root);
-            if (server && activeEditor()?.ctx.doc === ctx.doc && owner(ctx.path) === root && missing())
-              return call(commands.lspRestart(server.id));
-          })
-          .catch(() => {});
+        refreshMissingModule(root);
       }),
       register(id, title, "libraries"),
       register("mcpp.manageDependencies", manageTitle, "project"),
@@ -384,14 +448,20 @@ export function activate() {
     if (s.project) sync();
   });
   const offFiles = onIdeEvent("fsChanged", ({ created, modified, removed }) => {
-    if (
-      ![...created, ...modified, ...removed].some((p) =>
-        /(?:^|\/)(?:mcpp\.toml|CMakeLists\.txt|build-system\.local|workspace\.json)$/.test(p),
-      )
-    )
-      return;
-    clearTimeout(timer);
-    timer = setTimeout(() => void readMembers(), 150);
+    for (const path of [...created, ...modified, ...removed]) {
+      if (/(?:^|\/)(?:mcpp\.toml|CMakeLists\.txt|build-system\.local|workspace\.json)$/.test(path))
+        manifestChanged(path.slice(0, path.lastIndexOf("/")));
+      if (path.endsWith("/mcpp.lock") || path.endsWith("/build.mcpp")) {
+        const dir = path.slice(0, path.lastIndexOf("/"));
+        const roots = useMcppMembers
+          .getState()
+          .members.filter((m) => m.state === "ready" && (m.root === dir || m.workspaceRoot === dir));
+        invalidate(
+          roots.map((m) => m.root),
+          ["dependencies", "packages"],
+        );
+      }
+    }
   });
   const offProject = useProject.subscribe((s, prev) => {
     if (s.project === prev.project) return;

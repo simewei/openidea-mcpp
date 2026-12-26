@@ -626,6 +626,7 @@ mcp_set_focused_editor                       trusted            project_host bin
 mcp_set_open_editors                         trusted            project_host bindings sync
 mcp_ui_ready                                 trusted            project_host bindings sync
 mcp_unload_background_project                always             project_host bindings async
+mcpp_build_result                            trusted            project_host bindings async
 mcpp_dependencies                            trusted            project_host bindings async
 mcpp_describe_online                         trusted            project_host bindings async
 mcpp_library_add                             trusted            project_host bindings async

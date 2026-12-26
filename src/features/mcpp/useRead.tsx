@@ -2,11 +2,18 @@ import s from "./Panel.module.css";
 import { useEffect, useEffectEvent, useState } from "react";
 import { tx, txTemplate } from "@/platform/i18n";
 import { commands, isCancelled, nextRequestId, type RequestId } from "@/platform/ipc";
+import { useBuilds } from "./builds";
 import { useMcpp } from ".";
 
-export function useRead<T>(key: string | object, read: (id: RequestId, signal: AbortSignal) => Promise<T>, delay = 0) {
+export function useRead<T>(
+  key: string | object,
+  read: (id: RequestId, signal: AbortSignal) => Promise<T>,
+  delay = 0,
+  scope?: [string, "modules" | "packages" | "summary" | "dependencies"],
+) {
   const run = useEffectEvent(read);
   const revision = useMcpp((state) => state.revision);
+  const change = useBuilds((state) => scope && state.changes.get(scope[0])?.[scope[1]]);
   const [result, set] = useState<{ key: string | object; data?: T; error?: string }>();
   useEffect(() => {
     const id = nextRequestId();
@@ -39,7 +46,7 @@ export function useRead<T>(key: string | object, read: (id: RequestId, signal: A
         void commands.cancelRequest(id).catch(() => {});
       }
     };
-  }, [key, revision, delay]);
+  }, [key, revision, change, delay]);
   const state = result?.key === key ? result : undefined;
   return {
     previous: result?.data,

@@ -156,6 +156,7 @@ pub(crate) fn detect_cpp(
     use crate::mcpp::McppMemberState;
     use ide_core::project_roots::mcpp_choice;
     let mut out = Vec::new();
+    let mut records = Default::default();
     for member in crate::mcpp::members(root, skip_dir) {
         let choice = match member.state {
             McppMemberState::Ready => "mcpp",
@@ -163,7 +164,7 @@ pub(crate) fn detect_cpp(
             _ => continue,
         };
         let start = out.len();
-        mcpp::detect(root, &member.root, choice, &mut out);
+        mcpp::detect(root, &member.root, choice, member.workspace_root.as_deref(), &mut records, &mut out);
         if let Some(workspace) = member.workspace_root {
             let path = ide_core::ipc_path::to_ipc(&workspace);
             for config in &mut out[start..] {

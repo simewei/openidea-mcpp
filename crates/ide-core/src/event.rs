@@ -324,6 +324,11 @@ pub enum IdeEvent {
         status: ServerStatus,
         message: Option<String>,
     },
+    /// Re-read the record on the project host. This notification never completes a job.
+    McppChanged {
+        root: crate::IpcPath,
+        kind: String,
+    },
     /// An offer is valid only while this server still reports the same missing inputs.
     McppDownload {
         server: ServerId,

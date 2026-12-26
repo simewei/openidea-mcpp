@@ -116,7 +116,7 @@ export function Diagram({ input }: { input: EditorInput }) {
 }
 
 function GraphPage({ root, kind }: DiagramInput) {
-  const { data: raw, notice: loadNotice } = useRead(kind, (id) => buildGraph(root, kind, id));
+  const { data: raw, notice: loadNotice } = useRead(kind, (id) => buildGraph(root, kind, id), 0, [root, kind]);
   const viewport = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<number | "fit" | null>(null);
   const [fit, setFit] = useState(1);
@@ -215,7 +215,7 @@ function GraphPage({ root, kind }: DiagramInput) {
               ? tx("No matches")
               : kind === "modules" && raw.nodes.length
                 ? tx("No named modules in this view.")
-                : tx("Build the project and refresh to load the graph.")}
+                : tx("Build the project to load the graph.")}
           </div>
         )}
         {data && (

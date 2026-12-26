@@ -1,6 +1,6 @@
-import { call, commands } from "@/platform/ipc";
+import { call, commands, type McppBuildRecord } from "@/platform/ipc";
 import { ipcPath, isAbsolutePath, isSameOrInside } from "@/platform/paths";
-import { basename, dirname, relativePath, samePath } from "@/platform/project";
+import { basename, relativePath, samePath } from "@/platform/project";
 
 type CompileTime = { path: string; module?: string; ms: number };
 
@@ -18,7 +18,13 @@ function inside(root: string, raw: string) {
 }
 
 // steps.tsv v2 maps S(step, source) and O(package, step, output). Scan and link steps are separate.
-export function compileTimes(root: string, directory: string, steps: string, log: string): CompileTime[] {
+export function compileTimes(
+  root: string,
+  directory: string,
+  steps: string,
+  log: string,
+  packages?: (string | null)[],
+): CompileTime[] {
   if (!/^# mcpp steps v2(?:\t|\r?\n)/.test(steps) || !/^# ninja log v[567]\r?\n/.test(log)) return [];
   const sources = new Map<string, string>();
   const outputs = new Map<string, string>();
@@ -30,6 +36,7 @@ export function compileTimes(root: string, directory: string, steps: string, log
       const path = inside(root, value);
       if (path && !isSameOrInside(path, root + "/target")) sources.set(id, path);
     } else if (kind === "O" && output && /\.(?:o|obj|pcm)$/i.test(output)) {
+      if (packages && packages[Number(id)] !== root) continue;
       const path = inside(directory, output);
       if (!path) continue;
       outputs.set(path, value);
@@ -56,30 +63,15 @@ export async function localFile(path: string) {
   return !!canonical && samePath(canonical, path);
 }
 
-export async function readCompileTimes(root: string, signal: AbortSignal): Promise<CompileTime[]> {
-  const target = root + "/target";
-  const pointer = target + "/.last-result.json";
-  if (!(await localFile(pointer)) || signal.aborted) return [];
-  let last;
-  try {
-    last = JSON.parse(await call(commands.fsReadText(pointer)));
-  } catch {
-    return [];
-  }
-  const result = last?.data?.result;
-  if (
-    last?.kind !== "mcpp.last-result" ||
-    last.schemaVersion !== 1 ||
-    last.kindVersion !== 1 ||
-    typeof result !== "string" ||
-    signal.aborted
-  )
-    return [];
-  const record = inside(root, result);
-  if (!record || !isSameOrInside(record, target) || basename(record) !== "result.json") return [];
-  const directory = dirname(record);
+export async function readCompileTimes(
+  root: string,
+  signal: AbortSignal,
+  record?: McppBuildRecord,
+): Promise<CompileTime[]> {
+  if (record?.status !== "ok" || !record.directory || !record.output || !record.packages.includes(root)) return [];
+  const { directory, output, packages } = record;
   const files = [directory + "/steps.tsv", directory + "/.ninja_log"];
   if (!(await Promise.all(files.map(localFile))).every(Boolean) || signal.aborted) return [];
   const [steps, log] = await call(commands.fsReadTexts(files));
-  return steps && log && !signal.aborted ? compileTimes(root, directory, steps, log) : [];
+  return steps && log && !signal.aborted ? compileTimes(root, output, steps, log, packages) : [];
 }

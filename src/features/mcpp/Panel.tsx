@@ -11,6 +11,7 @@ import { editorService, notifications, runConfigurationChecks } from "@/workbenc
 import { change, openManifest, select, useMcpp, refresh, type Page } from ".";
 import { readCompileTimes, localFile } from "./compileTimes";
 import { graph, type Link } from "./moduleGraph";
+import { useBuilds } from "./builds";
 import { useRead } from "./useRead";
 import { executeAction, executeActionOrThrow } from "@/platform/actions";
 import s from "./Panel.module.css";
@@ -101,7 +102,8 @@ function DepDetails({ row, root }: { row: McppDependency; root: string }) {
 }
 
 function CompileTimes({ root }: { root: string }) {
-  const { data, notice } = useRead(root, (_, signal) => readCompileTimes(root, signal));
+  const record = useBuilds((s) => s.members.get(root));
+  const { data, notice } = useRead(record ?? root, (_, signal) => readCompileTimes(root, signal, record));
   async function open(path: string) {
     const available = await localFile(path);
     if (useMcpp.getState().root !== root) return;
@@ -112,8 +114,7 @@ function CompileTimes({ root }: { root: string }) {
     await editorService().openFile(path, { focus: true });
   }
   if (!data) return notice;
-  if (!data.length)
-    return <div className={s.note}>{tx("No compile times available. Build the project and refresh.")}</div>;
+  if (!data.length) return <div className={s.note}>{tx("Compile times appear after a successful build.")}</div>;
   return (
     <div className={s.branch}>
       <div className={s.note}>
@@ -204,14 +205,47 @@ function issueLabel(state: McppMemberState) {
 type Summary = {
   targets?: { name: string; configuration?: string }[];
   toolchain?: string;
-  lastBuild?: { status: string } | null;
 };
+function BuildStatus({
+  root,
+  workspace = false,
+  unassigned = false,
+}: {
+  root: string;
+  workspace?: boolean;
+  unassigned?: boolean;
+}) {
+  const record = useBuilds((s) => (workspace ? s.latest : s.members).get(root));
+  if (!record || (unassigned && record.packages.some(Boolean))) return null;
+  const status =
+    record.status === "ok"
+      ? tx("Success")
+      : record.status === "running"
+        ? tx("Running")
+        : record.status === "cancelled"
+          ? tx("Cancelled")
+          : tx("Failed");
+  return (
+    <div className={s.note} title={record.directory ?? root}>
+      {[
+        workspace ? tx("Workspace build") : tx("Last build"),
+        status,
+        record.profile,
+        record.finishedAt && new Date(record.finishedAt).toLocaleString(),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </div>
+  );
+}
 function Project({ root, rows }: { root: string; rows?: McppDependency[] }) {
   const [open, setOpen] = useState("");
   const [times, setTimes] = useState(false);
   const { data, notice } = useRead(
     "summary",
     async (id) => JSON.parse(await call(commands.mcppView(root, "summary", id))) as Summary,
+    0,
+    [root, "summary"],
   );
   return (
     <>
@@ -233,11 +267,7 @@ function Project({ root, rows }: { root: string; rows?: McppDependency[] }) {
         </div>
       ))}
       {data?.toolchain && <div className={s.note}>{data.toolchain}</div>}
-      {data?.lastBuild?.status && (
-        <div className={s.note}>
-          {tx("Last build")} · {data.lastBuild.status === "ok" ? tx("Success") : data.lastBuild.status}
-        </div>
-      )}
+      <BuildStatus root={root} />
       <TestPrograms root={root} />
       <details className={s.group} onToggle={(e) => setTimes(e.currentTarget.open)}>
         <summary>
@@ -428,15 +458,16 @@ function Source({ link }: { link: Link }) {
 function Modules({ root }: { root: string }) {
   const [kind, set] = useState<"modules" | "packages">("modules");
   const [query, search] = useState("");
-  const { data, notice } = useRead(kind, (id) => graph(root, kind, id));
+  const [revision, update] = useState(0);
+  const { data, notice } = useRead(kind + revision, (id) => graph(root, kind, id), 0, [root, kind]);
   useEffect(
     () =>
       onEditorEvent((e) => {
-        if (e.type === "activeEditorChanged" || e.type === "docSaved") refresh();
+        if (e.type === "activeEditorChanged" || e.type === "docSaved") update((i) => i + 1);
       }),
     [],
   );
-  useEffect(() => (kind === "modules" ? onServerSettled(refresh) : undefined), [kind]);
+  useEffect(() => (kind === "modules" ? onServerSettled(() => update((i) => i + 1)) : undefined), [kind]);
   const keyword = query.trim().toLowerCase();
   const groups = data?.filter(
     (group) =>
@@ -473,9 +504,7 @@ function Modules({ root }: { root: string }) {
       </Button>
       {notice}
       {groups && !groups.length && (
-        <div className={s.note}>
-          {keyword ? tx("No matches") : tx("Build the project and refresh to load the graph.")}
-        </div>
+        <div className={s.note}>{keyword ? tx("No matches") : tx("Build the project to load the graph.")}</div>
       )}
       {groups?.map((group) => (
         <details open key={group.name} className={s.group}>
@@ -551,7 +580,7 @@ function Cache({ root }: { root: string }) {
 }
 
 function Content({ root, page }: { root: string; page: Page }) {
-  const { data, notice } = useRead(root, () => call(commands.mcppDependencies(root)));
+  const { data, notice } = useRead(root, () => call(commands.mcppDependencies(root)), 0, [root, "dependencies"]);
   return (
     <>
       {notice}
@@ -584,6 +613,7 @@ export function Panel() {
     };
   });
   const count = roots.length;
+  const activeWorkspace = memberByRoot.get(root)?.workspaceRoot;
   if (!root && !workspace) return null;
   return (
     <div className={s.panel} data-mcpp={page}>
@@ -638,6 +668,12 @@ export function Panel() {
           )}
         </div>
       )}
+      {trusted && activeWorkspace && <BuildStatus root={activeWorkspace} workspace unassigned />}
+      {!root &&
+        trusted &&
+        members
+          .filter((m) => m.state === "virtualRoot")
+          .map((m) => <BuildStatus key={m.root} root={m.root} workspace />)}
       {!root && count > 0 && (
         <SelectListbox
           value={null}

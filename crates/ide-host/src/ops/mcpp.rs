@@ -134,11 +134,18 @@ struct Session {
     events: broadcast::Sender<Value>,
 }
 
-struct Notifications(broadcast::Sender<Value>);
+struct Notifications(broadcast::Sender<Value>, ide_core::SharedSink);
 
 impl ide_jsonrpc::Handler for Notifications {
     fn on_notification(&self, method: &str, mut params: Value) {
-        if let Some(event) = method.strip_prefix("mcpp-ide/job/")
+        if matches!(method, "mcpp-ide/result/changed" | "mcpp-ide/manifest/changed")
+            && let Some(root) = params["root"].as_str()
+        {
+            self.1.emit(ide_core::IdeEvent::McppChanged {
+                root: root.into(),
+                kind: if method == "mcpp-ide/manifest/changed" { "manifest" } else { "result" }.into(),
+            });
+        } else if let Some(event) = method.strip_prefix("mcpp-ide/job/")
             && params.is_object()
         {
             params["event"] = json!(event);
@@ -202,7 +209,7 @@ impl Backend {
             &["serve".into()],
             root,
             &[],
-            Arc::new(Notifications(events.clone())),
+            Arc::new(Notifications(events.clone(), project.sink.clone())),
             Box::new(|line| tracing::debug!("mcpp-ide: {line}")),
         )
         .map_err(|e| {
@@ -319,6 +326,38 @@ impl Session {
             }
         }
     }
+}
+
+#[command(trust = trusted)]
+pub async fn mcpp_build_result(
+    host: &Host,
+    window: &str,
+    root: PathBuf,
+    previous: Option<String>,
+) -> IdeResult<Option<ide_run::mcpp::McppBuildRecord>> {
+    let project = host.project(window)?;
+    let root = checked_root(host, window, root).await?;
+    if !root.starts_with(project.root_of(&root)) {
+        return Err(IdeError::invalid("MCPP root outside project"));
+    }
+    super::blocking(move || {
+        project.require_trust()?;
+        let record = ide_run::mcpp::McppBuildRecord::read(&root, previous.as_deref());
+        // Protocol 2 caches the database per session. A shared result invalidates
+        // only its participating sessions. Running jobs retain their own Arc.
+        if let Some(result) = &record
+            && result.status == "ok"
+        {
+            let mut sessions = project.mcpp.sessions.lock();
+            for member in result.packages.iter().flatten() {
+                if member.as_ref() != root {
+                    sessions.remove(member.as_ref());
+                }
+            }
+        }
+        Ok(record)
+    })
+    .await
 }
 
 /// Static membership is independent of hidden run configurations. Only inspect the window's own roots.
@@ -508,9 +547,13 @@ fn package_arg(value: &str) -> bool {
 }
 
 fn read_dependencies(root: &Path) -> IdeResult<Vec<McppDependency>> {
+    dependencies(root, root)
+}
+
+fn dependencies(root: &Path, lock_root: &Path) -> IdeResult<Vec<McppDependency>> {
     let manifest = std::fs::read_to_string(root.join("mcpp.toml"))?;
     let manifest = toml_edit::Document::parse(manifest).map_err(|e| IdeError::invalid(e.to_string()))?;
-    let lock = std::fs::read_to_string(root.join("mcpp.lock")).ok().and_then(|s| s.parse::<toml::Table>().ok());
+    let lock = std::fs::read_to_string(lock_root.join("mcpp.lock")).ok().and_then(|s| s.parse::<toml::Table>().ok());
     let packages = lock.as_ref().and_then(|t| t.get("package")).and_then(toml::Value::as_table);
     let mut rows = Vec::new();
     for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -604,7 +647,12 @@ pub async fn mcpp_dependencies(host: &Host, window: &str, root: PathBuf) -> IdeR
     if !project_roots::uses_mcpp(&root) {
         return Err(IdeError::invalid("Select MCPP for this project first"));
     }
-    super::blocking(move || read_dependencies(&root)).await
+    let boundary = host.project(window)?.root_of(&root);
+    super::blocking(move || {
+        let lock_root = ide_run::mcpp::workspace_for(&root, &boundary).unwrap_or(&root);
+        dependencies(&root, lock_root)
+    })
+    .await
 }
 
 #[command(trust = trusted)]
@@ -766,6 +814,7 @@ pub async fn mcpp_module_graph(
 ide_command::domain!(
     mcpp:
     mcpp_members,
+    mcpp_build_result,
     mcpp_test_programs,
     mcpp_describe_online,
     mcpp_module_graph,

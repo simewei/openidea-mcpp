@@ -686,3 +686,78 @@ fi
     assert!(!root.join("unexpected-command").exists());
     host.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_mcpp_results_match_declared_package_outputs_even_with_a_common_cwd() {
+    use serde_json::json;
+    let temp = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(temp.path()).unwrap().join("workspace");
+    let output = root.join("target/native");
+    let plan = output.join("plans/current");
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(root.join("mcpp.toml"), "[workspace]\nmembers=['apps/a','apps/b']").unwrap();
+    fs::write(root.join("mcpp.lock"), "[package.util]\nversion='2.1.0'").unwrap();
+    let mut artifacts = vec![];
+    for name in ["a", "b", "extra"] {
+        let member = root.join("apps").join(name);
+        fs::create_dir_all(&member).unwrap();
+        fs::write(member.join("mcpp.toml"), format!("[package]\nname='{name}'\n[dependencies]\nutil='2'")).unwrap();
+        fs::write(member.join("build.mcpp"), "").unwrap();
+        let dir = output.join("bin").join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for bin in ["app", name] {
+            let path = dir.join(bin);
+            fs::write(&path, "").unwrap();
+            artifacts.push(json!({"kind":"bin","name":bin,"path":path,"launch":{"cwd":root}}));
+        }
+    }
+    let steps = "# mcpp steps v2\t6\tdev\nP\ta\t1\t0\t2\ta\tv1 (apps/a)\tproject\nP\textra\t1\t0\t2\textra\tv1 (apps/extra)\tproject\nP\tb\t1\t0\t2\tb\tv1 (apps/b)\tproject\nO\t0\t1\tbin/a/app\nO\t0\t2\tbin/a/a\nO\t1\t3\tbin/extra/app\nO\t1\t4\tbin/extra/extra\nO\t2\t5\tbin/b/app\nO\t2\t6\tbin/b/b";
+    fs::write(plan.join("steps.tsv"), steps).unwrap();
+    let pointer = root.join("target/.last-result.json");
+    let file = plan.join("result.json");
+    let last = json!({"kind":"mcpp.last-result","schemaVersion":1,"kindVersion":1,"data":{"status":"ok","finishedAt":42,"result":file}});
+    let result = json!({"kind":"mcpp.result","schemaVersion":1,"kindVersion":1,"data":{"status":"ok","finishedAt":42,
+        "configuration":{"outputDir":output,"profile":"dev"},"artifacts":artifacts}});
+    fs::write(&pointer, last.to_string()).unwrap();
+    fs::write(&file, result.to_string()).unwrap();
+    let host = open(temp.path(), &root);
+    let read = |previous| mcpp::mcpp_build_result(&host, "main", root.clone(), previous);
+    let record = read(None).await.unwrap().unwrap();
+    assert_eq!(record.packages, vec![Some(root.join("apps/a").into()), None, Some(root.join("apps/b").into())]);
+    assert_eq!(record.output.unwrap(), output);
+    assert_eq!(record.directory.unwrap(), plan);
+    assert!(read(Some(record.revision.clone())).await.unwrap().is_none());
+    for (name, expected) in [("a", Some("2.1.0")), ("extra", None)] {
+        let rows = mcpp::mcpp_dependencies(&host, "main", root.join("apps").join(name)).await.unwrap();
+        assert_eq!(rows[0].resolved.as_deref(), expected);
+    }
+    let configs = run::run_configs(&host, "main").await.unwrap();
+    for name in ["a", "b"] {
+        let member = root.join("apps").join(name);
+        let mut bins = configs
+            .iter()
+            .filter(|c| c.cwd.as_deref() == Some(&member))
+            .filter_map(|c| c.extras.params.get("mcppBin").map(String::as_str))
+            .collect::<Vec<_>>();
+        bins.sort();
+        let mut expected = ["app", name];
+        expected.sort();
+        assert_eq!(bins, expected);
+    }
+    fs::write(plan.join("steps.tsv"), format!("{steps}\nO\t2\t1\tbin/a/app")).unwrap();
+    let configs = run::run_configs(&host, "main").await.unwrap();
+    assert!(!configs.iter().any(|c| c.cwd.as_deref() == Some(&root.join("apps/a")) && c.args == ["run", "app"]));
+    for (key, invalid) in
+        [("/kindVersion", json!(2)), ("/data/finishedAt", json!(43)), ("/data/result", json!(root.join("result.json")))]
+    {
+        let mut bad = last.clone();
+        *bad.pointer_mut(key).unwrap() = invalid;
+        fs::write(&pointer, bad.to_string()).unwrap();
+        assert!(read(None).await.unwrap().unwrap().status.is_empty());
+    }
+    fs::remove_file(pointer).unwrap();
+    assert!(read(Some(record.revision)).await.unwrap().unwrap().status.is_empty());
+    host.set_project_trust(&root, false, false).await.unwrap();
+    assert!(read(None).await.is_err());
+    host.shutdown().await;
+}

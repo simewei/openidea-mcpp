@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { useBuilds } from "./builds";
 import { useMcpp } from ".";
 import { Panel } from "./Panel";
 import { compileTimes, readCompileTimes } from "./compileTimes";
@@ -39,15 +40,24 @@ const log = [
   "1\t2\t105\tobj/missing.o\tabc",
   "15\t2\t106\tobj/main.o\ta23",
 ].join("\n");
-const pointer = (result: string, kindVersion = 1) =>
-  JSON.stringify({ kind: "mcpp.last-result", kindVersion, schemaVersion: 1, data: { result, status: "ok" } });
+const record = {
+  origin: root,
+  revision: "1",
+  status: "ok",
+  output: directory,
+  directory: directory + "/plans/1",
+  packages: [root],
+  profile: "dev",
+  finishedAt: 42,
+};
 beforeEach(() => {
   vi.spyOn(commands, "fsCanonicalize").mockImplementation(async (path) => ({ status: "ok", data: path }));
-  vi.spyOn(commands, "fsReadText").mockResolvedValue({ status: "ok", data: pointer(directory + "/result.json") });
+  useBuilds.setState({ members: new Map([[root, record]]) });
   vi.spyOn(commands, "fsReadTexts").mockResolvedValue({ status: "ok", data: [steps, log] });
 });
 afterEach(() => {
   cleanup();
+  useBuilds.setState(useBuilds.getInitialState());
   useMcpp.setState(useMcpp.getInitialState());
   useProject.setState({ project: null });
   vi.restoreAllMocks();
@@ -84,15 +94,15 @@ it("skips unknown formats and paths outside the project", () => {
     ),
   ).toEqual([]);
 });
-it.each([
-  "{}",
-  pointer("/app/target-old/result.json"),
-  pointer("/app/target/../../other/result.json"),
-  pointer("/app/target/p/log.json"),
-  pointer(directory + "/result.json", 2),
-])("does not read a foreign or invalid result directory %s", async (data) => {
-  vi.mocked(commands.fsReadText).mockResolvedValue({ status: "ok", data });
-  expect(await readCompileTimes(root, new AbortController().signal)).toEqual([]);
+it("maps duplicate relative sources to their output owner in a shared plan", () => {
+  const shared = steps + "\nS\t8\tsrc/main.cpp\nO\t1\t8\tobj/second.o";
+  const output = log + "\n0\t99\t1\tobj/second.o\tc";
+  const members = ["/app/a", "/app/b"];
+  expect(compileTimes("/app/b", directory, shared, output, members)).toEqual([{ path: "/app/b/src/main.cpp", ms: 99 }]);
+  expect(compileTimes("/app/a", directory, shared, output, members).map((t) => t.ms)).toEqual([134, 53]);
+});
+it.each(["running", "failed", "cancelled"])("does not read times for a %s build", async (status) => {
+  expect(await readCompileTimes(root, new AbortController().signal, { ...record, status })).toEqual([]);
   expect(commands.fsReadTexts).not.toHaveBeenCalled();
 });
 it("does not follow a redirected build log", async () => {
@@ -100,7 +110,7 @@ it("does not follow a redirected build log", async () => {
     status: "ok",
     data: path.endsWith(".ninja_log") ? "/outside/file" : path,
   }));
-  expect(await readCompileTimes(root, new AbortController().signal)).toEqual([]);
+  expect(await readCompileTimes(root, new AbortController().signal, record)).toEqual([]);
   expect(commands.fsReadTexts).not.toHaveBeenCalled();
 });
 it("reads only the two files on expansion, opens source and refreshes when records disappear", async () => {
@@ -110,16 +120,18 @@ it("reads only the two files on expansion, opens source and refreshes when recor
   useMcpp.setState({ root, roots: [root] });
   render(<Panel />);
   await screen.findByText("score_app");
-  expect(commands.fsReadText).not.toHaveBeenCalled();
+  expect(commands.fsReadTexts).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Compile times"));
   await screen.findByText("134 ms");
-  expect(commands.fsReadText).toHaveBeenCalledWith("/app/target/.last-result.json");
-  expect(commands.fsReadTexts).toHaveBeenCalledWith([directory + "/steps.tsv", directory + "/.ninja_log"]);
+  expect(commands.fsReadTexts).toHaveBeenCalledWith([
+    record.directory + "/steps.tsv",
+    record.directory + "/.ninja_log",
+  ]);
   expect(screen.getByText("53 ms")).toBeTruthy();
   fireEvent.click(screen.getByText("src/score.cppm"));
   await waitFor(() => expect(openFile).toHaveBeenCalledWith("/app/src/score.cppm", { focus: true }));
   vi.mocked(commands.fsReadTexts).mockResolvedValue({ status: "ok", data: [steps, null] });
   fireEvent.click(screen.getByLabelText("Refresh"));
-  await screen.findByText("No compile times available. Build the project and refresh.");
+  await screen.findByText("Compile times appear after a successful build.");
   expect(screen.queryByText("134 ms")).toBeNull();
 });

@@ -368,6 +368,38 @@ export async function loadMcppTestsForFile(path: unknown) {
 
 let loadConfigsSeq = 0;
 
+// Replace only detected binaries. Keep saved configurations, loaded tests and live sessions intact.
+const changedMembers = new Map<string, symbol>();
+export async function refreshMcppPrograms(roots: string[]) {
+  const project = useProject.getState().project;
+  if (!project?.trusted || !isTauri() || !roots.length) return;
+  const seq = loadConfigsSeq;
+  const request = Symbol();
+  for (const root of roots) changedMembers.set(root, request);
+  try {
+    const fresh = await call(commands.runConfigs());
+    if (seq !== loadConfigsSeq || project !== useProject.getState().project) return;
+    const matches = (c: RunConfig) =>
+      c.detected &&
+      c.kind === "mcpp" &&
+      c.params?.mcppAction === "run" &&
+      changedMembers.get(c.params.mcppRoot!) === request;
+    const { configs, selectedId } = useRun.getState();
+    const replacements = new Map(fresh.filter(matches).map((c) => [c.id, c]));
+    const next: RunConfig[] = [];
+    for (const c of configs) {
+      const item = matches(c) ? replacements.get(c.id) : c;
+      if (item) next.push(item);
+      replacements.delete(c.id);
+    }
+    next.push(...replacements.values());
+    const lost = configs.some((c) => c.id === selectedId && matches(c)) && !next.some((c) => c.id === selectedId);
+    useRun.setState({ configs: next, selectedId: lost ? CURRENT_FILE : selectedId });
+  } finally {
+    for (const root of roots) if (changedMembers.get(root) === request) changedMembers.delete(root);
+  }
+}
+
 export async function loadConfigs(): Promise<void> {
   if (useProject.getState().project?.trusted === false) return;
   const seq = ++loadConfigsSeq;
@@ -2570,6 +2602,7 @@ export function runningSessions(): RunSession[] {
 
 /** Stops everything (unless detaching from a persistent remote backend) and forgets sessions. */
 export function resetRuns(stopBackend = true) {
+  changedMembers.clear();
   ++loadConfigsSeq;
   clearMcppListings();
   if (stopBackend) for (const s of runningSessions()) void stopSession(s.id);

@@ -137,6 +137,7 @@ import {
   loadConfigs,
   loadMcppTestsForFile,
   loadMcppTests,
+  refreshMcppPrograms,
   failedTests,
   baseConfigOf,
   onRunExited,
@@ -675,7 +676,6 @@ export function activate(): () => void {
     watchTestRuns(),
     // A build refreshes the window once it has listed the tests.
     onBuildCompleted((e) => {
-      if (e.system === "mcpp" && e.kind === "clean") scheduleReload();
       if (useUnitTests.getState().loaded && e.system === "dotnet") void discover();
     }),
     useProject.subscribe((s, prev) => {
@@ -1084,6 +1084,15 @@ export function activate(): () => void {
         enabled: () => testTree.toggleNavigateOnClick !== null,
         toggled: () => testTree.navigateOnClick === true,
         run: () => testTree.toggleNavigateOnClick?.(),
+      },
+      {
+        id: "run.refreshMcppPrograms",
+        title: "Reload Run Configurations",
+        category: "MCPP",
+        hidden: true,
+        run: async ({ arg }) => {
+          if (Array.isArray(arg) && arg.every((root) => typeof root === "string")) await refreshMcppPrograms(arg);
+        },
       },
       {
         id: "run.loadMcppTests",
